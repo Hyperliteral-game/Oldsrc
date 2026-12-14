@@ -190,10 +190,6 @@ bool InitTriangle(AppContext& app)
 	{
 		OutputDebugStringA("[OldSrc] Loaded named texture from halflife.wad\n");
 	}
-	else if (LoadFirstWad3Texture("halflife.wad", texData))
-	{
-		OutputDebugStringA("[OldSrc] Loaded first texture from halflife.wad\n");
-	}
 	else
 	{
 		OutputDebugStringA("[OldSrc] Using fallback test texture\n");

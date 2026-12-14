@@ -31,7 +31,3 @@ bool LoadWad3TextureByName(
     const char* wadPath,
     const char* textureName,
     IndexedTexture8& outTexture);
-
-bool LoadFirstWad3Texture(
-    const char* wadPath,
-    IndexedTexture8& outTexture);
