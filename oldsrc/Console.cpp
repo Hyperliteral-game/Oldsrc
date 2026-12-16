@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <iterator>
 
 namespace
 {
@@ -493,13 +494,6 @@ void Console::RunStartupConfigs()
 {
 	// config.cfg is what the engine saved on the last quit; autoexec.cfg is the player's own
 	// file and runs second so it can override it. Neither has to exist.
-	// Without a config.cfg (first start) the default movement keys are bound, as GoldSrc's
-	// default.cfg does; once config.cfg exists it holds the binds, defaults included.
-	if (!FS_Exists("config.cfg"))
-	{
-		AddText("bind w +forward; bind s +back; bind a +moveleft; bind d +moveright; "
-			"bind space +moveup; bind ctrl +movedown");
-	}
 	for (const char* name : { "config.cfg", "autoexec.cfg" })
 	{
 		if (FS_Exists(name))
@@ -508,6 +502,32 @@ void Console::RunStartupConfigs()
 		}
 	}
 	ExecuteBuffer();
+
+	// The default movement keys, as GoldSrc's default.cfg binds them. Only when no key moves the
+	// camera at all: that is the first start, or a config.cfg saved by a build that had no
+	// movement commands yet (it starts with unbindall). A player who rebound some of them keeps
+	// their choice, and a default key already in use for something else is left alone.
+	static const char* const kDefaultBinds[][2] =
+	{
+		{ "w", "+forward" }, { "s", "+back" }, { "a", "+moveleft" }, { "d", "+moveright" },
+		{ "space", "+moveup" }, { "ctrl", "+movedown" },
+	};
+	const bool anyMovementBound = std::any_of(m_binds.begin(), m_binds.end(), [](const auto& bind)
+		{
+			return std::any_of(std::begin(kDefaultBinds), std::end(kDefaultBinds),
+				[&bind](const char* const (&entry)[2]) { return bind.second == entry[1]; });
+		});
+	if (!anyMovementBound)
+	{
+		for (const auto& [keyName, command] : kDefaultBinds)
+		{
+			const int key = KeyNames_FromName(keyName);
+			if (key >= 0 && m_binds.find(key) == m_binds.end())
+			{
+				m_binds[key] = command;
+			}
+		}
+	}
 }
 
 bool Console::WriteConfig()

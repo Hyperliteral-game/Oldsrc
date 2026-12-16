@@ -146,8 +146,8 @@ height (28 units above it).
 While a map is loaded the camera flies freely (noclip): the mouse looks around (scaled by
 `sensitivity`) while the console is closed and the window has focus, and `+forward`,
 `+back`, `+moveleft`, `+moveright`, `+moveup` and `+movedown` move it at `noclip_speed`
-units per second. On the first start (no `config.cfg` yet) W, S, A, D, Space and Ctrl are
-bound to them. `getpos` prints the camera's position and angles as a `setpos x y z;setang
+units per second. While none of them is bound to a key (the first start, or a `config.cfg`
+saved before they existed) W, S, A, D, Space and Ctrl are bound to them. `getpos` prints the camera's position and angles as a `setpos x y z;setang
 pitch yaw roll` line, which can be pasted back to return to the same view, for example for
 comparable screenshots.
 
