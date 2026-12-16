@@ -382,6 +382,9 @@ namespace
 		BeginMap();
 		Check(Entity_ByIndex(ENTITY_WORLD) && Entity_ByIndex(ENTITY_WORLD)->classname == "worldspawn", "worldspawn is entity 0");
 		Check(Entity_ByIndex(ENTITY_PLAYER) && Entity_ByIndex(ENTITY_PLAYER)->classname == "player", "player is entity 1");
+		// Player movement moves it; the entity tick must not move it on its own as well
+		Check(Entity_ByIndex(ENTITY_PLAYER) && Entity_ByIndex(ENTITY_PLAYER)->movetype == MOVETYPE_WALK &&
+			Entity_ByIndex(ENTITY_PLAYER)->solid == SOLID_SLIDEBOX, "player walks and is a slide box");
 		Entity* first = Spawn({ { "classname", "info_target" } });
 		Entity* second = Spawn({ { "classname", "info_target" } });
 		if (!first || !second)
@@ -507,7 +510,7 @@ namespace
 		const float insideMaxs[3] = { 16, 16, 100 };
 		Entity_TouchTriggers(insideMins, insideMaxs, *player);
 		RunFor(kTick);
-		Check(UsedList() == "hit", "camera box in the trigger fires it: " + UsedList());
+		Check(UsedList() == "hit", "the player's box in the trigger fires it: " + UsedList());
 		Entity_TouchTriggers(insideMins, insideMaxs, *player);
 		RunFor(kTick);
 		Check(UsedList() == "hit", "trigger_once fires once");
