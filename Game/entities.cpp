@@ -1,7 +1,9 @@
 #include "api.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 // The game's own entity classes, spawned by the engine for map entities of these classnames
 // (and by ent_create). They only hold handles: the entity data lives in the engine.
@@ -29,6 +31,23 @@ namespace
 		return static_cast<float>(std::atof(value));
 	}
 
+	// Whether the entity's key list has the key. GetEntityKeyValue_a cannot tell: keys the engine
+	// keeps as fields ("speed" among them) always read back, as 0 when nothing set them.
+	bool HasKey(EntityHandle self, const char* key)
+	{
+		const u32 count = api->GetEntityKeyCount_a(self);
+		for (u32 i = 0; i < count; ++i)
+		{
+			char name[64] = {};
+			char value[8] = {};
+			if (api->GetEntityKeyByIndex_a(self, i, name, sizeof(name), value, sizeof(value)) && _stricmp(name, key) == 0)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	void SpinnerThink(EntityHandle self)
 	{
 		Vec3f angles = {};
@@ -36,7 +55,7 @@ namespace
 		{
 			return;
 		}
-		angles.y += KeyFloat(self, "speed", kSpinnerDefaultSpeed) * static_cast<float>(kSpinnerThinkInterval);
+		angles.y += KeyFloat(self, "speed", 0.0f) * static_cast<float>(kSpinnerThinkInterval);
 		if (angles.y >= 360.0f || angles.y <= -360.0f)
 		{
 			angles.y = static_cast<float>(std::fmod(angles.y, 360.0f));
@@ -80,6 +99,13 @@ namespace
 		if (model[0] == '\0')
 		{
 			api->SetEntityModel_a(self, kSpinnerDefaultModel);
+		}
+		if (!HasKey(self, "speed"))
+		{
+			// Through the key, so ent_info shows the speed the spinner turns at
+			char speed[32] = {};
+			std::snprintf(speed, sizeof(speed), "%g", kSpinnerDefaultSpeed);
+			api->SetEntityKeyValue_a(self, "speed", speed);
 		}
 		api->SetEntityKeyValue_a(self, "spinning", "1");
 		api->SetEntityUse_a(self, SpinnerUse);

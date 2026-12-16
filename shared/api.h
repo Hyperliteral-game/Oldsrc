@@ -247,7 +247,10 @@ typedef EntityHandle (*FindEntityByClassnameFunc_a)(EntityHandle after, const ch
 typedef EntityHandle (*FindEntityByTargetnameFunc_a)(EntityHandle after, const char* targetname);
 typedef EntityHandle (*FindEntityInSphereFunc_a)(EntityHandle after, Vec3f origin, f32 radius);
 typedef bool (*IsEntityValidFunc_a)(EntityHandle);
-// Copies the value (always null-terminated); false if the entity or the key does not exist
+// Copies the value (always null-terminated); false if the entity does not exist, or the key is
+// not stored and not one of the engine's fields. Those fields always read back (as 0 or empty
+// when nothing set them), so whether the map gave one shows only in the key list
+// (GetEntityKeyCount_a, GetEntityKeyByIndex_a).
 typedef bool (*GetEntityKeyValueFunc_a)(EntityHandle, const char* key, char* outValue, u32 valueSize);
 typedef bool (*SetEntityKeyValueFunc_a)(EntityHandle, const char* key, const char* value);
 typedef u32 (*GetEntityKeyCountFunc_a)(EntityHandle);
