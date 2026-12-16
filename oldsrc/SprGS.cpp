@@ -250,8 +250,8 @@ bool CreateSprGSBlendState(
 		break;
 
 	case SprTexFormat::AlphaTest:
-		// Binary cutout (alpha = 0 for index 255, 255 otherwise); uses alpha-to-coverage or shader discard
-		desc.AlphaToCoverageEnable = TRUE;
+		// Binary cutout (alpha = 0 for index 255, 255 otherwise): the pixel shader discards the
+		// holes, the rest is written opaque
 		rt.BlendEnable = FALSE;
 		rt.SrcBlend = D3D11_BLEND_ONE;
 		rt.DestBlend = D3D11_BLEND_ZERO;

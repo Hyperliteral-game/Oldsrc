@@ -30,7 +30,13 @@ namespace
 	struct MaterialConstants
 	{
 		float tint[4];
+		float alphaTestRef; // Matches gAlphaTestRef in SpritePS.hlsl, 0 = no alpha test
+		float padding[3];
 	};
+
+	// Texel alpha below this is cut out. Alpha is only ever 0 or 1 in AlphaTest images, so any
+	// value in between works; 0.5 also keeps the edge in place if linear filtering is used.
+	constexpr float kAlphaTestRef = 0.5f;
 
 	struct GpuImage
 	{
@@ -71,6 +77,7 @@ namespace
 	ID3D11Buffer* g_materialConstantBuffer = nullptr;
 	ID3D11SamplerState* g_samplerState = nullptr;
 	ID3D11BlendState* g_blendStates[kBlendStateCount] = {};
+	float g_boundAlphaTestRef = 0.0f; // What the material constant buffer holds now
 
 	float g_projectionWidth = 0.0f;
 	float g_projectionHeight = 0.0f;
@@ -223,6 +230,20 @@ namespace
 			blendIndex = 0;
 		}
 
+		// The constant buffer is only rewritten when switching between cut-out and other images
+		const float alphaTestRef = (format == SprTexFormat::AlphaTest) ? kAlphaTestRef : 0.0f;
+		if (alphaTestRef != g_boundAlphaTestRef)
+		{
+			const MaterialConstants materialConstants =
+			{
+				{ 1.0f, 1.0f, 1.0f, 1.0f },
+				alphaTestRef,
+				{ 0.0f, 0.0f, 0.0f }
+			};
+			ctx->UpdateSubresource(g_materialConstantBuffer, 0, nullptr, &materialConstants, 0, 0);
+			g_boundAlphaTestRef = alphaTestRef;
+		}
+
 		// Bind everything per draw: ImGui and any future pass may change state in between
 		ctx->OMSetBlendState(g_blendStates[blendIndex], blendFactor, 0xFFFFFFFFu);
 		ctx->OMSetDepthStencilState(nullptr, 0);
@@ -313,8 +334,11 @@ bool Render2D_Init(AppContext& app)
 
 	const MaterialConstants materialConstants =
 	{
-		{ 1.0f, 1.0f, 1.0f, 1.0f }
+		{ 1.0f, 1.0f, 1.0f, 1.0f },
+		0.0f,
+		{ 0.0f, 0.0f, 0.0f }
 	};
+	g_boundAlphaTestRef = 0.0f;
 
 	D3D11_BUFFER_DESC cb1Desc = {};
 	cb1Desc.ByteWidth = sizeof(MaterialConstants);
