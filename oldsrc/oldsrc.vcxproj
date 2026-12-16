@@ -219,6 +219,12 @@
     <FxCompile Include="SpriteVS.hlsl">
       <ShaderType>Vertex</ShaderType>
     </FxCompile>
+    <FxCompile Include="SkyPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="SkyVS.hlsl">
+      <ShaderType>Vertex</ShaderType>
+    </FxCompile>
     <FxCompile Include="WorldPS.hlsl">
       <ShaderType>Pixel</ShaderType>
     </FxCompile>

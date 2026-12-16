@@ -4,8 +4,7 @@ cbuffer DrawConstants : register(b1)
     float4 gTint; // rgb multiplies the colour, a is the draw's opacity (renderamt)
     float gAlphaTestRef; // > 0 for '{' textures: texels with less alpha are cut out
     float gFullbright; // 1 = ignore the lightmap (translucent brush entities, special faces)
-    float gSolidColor; // 1 = draw gTint as a flat colour (sky until there is a skybox)
-    float gPadding;
+    float2 gPadding;
 };
 
 Texture2D gTexture : register(t0);
@@ -45,6 +44,6 @@ float4 main(PSInput input) : SV_TARGET
     light = saturate(light * 2.0f);
     light = lerp(light, (1.0f).xxx, gFullbright);
 
-    const float3 color = lerp(texel.rgb * light, (1.0f).xxx, gSolidColor) * gTint.rgb;
+    const float3 color = texel.rgb * light * gTint.rgb;
     return float4(color, texel.a * gTint.a);
 }

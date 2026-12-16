@@ -11,8 +11,7 @@ cbuffer DrawConstants : register(b1)
     float4 gTint;
     float gAlphaTestRef;
     float gFullbright;
-    float gSolidColor;
-    float gPadding;
+    float2 gPadding;
 };
 
 struct VSInput

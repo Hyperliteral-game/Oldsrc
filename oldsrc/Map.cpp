@@ -18,6 +18,9 @@
 
 namespace
 {
+	// Sky used when worldspawn has no "skyname", as in GoldSrc
+	constexpr const char* kDefaultSkyName = "desert";
+
 	// Eye height above the player origin (GoldSrc's VEC_VIEW), so the free camera starts where a
 	// player standing on info_player_start would look from
 	constexpr float kViewHeight = 28.0f;
@@ -203,6 +206,15 @@ namespace
 		{
 			const std::string* classnameValue = entity.Find("classname");
 			const std::string classname = classnameValue ? ToLower(*classnameValue) : std::string();
+			if (classname == "worldspawn")
+			{
+				const std::string* skyName = entity.Find("skyname");
+				if (skyName && !skyName->empty())
+				{
+					map.skyName = *skyName;
+				}
+				continue;
+			}
 			if (classname == "info_player_start" || (classname == "info_player_deathmatch" && !spawn))
 			{
 				if (!spawn || classname == "info_player_start")
@@ -302,6 +314,7 @@ bool Map_Load(const char* name)
 	map->name = baseName;
 	map->bsp = std::move(*bsp);
 	ResetLightStyles();
+	map->skyName = kDefaultSkyName;
 	ReadEntities(*map);
 	if (!map->bsp.entities.empty())
 	{

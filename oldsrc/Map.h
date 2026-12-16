@@ -34,6 +34,8 @@ struct MapData
 	std::string name; // without "maps/" and ".bsp"
 	BspFile bsp;
 	std::vector<MapBrushEntity> brushEntities;
+	// worldspawn "skyname": the sky is gfx/env/<skyName><side>.tga
+	std::string skyName;
 	bool hasSpawn = false;
 	float spawnOrigin[3] = {};
 	float spawnAngles[3] = {};

@@ -213,5 +213,11 @@
     <FxCompile Include="SpriteVS.hlsl">
       <Filter>Sources\Common</Filter>
     </FxCompile>
+    <FxCompile Include="SkyPS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
+    <FxCompile Include="SkyVS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
   </ItemGroup>
 </Project>
