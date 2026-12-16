@@ -107,7 +107,8 @@ namespace
 		return true;
 	}
 
-	// game_wadtexture is "<wad file> <texture name>", empty for none
+	// game_wadtexture is "<wad file> <texture name>", just "<texture name>" to search the
+	// mounted WADs (wad_add), or empty for none
 	void LoadWadTexture()
 	{
 		if (g_wadTexture != INVALID_HANDLE)
@@ -120,10 +121,16 @@ namespace
 		api->GetCvarString_a("game_wadtexture", value, sizeof(value));
 		char wadPath[260] = {};
 		char textureName[32] = {};
-		if (sscanf_s(value, "%259s %31s", wadPath, static_cast<unsigned>(sizeof(wadPath)),
-			textureName, static_cast<unsigned>(sizeof(textureName))) == 2)
+		const int fields = sscanf_s(value, "%259s %31s", wadPath, static_cast<unsigned>(sizeof(wadPath)),
+			textureName, static_cast<unsigned>(sizeof(textureName)));
+		if (fields == 2)
 		{
 			g_wadTexture = api->LoadWad3TextureByName_a(wadPath, textureName);
+		}
+		else if (fields == 1)
+		{
+			// The only word is the texture name
+			g_wadTexture = api->LoadWad3TextureByName_a(nullptr, wadPath);
 		}
 	}
 
@@ -151,7 +158,7 @@ bool InitTriangle()
 	api->RegisterCvar_a("game_background", "0", CVAR_NONE,
 		"1 = draw a checkerboard behind the sprite, to see how it blends", nullptr, nullptr);
 	api->RegisterCvar_a("game_wadtexture", "", CVAR_NONE,
-		"\"<wad file> <texture>\" drawn at full, 1/2, 1/4 and 1/8 size (mip 0 to 3)",
+		"\"<wad file> <texture>\" (or just \"<texture>\" from the mounted WADs) drawn at full, 1/2, 1/4 and 1/8 size (mip 0 to 3)",
 		OnWadTextureChanged, nullptr);
 
 	if (!LoadSprite())

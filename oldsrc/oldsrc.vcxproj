@@ -172,6 +172,7 @@
     <ClCompile Include="SprGS.cpp" />
     <ClCompile Include="Texture.cpp" />
     <ClCompile Include="WadGS.cpp" />
+    <ClCompile Include="WadManager.cpp" />
     <ClCompile Include="Utils.cpp" />
     <ClCompile Include="vendor\imgui\backends\imgui_impl_dx11.cpp" />
     <ClCompile Include="vendor\imgui\backends\imgui_impl_glfw.cpp" />
@@ -197,6 +198,7 @@
     <ClInclude Include="SprGS.h" />
     <ClInclude Include="Texture.h" />
     <ClInclude Include="WadGS.h" />
+    <ClInclude Include="WadManager.h" />
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="SpritePS.hlsl">

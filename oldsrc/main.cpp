@@ -8,6 +8,7 @@
 #include "Render2D.h"
 #include "FrameTiming.h"
 #include "Screenshot.h"
+#include "WadManager.h"
 #include <defines.h>
 #include <windows.h>
 #include <api.h>
@@ -228,6 +229,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	{
 		RegisterEngineCommands(app);
 		FS_RegisterCommands(*app.console);
+		Wad_RegisterCommands(*app.console);
 	}
 
 	if (!Render2D_Init(app))
@@ -376,6 +378,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	GameHost_Stop();
 	Render2D_Shutdown();
 	FrameTiming_Shutdown();
+	Wad_Shutdown();
 	FS_Shutdown();
 	ShutdownApp(app);
 	Log_Write(LogLevel::Info, "Shutdown complete");

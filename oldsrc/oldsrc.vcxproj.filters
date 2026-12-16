@@ -68,6 +68,9 @@
     <ClCompile Include="SprGS.cpp">
       <Filter>Sources\formats</Filter>
     </ClCompile>
+    <ClCompile Include="WadManager.cpp">
+      <Filter>Sources\formats</Filter>
+    </ClCompile>
     <ClCompile Include="Texture.cpp">
       <Filter>Sources\formats</Filter>
     </ClCompile>
@@ -113,6 +116,9 @@
       <Filter>Sources\formats</Filter>
     </ClInclude>
     <ClInclude Include="SprGS.h">
+      <Filter>Sources\formats</Filter>
+    </ClInclude>
+    <ClInclude Include="WadManager.h">
       <Filter>Sources\formats</Filter>
     </ClInclude>
     <ClInclude Include="Texture.h">

@@ -44,6 +44,7 @@ typedef void (*GetScreenSizeFunc_a)(i32* outWidth, i32* outHeight);
 
 // Textures. Draw calls take pixel coordinates, origin at the top-left of the window,
 // and are only valid while the game is rendering a frame.
+// wadPath is relative to the game folders; null or "" searches the mounted WADs in order.
 typedef TextureHandle (*LoadWad3TextureByNameFunc_a)(const char* wadPath, const char* textureName);
 typedef TextureHandle (*CreateTextureIndexed8Func_a)(
     u32 width,

@@ -1,10 +1,8 @@
 #include "WadGS.h"
-#include "FileSystem.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <fstream>
 #include <vector>
 
 namespace
@@ -53,43 +51,20 @@ namespace
 	}
 }
 
-bool LoadWad3TextureByName(
-	const char* wadPath,
-	const char* textureName,
-	IndexedTexture8& outTexture)
+bool Wad3_ParseHeader(
+	const uint8_t* data,
+	size_t size,
+	size_t fileSize,
+	uint32_t& outNumLumps,
+	uint32_t& outDirOffset)
 {
-	if (!wadPath || !textureName || textureName[0] == '\0')
+	if (!data || size < sizeof(Wad3Header) || fileSize < sizeof(Wad3Header))
 	{
 		return false;
 	}
 
-	// Relative paths are looked up in the game folders, see FileSystem.h
-	const std::filesystem::path fullPath = FS_FindFile(wadPath);
-	if (fullPath.empty())
-	{
-		return false;
-	}
-
-	std::ifstream file(fullPath, std::ios::binary | std::ios::ate);
-	if (!file)
-	{
-		return false;
-	}
-
-	const std::streamsize fileSizeSigned = file.tellg();
-	if (fileSizeSigned < static_cast<std::streamsize>(sizeof(Wad3Header)))
-	{
-		return false;
-	}
-	const size_t fileSize = static_cast<size_t>(fileSizeSigned);
-
-	file.seekg(0, std::ios::beg);
 	Wad3Header header = {};
-	if (!file.read(reinterpret_cast<char*>(&header), sizeof(header)))
-	{
-		return false;
-	}
-
+	std::memcpy(&header, data, sizeof(header));
 	if (std::memcmp(header.magic, "WAD3", 4) != 0 || header.numLumps == 0)
 	{
 		return false;
@@ -101,43 +76,62 @@ bool LoadWad3TextureByName(
 		return false;
 	}
 
-	std::vector<Wad3LumpEntry> dir(header.numLumps);
-	file.seekg(static_cast<std::streamoff>(header.dirOffset), std::ios::beg);
-	if (!file.read(reinterpret_cast<char*>(dir.data()), static_cast<std::streamsize>(dirBytes)))
+	outNumLumps = header.numLumps;
+	outDirOffset = header.dirOffset;
+	return true;
+}
+
+bool Wad3_ParseDirectory(
+	const uint8_t* data,
+	size_t size,
+	uint32_t numLumps,
+	std::vector<Wad3Lump>& outLumps)
+{
+	outLumps.clear();
+	if (!data || static_cast<size_t>(numLumps) > size / sizeof(Wad3LumpEntry))
 	{
 		return false;
 	}
 
-	const Wad3LumpEntry* matched = nullptr;
-	for (const auto& entry : dir)
+	outLumps.resize(numLumps);
+	for (uint32_t i = 0; i < numLumps; ++i)
 	{
-		if (entry.type == 0x43u && entry.compression == 0u && EqualsIgnoreCaseAscii(entry.name, textureName, 16))
-		{
-			matched = &entry;
-			break;
-		}
+		Wad3LumpEntry entry = {};
+		std::memcpy(&entry, data + static_cast<size_t>(i) * sizeof(Wad3LumpEntry), sizeof(entry));
+		Wad3Lump& lump = outLumps[i];
+		lump.offset = entry.offset;
+		lump.diskSize = entry.diskSize;
+		lump.size = entry.size;
+		lump.type = entry.type;
+		lump.compression = entry.compression;
+		// The name field is only null-terminated when shorter than 16 characters
+		std::memcpy(lump.name, entry.name, sizeof(entry.name));
+		lump.name[sizeof(entry.name)] = '\0';
 	}
+	return true;
+}
 
-	if (!matched || matched->diskSize < sizeof(MipTexHeader))
-	{
-		return false;
-	}
+bool Wad3_IsTextureLump(const Wad3Lump& lump, size_t fileSize)
+{
+	return lump.type == WAD3_TYPE_MIPTEX && lump.compression == 0u &&
+		lump.diskSize >= sizeof(MipTexHeader) &&
+		static_cast<size_t>(lump.offset) <= fileSize &&
+		static_cast<size_t>(lump.diskSize) <= fileSize - static_cast<size_t>(lump.offset);
+}
 
-	if (static_cast<size_t>(matched->offset) > fileSize ||
-		static_cast<size_t>(matched->diskSize) > fileSize - static_cast<size_t>(matched->offset))
-	{
-		return false;
-	}
-
-	std::vector<uint8_t> lumpData(matched->diskSize);
-	file.seekg(static_cast<std::streamoff>(matched->offset), std::ios::beg);
-	if (!file.read(reinterpret_cast<char*>(lumpData.data()), static_cast<std::streamsize>(lumpData.size())))
+bool Wad3_ParseMipTex(
+	const uint8_t* data,
+	size_t size,
+	const char* textureName,
+	IndexedTexture8& outTexture)
+{
+	if (!data || !textureName || size < sizeof(MipTexHeader))
 	{
 		return false;
 	}
 
 	MipTexHeader mip = {};
-	std::memcpy(&mip, lumpData.data(), sizeof(MipTexHeader));
+	std::memcpy(&mip, data, sizeof(MipTexHeader));
 
 	if (mip.width == 0 || mip.height == 0 || mip.mipOffsets[0] == 0)
 	{
@@ -146,30 +140,30 @@ bool LoadWad3TextureByName(
 
 	const size_t pixelCount = static_cast<size_t>(mip.width) * mip.height;
 	const size_t mip0Offset = static_cast<size_t>(mip.mipOffsets[0]);
-	if (mip0Offset > lumpData.size() || pixelCount > lumpData.size() - mip0Offset)
+	if (mip0Offset > size || pixelCount > size - mip0Offset)
 	{
 		return false;
 	}
 
 	const size_t mip3Offset = static_cast<size_t>(mip.mipOffsets[3]);
 	const size_t mip3Size = std::max<size_t>(1, pixelCount / 64u);
-	if (mip3Offset > lumpData.size() || mip3Size > lumpData.size() - mip3Offset)
+	if (mip3Offset > size || mip3Size > size - mip3Offset)
 	{
 		return false;
 	}
 
 	const size_t palCountOffset = mip3Offset + mip3Size;
-	if (palCountOffset + sizeof(uint16_t) > lumpData.size())
+	if (palCountOffset + sizeof(uint16_t) > size)
 	{
 		return false;
 	}
 
 	uint16_t paletteCount = 0;
-	std::memcpy(&paletteCount, lumpData.data() + palCountOffset, sizeof(uint16_t));
+	std::memcpy(&paletteCount, data + palCountOffset, sizeof(uint16_t));
 
 	const size_t palDataOffset = palCountOffset + sizeof(uint16_t);
 	const size_t palBytes = static_cast<size_t>(paletteCount) * 3u;
-	if (paletteCount == 0 || paletteCount > 256 || palBytes > lumpData.size() - palDataOffset)
+	if (paletteCount == 0 || paletteCount > 256 || palBytes > size - palDataOffset)
 	{
 		return false;
 	}
@@ -177,7 +171,7 @@ bool LoadWad3TextureByName(
 	outTexture.width = mip.width;
 	outTexture.height = mip.height;
 	outTexture.transparentMask = (mip.name[0] == '{') || (textureName[0] == '{');
-	outTexture.indices.assign(lumpData.begin() + mip0Offset, lumpData.begin() + mip0Offset + pixelCount);
+	outTexture.indices.assign(data + mip0Offset, data + mip0Offset + pixelCount);
 	outTexture.mipIndices.clear();
 
 	uint32_t mipW = mip.width;
@@ -188,15 +182,51 @@ bool LoadWad3TextureByName(
 		mipH = std::max<uint32_t>(1u, mipH >> 1);
 		const size_t mipPixels = static_cast<size_t>(mipW) * mipH;
 		const size_t mipOffset = static_cast<size_t>(mip.mipOffsets[m]);
-		if (mip.mipOffsets[m] == 0 || mipOffset > lumpData.size() || mipPixels > lumpData.size() - mipOffset)
+		if (mip.mipOffsets[m] == 0 || mipOffset > size || mipPixels > size - mipOffset)
 		{
 			return false;
 		}
-		outTexture.mipIndices.emplace_back(lumpData.begin() + mipOffset, lumpData.begin() + mipOffset + mipPixels);
+		outTexture.mipIndices.emplace_back(data + mipOffset, data + mipOffset + mipPixels);
 	}
 
 	std::memset(outTexture.palette, 0, sizeof(outTexture.palette));
-	std::memcpy(outTexture.palette, lumpData.data() + palDataOffset, palBytes);
+	std::memcpy(outTexture.palette, data + palDataOffset, palBytes);
 
 	return true;
+}
+
+bool Wad3_LoadTextureFromMemory(
+	const uint8_t* data,
+	size_t size,
+	const char* textureName,
+	IndexedTexture8& outTexture)
+{
+	if (!textureName || textureName[0] == '\0')
+	{
+		return false;
+	}
+
+	uint32_t numLumps = 0;
+	uint32_t dirOffset = 0;
+	if (!Wad3_ParseHeader(data, size, size, numLumps, dirOffset))
+	{
+		return false;
+	}
+
+	std::vector<Wad3Lump> lumps;
+	if (!Wad3_ParseDirectory(data + dirOffset, size - dirOffset, numLumps, lumps))
+	{
+		return false;
+	}
+
+	for (const Wad3Lump& lump : lumps)
+	{
+		if (lump.type == WAD3_TYPE_MIPTEX && lump.compression == 0u && EqualsIgnoreCaseAscii(lump.name, textureName, 16))
+		{
+			// Like the engine, only the first lump with the name counts
+			return Wad3_IsTextureLump(lump, size) &&
+				Wad3_ParseMipTex(data + lump.offset, lump.diskSize, textureName, outTexture);
+		}
+	}
+	return false;
 }
