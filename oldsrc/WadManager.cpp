@@ -149,8 +149,17 @@ namespace
 
 	bool ReadTexture(WadFile& wad, const char* textureName, IndexedTexture8& outTexture)
 	{
+		// Checked before looking the name up: offsets from an old directory would read the wrong
+		// bytes after a WAD tool saved, and a texture added since would never be found. Only a
+		// stat, so a search through several mounted WADs does not open every file.
+		std::error_code sizeError;
+		std::error_code timeError;
+		const uintmax_t diskSize = fs::file_size(wad.fullPath, sizeError);
+		const fs::file_time_type writeTime = fs::last_write_time(wad.fullPath, timeError);
+		const bool changed = sizeError || timeError || diskSize != wad.fileSize || writeTime != wad.writeTime;
+
 		const std::string key = LumpKey(textureName);
-		if (wad.lumps.find(key) == wad.lumps.end())
+		if (!changed && wad.lumps.find(key) == wad.lumps.end())
 		{
 			return false;
 		}
@@ -161,11 +170,10 @@ namespace
 			return false;
 		}
 
-		// Offsets from an old directory would read the wrong bytes after a WAD tool saved
-		std::error_code ec;
-		const fs::file_time_type writeTime = fs::last_write_time(wad.fullPath, ec);
-		if (GetStreamSize(file) != wad.fileSize || writeTime != wad.writeTime)
+		if (changed)
 		{
+			// A failed read leaves fileSize 0, so the next lookup tries again (the file may have
+			// been caught half written)
 			wad.writeTime = writeTime;
 			if (!ReadDirectory(file, wad))
 			{
