@@ -87,6 +87,15 @@ namespace
 		float padding[2];
 	};
 
+	// The GoldSrc gamma settings as the pixel shaders use them (register b2)
+	struct GammaConstants
+	{
+		float textureExponent; // texgamma / gamma
+		float lightGamma;
+		float inverseGamma;
+		float brightness;
+	};
+
 	struct SkyVertex
 	{
 		float direction[3];
@@ -152,6 +161,7 @@ namespace
 	ID3D11InputLayout* g_inputLayout = nullptr;
 	ID3D11Buffer* g_frameConstantBuffer = nullptr;
 	ID3D11Buffer* g_drawConstantBuffer = nullptr;
+	ID3D11Buffer* g_gammaConstantBuffer = nullptr;
 	ID3D11SamplerState* g_textureSampler = nullptr;
 	ID3D11SamplerState* g_lightmapSampler = nullptr;
 	ID3D11RasterizerState* g_rasterizerState = nullptr;
@@ -214,6 +224,10 @@ namespace
 	const Cvar* g_novis = nullptr;
 	const Cvar* g_speeds = nullptr;
 	const Cvar* g_lightmapOnly = nullptr;
+	const Cvar* g_gamma = nullptr;
+	const Cvar* g_brightness = nullptr;
+	const Cvar* g_texGamma = nullptr;
+	const Cvar* g_lightGamma = nullptr;
 
 	template <typename T>
 	void SafeRelease(T*& ptr)
@@ -578,6 +592,29 @@ namespace
 		return vertices;
 	}
 
+	float CvarInRange(const Cvar* cvar, float fallback, float low, float high)
+	{
+		return std::clamp(cvar ? cvar->floatValue : fallback, low, high);
+	}
+
+	// GoldSrc's gamma tables (BuildGammaTable), evaluated in the pixel shaders instead of baked
+	// into the textures and lightmaps at load time, so changing a cvar shows on the next frame:
+	//   texture  = texel ^ (texgamma / gamma)
+	//   light    = sum of the styles' lightmap ^ lightgamma * style brightness (linear light),
+	//              lifted by the brightness curve, then ^ (1 / gamma)
+	// gamma is clamped to 1.8..3 as in GoldSrc; with the defaults and brightness 0 the lighting
+	// is exactly the lightmap value, and textures come out brighter by texgamma / gamma = 0.8.
+	void UpdateGammaConstants()
+	{
+		const float gamma = CvarInRange(g_gamma, 2.5f, 1.8f, 3.0f);
+		GammaConstants constants = {};
+		constants.textureExponent = CvarInRange(g_texGamma, 2.0f, 1.0f, 3.0f) / gamma;
+		constants.lightGamma = CvarInRange(g_lightGamma, 2.5f, 1.0f, 3.0f);
+		constants.inverseGamma = 1.0f / gamma;
+		constants.brightness = CvarInRange(g_brightness, 0.0f, 0.0f, 2.0f);
+		g_app->context->UpdateSubresource(g_gammaConstantBuffer, 0, nullptr, &constants, 0, 0);
+	}
+
 	// Behind everything: drawn first, without depth, and covered by the world. Sky faces then
 	// only write depth (see IssueDraw), so the sky shows through them and hides what is
 	// behind them, as in GoldSrc.
@@ -598,6 +635,7 @@ namespace
 		ctx->VSSetShader(g_skyVertexShader, nullptr, 0);
 		ctx->VSSetConstantBuffers(0, 1, &g_skyConstantBuffer);
 		ctx->PSSetShader(g_skyPixelShader, nullptr, 0);
+		ctx->PSSetConstantBuffers(2, 1, &g_gammaConstantBuffer);
 		ctx->PSSetShaderResources(0, 1, &g_skySrv);
 		ctx->PSSetSamplers(0, 1, &g_skySampler);
 		ctx->RSSetState(g_skyRasterizerState);
@@ -1235,6 +1273,10 @@ bool MapRender_Init(AppContext& app)
 	g_novis = Cvar_Register("r_novis", "0", CVAR_NONE, "1 = ignore the map's visibility data and draw every leaf in the view");
 	g_speeds = Cvar_Register("r_speeds", "0", CVAR_NONE, "1 = show and log the faces, leaves and draw calls of each frame");
 	g_lightmapOnly = Cvar_Register("r_lightmap", "0", CVAR_NONE, "1 = draw the lighting alone, with white instead of the textures");
+	g_gamma = Cvar_Register("gamma", "2.5", CVAR_ARCHIVE, "Screen gamma (1.8 to 3): higher is brighter");
+	g_brightness = Cvar_Register("brightness", "0", CVAR_ARCHIVE, "Lifts the dark parts of the lighting (0 to 2, 0 = as the map was lit)");
+	g_texGamma = Cvar_Register("texgamma", "2.0", CVAR_NONE, "Gamma the textures were authored for (1 to 3): lower is brighter");
+	g_lightGamma = Cvar_Register("lightgamma", "2.5", CVAR_NONE, "Gamma of the lightmaps (1 to 3): higher is darker");
 
 	bool ok = SUCCEEDED(device->CreateVertexShader(g_WorldVS, sizeof(g_WorldVS), nullptr, &g_vertexShader)) &&
 		SUCCEEDED(device->CreatePixelShader(g_WorldPS, sizeof(g_WorldPS), nullptr, &g_pixelShader));
@@ -1255,6 +1297,8 @@ bool MapRender_Init(AppContext& app)
 	ok = ok && SUCCEEDED(device->CreateBuffer(&cbDesc, nullptr, &g_frameConstantBuffer));
 	cbDesc.ByteWidth = sizeof(DrawConstants);
 	ok = ok && SUCCEEDED(device->CreateBuffer(&cbDesc, nullptr, &g_drawConstantBuffer));
+	cbDesc.ByteWidth = sizeof(GammaConstants);
+	ok = ok && SUCCEEDED(device->CreateBuffer(&cbDesc, nullptr, &g_gammaConstantBuffer));
 
 	// Trilinear like GoldSrc's default OpenGL texture mode; the lightmap is filtered and clamped
 	D3D11_SAMPLER_DESC samplerDesc = {};
@@ -1364,6 +1408,7 @@ void MapRender_Shutdown()
 	SafeRelease(g_rasterizerState);
 	SafeRelease(g_lightmapSampler);
 	SafeRelease(g_textureSampler);
+	SafeRelease(g_gammaConstantBuffer);
 	SafeRelease(g_drawConstantBuffer);
 	SafeRelease(g_frameConstantBuffer);
 	SafeRelease(g_inputLayout);
@@ -1486,6 +1531,7 @@ void MapRender_Draw(const CameraState& camera, double time)
 
 	ctx->OMSetRenderTargets(1, &g_app->renderTargetView, g_depthView);
 	ctx->ClearDepthStencilView(g_depthView, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+	UpdateGammaConstants();
 	DrawSky(camera, aspect);
 	if (!g_indices.empty() && g_indices.size() <= g_indexCapacity)
 	{
@@ -1507,6 +1553,7 @@ void MapRender_Draw(const CameraState& camera, double time)
 			ctx->VSSetConstantBuffers(0, 2, buffers);
 			ctx->PSSetShader(g_pixelShader, nullptr, 0);
 			ctx->PSSetConstantBuffers(0, 2, buffers);
+			ctx->PSSetConstantBuffers(2, 1, &g_gammaConstantBuffer);
 			ID3D11SamplerState* samplers[2] = { g_textureSampler, g_lightmapSampler };
 			ctx->PSSetSamplers(0, 2, samplers);
 			ctx->RSSetState(g_rasterizerState);
@@ -1544,6 +1591,8 @@ void MapRender_Draw(const CameraState& camera, double time)
 	// Leave nothing bound that the 2D renderer and ImGui do not set themselves
 	ID3D11ShaderResourceView* nullViews[2] = {};
 	ctx->PSSetShaderResources(0, 2, nullViews);
+	ID3D11Buffer* nullBuffer = nullptr;
+	ctx->PSSetConstantBuffers(2, 1, &nullBuffer);
 	ctx->RSSetState(nullptr);
 	ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
 	ctx->OMSetDepthStencilState(nullptr, 0);

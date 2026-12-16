@@ -1,3 +1,11 @@
+cbuffer GammaConstants : register(b2)
+{
+    float gTextureExponent; // texgamma / gamma
+    float gLightGamma;
+    float gInverseGamma; // 1 / gamma
+    float gBrightness; // 0..2
+};
+
 Texture2DArray gSky : register(t0);
 SamplerState gSkySampler : register(s0);
 
@@ -10,5 +18,7 @@ struct PSInput
 
 float4 main(PSInput input) : SV_TARGET
 {
-    return float4(gSky.Sample(gSkySampler, float3(input.uv, input.side)).rgb, 1.0f);
+    // Sky images are textures to GoldSrc and get the same texture gamma
+    const float3 color = gSky.Sample(gSkySampler, float3(input.uv, input.side)).rgb;
+    return float4(pow(max(color, 0.0f), gTextureExponent), 1.0f);
 }

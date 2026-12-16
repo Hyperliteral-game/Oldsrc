@@ -7,6 +7,14 @@ cbuffer DrawConstants : register(b1)
     float2 gPadding;
 };
 
+cbuffer GammaConstants : register(b2)
+{
+    float gTextureExponent; // texgamma / gamma
+    float gLightGamma;
+    float gInverseGamma; // 1 / gamma
+    float gBrightness; // 0..2
+};
+
 Texture2D gTexture : register(t0);
 // One slice per light style slot of a face: slice i holds every face's lightmap for its i-th style
 Texture2DArray gLightmap : register(t1);
@@ -21,6 +29,20 @@ struct PSInput
     nointerpolation float4 styleScales : TEXCOORD2;
 };
 
+// GoldSrc's lineargammatable: linear light through the brightness curve, which raises the
+// darkest part of the range (below g3) more the higher the brightness, then into screen gamma
+float3 LinearLightToScreen(float3 light)
+{
+    float g3 = 0.125f - gBrightness * gBrightness * 0.075f;
+    if (gBrightness > 1.0f)
+    {
+        light *= gBrightness;
+        g3 = 0.05f;
+    }
+    const float3 lifted = light <= g3 ? light / g3 * 0.125f : 0.125f + (light - g3) / (1.0f - g3) * 0.875f;
+    return pow(max(lifted, 0.0f), gInverseGamma);
+}
+
 float4 main(PSInput input) : SV_TARGET
 {
     const float4 texel = gTexture.Sample(gTextureSampler, input.uv);
@@ -29,21 +51,23 @@ float4 main(PSInput input) : SV_TARGET
         clip(texel.a - gAlphaTestRef);
     }
 
-    // The styles of a face add up, each lightmap scaled by its style's current brightness
+    // The styles of a face add up in linear light, each lightmap scaled by its style's
+    // current brightness
     float3 light = 0.0f;
     [unroll]
     for (uint i = 0; i < 4; ++i)
     {
         if (input.styleScales[i] > 0.0f)
         {
-            light += gLightmap.Sample(gLightmapSampler, float3(input.lightmapUv, i)).rgb * input.styleScales[i];
+            light += pow(max(gLightmap.Sample(gLightmapSampler, float3(input.lightmapUv, i)).rgb, 0.0f), gLightGamma) * input.styleScales[i];
         }
     }
+    light = LinearLightToScreen(light);
     // Overbright as in GoldSrc: a lightmap value of 128 already shows the texture at full
     // brightness and brighter light saturates, so the lighting is doubled and clamped
     light = saturate(light * 2.0f);
     light = lerp(light, (1.0f).xxx, gFullbright);
 
-    const float3 color = texel.rgb * light * gTint.rgb;
+    const float3 color = pow(max(texel.rgb, 0.0f), gTextureExponent) * light * gTint.rgb;
     return float4(color, texel.a * gTint.a);
 }
