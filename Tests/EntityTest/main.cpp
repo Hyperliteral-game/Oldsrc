@@ -6,8 +6,8 @@
 // recovery), then feeds the parser every truncation and random byte changes (fixed seed) of a
 // valid file and a few hostile ones: it may report errors but must never crash or hang.
 // Then keyvalues, handles and slot reuse, target firing order (multi_manager, trigger_relay,
-// killtarget), delayed use, triggers touched by a box, a door's travel on its own clock and FGD
-// defaults applied at spawn.
+// killtarget), delayed use, triggers touched by a box, a door's travel on its own clock, a door
+// blocked by something it cannot push and FGD defaults applied at spawn.
 //
 // Usage: EntityTest [path to tools/oldsrc_test.fgd]
 //   With a path, that file is parsed too and must load without errors.
@@ -579,6 +579,50 @@ namespace
 		Check((wall->effects & EF_NODRAW) == 0 && wall->solid == SOLID_BSP, "toggled back on");
 	}
 
+	// The push hook, standing in for the player: refuses while blocked, and records the moves
+	bool g_pushBlocked = false;
+	float g_pushedTotal[3] = {};
+	int g_pushCalls = 0;
+
+	bool PushEntities(Entity&, const float move[3])
+	{
+		++g_pushCalls;
+		if (g_pushBlocked)
+			return false;
+		for (int i = 0; i < 3; ++i)
+			g_pushedTotal[i] += move[i];
+		return true;
+	}
+
+	void TestBlockedDoor()
+	{
+		EntityHost host = Entity_GetHost();
+		host.pushEntities = PushEntities;
+		Entity_SetHost(host);
+		BeginMap();
+		Entity* door = Spawn({ { "classname", "func_door" }, { "model", "*1" }, { "targetname", "door" }, { "angle", "90" },
+			{ "speed", "64" }, { "lip", "8" }, { "wait", "-1" } });
+		if (door)
+		{
+			RunFor(0.5f);
+			Check(g_pushCalls == 0, "a door at rest pushes nothing");
+			Entity_FireTargets("door", nullptr, nullptr, USE_TOGGLE, 0.0f);
+			RunFor(0.25f);
+			const float before = door->origin[1];
+			const double ltimeBefore = door->ltime;
+			Check(before > 10.0f && Near(g_pushedTotal[1], before, 0.01f), "moves pushed what was in the way: " + std::to_string(g_pushedTotal[1]));
+			g_pushBlocked = true;
+			RunFor(1.0f);
+			Check(Near(door->origin[1], before) && door->ltime == ltimeBefore, "a blocked door stays and its clock stops: " + std::to_string(door->origin[1]));
+			g_pushBlocked = false;
+			RunFor(2.0f);
+			Check(Near(door->origin[1], 54.0f, 0.01f), "unblocked, the door goes on to open: " + std::to_string(door->origin[1]));
+			Check(Near(g_pushedTotal[1], 54.0f, 0.01f) && Near(g_pushedTotal[0], 0.0f), "pushes add up to the door's travel: " + std::to_string(g_pushedTotal[1]));
+		}
+		host.pushEntities = nullptr;
+		Entity_SetHost(host);
+	}
+
 	void TestFgdDefaults()
 	{
 		FgdDatabase db;
@@ -626,6 +670,7 @@ int main(int argc, char** argv)
 	TestDelayAndKill();
 	TestTriggers();
 	TestDoorAndToggle();
+	TestBlockedDoor();
 	TestFgdDefaults();
 	Entity_Clear();
 

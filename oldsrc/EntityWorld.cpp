@@ -7,6 +7,7 @@
 #include "FileSystem.h"
 #include "Log.h"
 #include "Map.h"
+#include "Player.h"
 #include "SprGS.h"
 #include "StudioModel.h"
 #include "WorldCollision.h"
@@ -115,6 +116,21 @@ namespace
 		entity.renderHandle = 0;
 		entity.renderModel.clear();
 		entity.renderFailed = false;
+	}
+
+	bool HostPushEntities(Entity& pusher, const float move[3])
+	{
+		// The player is the only entity that collides with brush movers so far
+		if (!g_mapData || pusher.brushModel <= 0)
+		{
+			return true;
+		}
+		CollisionSolid solid;
+		solid.model = static_cast<size_t>(pusher.brushModel);
+		std::memcpy(solid.origin, pusher.origin, sizeof(solid.origin));
+		std::memcpy(solid.angles, pusher.angles, sizeof(solid.angles));
+		solid.owner = pusher.Handle();
+		return Player_PushedBy(solid, move);
 	}
 
 	void HostPrint(int level, const char* text)
@@ -350,6 +366,7 @@ void EntityWorld_Init()
 	host.setLightStyle = HostSetLightStyle;
 	host.setSkyLight = HostSetSkyLight;
 	host.releaseRender = HostReleaseRender;
+	host.pushEntities = HostPushEntities;
 	host.print = HostPrint;
 	Entity_SetHost(host);
 	Entity_SetFgd(&g_fgd);

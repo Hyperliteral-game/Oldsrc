@@ -50,6 +50,9 @@ namespace
 	// Entities the last command ran into or stood on (owners from WorldCollision), touched
 	// after the move as GoldSrc's touch list is, so a touch cannot change the world mid-move
 	std::vector<uint32_t> g_touchedSolids;
+	// Owner of what the player stands on after the last command (0 in the air or on nothing
+	// that has one), so a mover knows it carries the player
+	uint32_t g_groundOwner = 0;
 
 	float Value(const Cvar* cvar, float fallback)
 	{
@@ -133,6 +136,7 @@ namespace
 		g_accumulator = 0.0;
 		g_placed = true;
 		g_seenTeleports = Camera_GetTeleportCount();
+		g_groundOwner = 0;
 		SyncEntity();
 	}
 
@@ -144,6 +148,7 @@ namespace
 
 		g_touchedSolids.clear();
 		PlayerMove_Run(g_player, BuildCommand(), CurrentVars(), g_world);
+		g_groundOwner = World_SolidOwner(g_player.groundSolid);
 
 		SyncEntity();
 		for (const uint32_t solid : g_touchedSolids)
@@ -240,4 +245,35 @@ void Player_Update(float deltaTime)
 bool Player_IsWalking()
 {
 	return Map_GetCurrent() != nullptr && !g_noclip;
+}
+
+bool Player_PushedBy(const CollisionSolid& solid, const float move[3])
+{
+	const MapData* map = Map_GetCurrent();
+	if (!map || g_noclip || !g_placed)
+		return true;
+	// Whether the mover, where it is now, overlaps the player's box
+	CollisionTrace inside;
+	Collision_TraceSolid(map->bsp, solid, g_player.hull, g_player.origin, g_player.origin, inside);
+	const bool overlaps = inside.startSolid || inside.allSolid;
+	const bool riding = solid.owner != 0 && g_groundOwner == solid.owner;
+	if (!overlaps && !riding)
+		return true;
+
+	float pushed[3];
+	for (int i = 0; i < 3; ++i)
+		pushed[i] = g_player.origin[i] + move[i];
+	if (PlayerMove_TestPosition(g_player, g_world, pushed))
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			g_player.origin[i] = pushed[i];
+			// The eye is interpolated from here, so the push does not show as a jump back
+			g_previousOrigin[i] += move[i];
+		}
+		SyncEntity();
+		return true;
+	}
+	// A rider the mover does not run into (it hit its head going up) just stays behind
+	return !overlaps;
 }

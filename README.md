@@ -192,7 +192,10 @@ along them.
 | `cl_forwardspeed`, `cl_backspeed`, `cl_sidespeed` | 400 | speeds the buttons ask for (`sv_maxspeed` caps them); saved |
 | `cl_upspeed`, `cl_movespeedkey` | 320, 0.3 | `+moveup`/`+movedown` speed (swimming, flying), and the `+speed` scale; saved |
 
-Water, ladders, moving platforms and fall damage are not handled yet.
+Brush movers (`func_door` and the like) carry a player standing on them and push one they move
+into by the same amount; a mover that cannot push the player out of its way (against a wall)
+stops until it can, rather than reversing or hurting it. Turning movers do not carry the player
+round. Water, ladders and fall damage are not handled yet.
 
 `noclip` switches to the free camera and back: it flies through walls, `+forward`, `+back`,
 `+moveleft`, `+moveright`, `+moveup` and `+movedown` (and `+jump` and `+duck`) moving it at
