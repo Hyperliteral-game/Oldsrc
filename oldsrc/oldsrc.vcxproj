@@ -145,6 +145,7 @@
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Init.cpp" />
     <ClCompile Include="Input.cpp" />
+    <ClCompile Include="Log.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="exports_log.cpp" />
     <ClCompile Include="SprGS.cpp" />
@@ -164,6 +165,7 @@
     <ClInclude Include="Console.h" />
     <ClInclude Include="exports_log.h" />
     <ClInclude Include="Input.h" />
+    <ClInclude Include="Log.h" />
     <ClInclude Include="SprGS.h" />
     <ClInclude Include="Texture.h" />
     <ClInclude Include="WadGS.h" />

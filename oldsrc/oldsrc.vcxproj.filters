@@ -77,6 +77,9 @@
     <ClCompile Include="Utils.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
+    <ClCompile Include="Log.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="main.cpp">
       <Filter>Sources\Platform\Win32</Filter>
     </ClCompile>
@@ -104,6 +107,9 @@
       <Filter>Sources\Api</Filter>
     </ClInclude>
     <ClInclude Include="Console.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Log.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Input.h">

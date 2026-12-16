@@ -1,39 +1,19 @@
 #include "AppContext.h"
 #include "Input.h"
 #include "Console.h"
+#include "Log.h"
 #include <defines.h>
 #include <windows.h>
 #include <api.h>
 #include <cstdio>
-#include <stdarg.h>
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
 #include <imgui_impl_glfw.h>
 
-static FILE* g_log = nullptr;
-
-static void Log(const char* fmt, ...)
+static void LogError(const char* msg)
 {
-	if (!g_log)
-	{
-		fopen_s(&g_log, "oldsrc.log", "w");
-	}
-	if (g_log)
-	{
-		va_list args;
-		va_start(args, fmt);
-		vfprintf(g_log, fmt, args);
-		va_end(args);
-		fflush(g_log);
-	}
-}
-
-static void LogError(const wchar_t* msg)
-{
-	Log("[ERROR] %ls\n", msg);
-	OutputDebugStringW(msg);
-	OutputDebugStringW(L"\n");
-	MessageBoxW(NULL, msg, L"Error", MB_ICONERROR);
+	Log_Write(LogLevel::Error, msg);
+	MessageBoxA(NULL, msg, "Error", MB_ICONERROR);
 }
 
 extern "C" DLL_EXPORT int WINAPI Entry(
@@ -56,36 +36,35 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	EngineAPI* engineApi = GetEngineAPI();
 	if (!engineApi)
 	{
-		LogError(L"GetEngineAPI() returned null!");
+		LogError("GetEngineAPI() returned null!");
 		return 1;
 	}
 
 	if (!engineApi->appcontext_s)
 	{
-		LogError(L"Engine appcontext is null!");
+		LogError("Engine appcontext is null!");
 		return 1;
 	}
 
 	AppContext& app = *engineApi->appcontext_s;
 	if (!InitApp(app))
 	{
-		LogError(L"Failed to initialize app!");
+		LogError("Failed to initialize app!");
 		return 1;
 	}
 	if (!app.g_window)
 	{
-		LogError(L"Failed to create window!");
+		LogError("Failed to create window!");
 		ShutdownApp(app);
 		return 1;
 	}
 
-	wprintf(L"[INFO] App initialized: %dx%d\n", app.width, app.height);
-	Log("[INFO] App initialized: %dx%d\n", app.width, app.height);
+	Log_Printf(LogLevel::Info, "App initialized: %dx%d", app.width, app.height);
 
 	HMODULE hAppDll = LoadLibraryW(L"game.dll");
 	if (!hAppDll)
 	{
-		LogError(L"Failed to load game.dll");
+		LogError("Failed to load game.dll");
 		ShutdownApp(app);
 		return 1;
 	}
@@ -102,30 +81,30 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	if (!pSetEngineAPI)
 	{
-		LogError(L"game.dll missing SetEngineAPI export!");
+		LogError("game.dll missing SetEngineAPI export!");
 		FreeLibrary(hAppDll);
 		ShutdownApp(app);
 		return 1;
 	}
 	pSetEngineAPI(engineApi);
-	Log("[INFO] EngineAPI set on game.dll\n");
+	Log_Write(LogLevel::Info, "EngineAPI set on game.dll");
 
 	if (!pInitTriangle)
 	{
-		LogError(L"game.dll missing InitTriangle export!");
+		LogError("game.dll missing InitTriangle export!");
 		FreeLibrary(hAppDll);
 		ShutdownApp(app);
 		return 1;
 	}
 	if (!pInitTriangle(app))
 	{
-		LogError(L"Failed to initialize game/triangle!");
+		LogError("Failed to initialize game/triangle!");
 		if (pShutdownTriangle) pShutdownTriangle();
 		FreeLibrary(hAppDll);
 		ShutdownApp(app);
 		return 1;
 	}
-	Log("[INFO] Game/triangle initialized\n");
+	Log_Write(LogLevel::Info, "Game/triangle initialized");
 
 	double lastTime = glfwGetTime();
 
@@ -169,6 +148,8 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 		if (app.console)
 		{
+			// Pull in messages logged since the last frame (including from other threads)
+			Log_FlushToConsole();
 			app.console->Render();
 		}
 
@@ -191,5 +172,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	FreeLibrary(hAppDll);
 	ShutdownApp(app);
+	Log_Write(LogLevel::Info, "Shutdown complete");
+	Log_Shutdown();
 	return 0;
 }

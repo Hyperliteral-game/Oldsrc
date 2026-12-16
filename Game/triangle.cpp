@@ -79,6 +79,15 @@ namespace
 		return tex;
 	}
 
+	// Game messages go through the engine logger (log file, debugger, console window, in-game console)
+	void GamePrint(const char* msg, SysErrCode code)
+	{
+		if (api && api->Print_a)
+		{
+			api->Print_a(msg, code);
+		}
+	}
+
 	bool UploadIndexedFrame(
 		ID3D11Device* device,
 		const IndexedTexture8& src,
@@ -112,7 +121,7 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	);
 	if (FAILED(hr))
 	{
-		OutputDebugStringA("[OldSrc] CreateVertexShader failed\n");
+		GamePrint("CreateVertexShader failed", SYS_ERROR);
 		ShutdownTriangle();
 		return false;
 	}
@@ -125,7 +134,7 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	);
 	if (FAILED(hr))
 	{
-		OutputDebugStringA("[OldSrc] CreatePixelShader failed\n");
+		GamePrint("CreatePixelShader failed", SYS_ERROR);
 		ShutdownTriangle();
 		return false;
 	}
@@ -146,7 +155,7 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	);
 	if (FAILED(hr))
 	{
-		OutputDebugStringA("[OldSrc] CreateInputLayout failed\n");
+		GamePrint("CreateInputLayout failed", SYS_ERROR);
 		ShutdownTriangle();
 		return false;
 	}
@@ -169,7 +178,7 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	hr = app.device->CreateBuffer(&vbDesc, &vbData, &g_vertexBuffer);
 	if (FAILED(hr))
 	{
-		OutputDebugStringA("[OldSrc] CreateBuffer (vertex) failed\n");
+		GamePrint("CreateBuffer (vertex) failed", SYS_ERROR);
 		ShutdownTriangle();
 		return false;
 	}
@@ -195,7 +204,7 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	hr = app.device->CreateBuffer(&cb0Desc, &cb0Data, &g_frameConstantBuffer);
 	if (FAILED(hr))
 	{
-		OutputDebugStringA("[OldSrc] CreateBuffer (frame constants) failed\n");
+		GamePrint("CreateBuffer (frame constants) failed", SYS_ERROR);
 		ShutdownTriangle();
 		return false;
 	}
@@ -216,7 +225,7 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	hr = app.device->CreateBuffer(&cb1Desc, &cb1Data, &g_materialConstantBuffer);
 	if (FAILED(hr))
 	{
-		OutputDebugStringA("[OldSrc] CreateBuffer (material constants) failed\n");
+		GamePrint("CreateBuffer (material constants) failed", SYS_ERROR);
 		ShutdownTriangle();
 		return false;
 	}
@@ -232,7 +241,7 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	hr = app.device->CreateSamplerState(&sampDesc, &g_samplerState);
 	if (FAILED(hr))
 	{
-		OutputDebugStringA("[OldSrc] CreateSamplerState failed\n");
+		GamePrint("CreateSamplerState failed", SYS_ERROR);
 		ShutdownTriangle();
 		return false;
 	}
@@ -244,10 +253,10 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 		api->LoadSprGSFromFile_a("fire.spr", sprite) && !sprite.frames.empty())
 	{
 		char msg[128];
-		std::snprintf(msg, sizeof(msg), "[OldSrc] Loaded fire.spr: %zu frames, fmt=%u\n",
+		std::snprintf(msg, sizeof(msg), "Loaded fire.spr: %zu frames, fmt=%u",
 			sprite.frames.size(),
 			static_cast<unsigned>(sprite.texFormat));
-		OutputDebugStringA(msg);
+		GamePrint(msg, SYS_OK);
 
 		texFormat = sprite.texFormat;
 		g_frames.reserve(sprite.frames.size());
@@ -257,7 +266,7 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 			SpriteGpuFrame gpuFrame;
 			if (!UploadIndexedFrame(app.device, frame.texture, frame.interval, gpuFrame))
 			{
-				OutputDebugStringA("[OldSrc] Failed uploading sprite frame\n");
+				GamePrint("Failed uploading sprite frame", SYS_ERROR);
 				ShutdownTriangle();
 				return false;
 			}
@@ -266,11 +275,11 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	}
 	else
 	{
-		OutputDebugStringA("[OldSrc] Using fallback test texture\n");
+		GamePrint("fire.spr not loaded, using fallback test texture", SYS_WARNING);
 		SpriteGpuFrame fallbackFrame;
 		if (!UploadIndexedFrame(app.device, BuildTestIndexedTexture(), 0.25f, fallbackFrame))
 		{
-			OutputDebugStringA("[OldSrc] Failed uploading fallback texture\n");
+			GamePrint("Failed uploading fallback texture", SYS_ERROR);
 			ShutdownTriangle();
 			return false;
 		}
@@ -280,7 +289,7 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	if (!api || !api->CreateSprGSBlendState_a ||
 		!api->CreateSprGSBlendState_a(app.device, texFormat, &g_blendState))
 	{
-		OutputDebugStringA("[OldSrc] CreateSprGSBlendState_a failed\n");
+		GamePrint("CreateSprGSBlendState_a failed", SYS_ERROR);
 		ShutdownTriangle();
 		return false;
 	}

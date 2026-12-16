@@ -32,10 +32,14 @@ public:
 	void RegisterCommand(const std::string& name, CommandCallback callback);
 
 	// Append messages to the output log
+	// These go through the engine logger, so they also reach oldsrc.log and the debugger.
 	void Log(const std::string& message);
 	void LogWarning(const std::string& message);
 	void LogError(const std::string& message);
 	void ClearLog();
+
+	// Called by the engine logger only; level 0 = info, 1 = warning, 2 = error
+	void AppendEntry(const std::string& text, int level);
 
 	bool IsOpen() const { return m_isOpen; }
 	void SetOpen(bool open);

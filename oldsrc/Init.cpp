@@ -1,6 +1,7 @@
 #include "AppContext.h"
 #include "Input.h"
 #include "Console.h"
+#include "Log.h"
 
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
@@ -109,6 +110,7 @@ bool InitApp(AppContext& app)
 
 	app.console = new Console();
 	app.console->Init(app.input);
+	Log_AttachConsole(app.console);
 
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
@@ -191,6 +193,7 @@ void ShutdownApp(AppContext& app)
 		ImGui::DestroyContext();
 	}
 
+	Log_DetachConsole();
 	delete app.console;
 	app.console = nullptr;
 

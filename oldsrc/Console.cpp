@@ -1,5 +1,6 @@
 #include "Console.h"
 #include "Input.h"
+#include "Log.h"
 
 #include "imgui.h"
 #include <GLFW/glfw3.h>
@@ -158,19 +159,27 @@ void Console::RegisterCommand(const std::string& name, CommandCallback callback)
 
 void Console::Log(const std::string& message)
 {
-	m_logs.push_back({ message, 0 });
-	if (m_autoScroll) m_scrollToBottom = true;
+	Log_Write(LogLevel::Info, message.c_str());
 }
 
 void Console::LogWarning(const std::string& message)
 {
-	m_logs.push_back({ "[WARN] " + message, 1 });
-	if (m_autoScroll) m_scrollToBottom = true;
+	Log_Write(LogLevel::Warning, message.c_str());
 }
 
 void Console::LogError(const std::string& message)
 {
-	m_logs.push_back({ "[ERR]  " + message, 2 });
+	Log_Write(LogLevel::Error, message.c_str());
+}
+
+void Console::AppendEntry(const std::string& text, int level)
+{
+	if (level == 1)
+		m_logs.push_back({ "[WARN] " + text, 1 });
+	else if (level == 2)
+		m_logs.push_back({ "[ERR]  " + text, 2 });
+	else
+		m_logs.push_back({ text, 0 });
 	if (m_autoScroll) m_scrollToBottom = true;
 }
 
