@@ -611,6 +611,38 @@ namespace
 		Check(g_used.empty(), "a plain entity does not fire a trigger");
 	}
 
+	// Brush model 1 as a wedge: only the half of its bounds with y below x - 132 is inside
+	bool WedgeHasBox(int model, const float origin[3], const float[3], const float boxMins[3], const float boxMaxs[3])
+	{
+		const float x = (boxMins[0] + boxMaxs[0]) * 0.5f - origin[0];
+		const float y = (boxMins[1] + boxMaxs[1]) * 0.5f - origin[1];
+		return model == 1 && y < x - 132.0f;
+	}
+
+	void TestBrushTrigger()
+	{
+		EntityHost host = Entity_GetHost();
+		host.brushModelHasBox = WedgeHasBox;
+		Entity_SetHost(host);
+		BeginMap();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "hit" } });
+		Spawn({ { "classname", "trigger_multiple" }, { "model", "*1" }, { "target", "hit" }, { "wait", "0.1" } });
+		Entity* player = Entity_ByIndex(ENTITY_PLAYER);
+		// Inside the brush's bounds (x 100..164, y -32..32) on the empty side of the wedge
+		const float emptyMins[3] = { 104, 8, 0 };
+		const float emptyMaxs[3] = { 112, 16, 8 };
+		Entity_TouchTriggers(emptyMins, emptyMaxs, *player);
+		RunFor(0.2f);
+		Check(g_used.empty(), "the empty part of a trigger brush's bounds does not fire it");
+		const float solidMins[3] = { 152, -24, 0 };
+		const float solidMaxs[3] = { 160, -16, 8 };
+		Entity_TouchTriggers(solidMins, solidMaxs, *player);
+		RunFor(0.2f);
+		Check(UsedList() == "hit", "inside the brush it fires: " + UsedList());
+		host.brushModelHasBox = nullptr;
+		Entity_SetHost(host);
+	}
+
 	void TestDoorAndToggle()
 	{
 		BeginMap();
@@ -784,6 +816,7 @@ int main(int argc, char** argv)
 	TestFiringOrder();
 	TestDelayAndKill();
 	TestTriggers();
+	TestBrushTrigger();
 	TestDoorAndToggle();
 	TestBlockedDoor();
 	TestGameReload();

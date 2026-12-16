@@ -65,6 +65,29 @@ namespace
 		return true;
 	}
 
+	bool HostBrushModelHasBox(int model, const float origin[3], const float angles[3], const float boxMins[3], const float boxMaxs[3])
+	{
+		if (!g_mapData || model <= 0 || static_cast<size_t>(model) >= g_mapData->bsp.models.size())
+		{
+			return false;
+		}
+		// The box's centre through the hull for its size, as GoldSrc's SV_HullForBsp picks it
+		float centre[3], mins[3], maxs[3], offset[3];
+		for (int i = 0; i < 3; ++i)
+		{
+			centre[i] = (boxMins[i] + boxMaxs[i]) * 0.5f;
+			mins[i] = boxMins[i] - centre[i];
+			maxs[i] = boxMaxs[i] - centre[i];
+		}
+		const int hull = Collision_HullForBox(mins, maxs, offset);
+		CollisionSolid solid;
+		solid.model = static_cast<size_t>(model);
+		std::memcpy(solid.origin, origin, sizeof(solid.origin));
+		std::memcpy(solid.angles, angles, sizeof(solid.angles));
+		const float point[3] = { centre[0] + offset[0], centre[1] + offset[1], centre[2] + offset[2] };
+		return Collision_PointContents(g_mapData->bsp, &solid, 1, hull, point) == BSP_CONTENTS_SOLID;
+	}
+
 	int HostSpriteFrameCount(const char* path)
 	{
 		const std::string key = ToLower(path ? path : "");
@@ -362,6 +385,7 @@ void EntityWorld_Init()
 {
 	EntityHost host;
 	host.brushModelBounds = HostBrushModelBounds;
+	host.brushModelHasBox = HostBrushModelHasBox;
 	host.spriteFrameCount = HostSpriteFrameCount;
 	host.setLightStyle = HostSetLightStyle;
 	host.setSkyLight = HostSetSkyLight;

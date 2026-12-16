@@ -132,6 +132,10 @@ struct EntityHost
 {
 	// Bounds of brush model N of the map (0 = the world); false if there is no such model
 	bool (*brushModelBounds)(int model, float mins[3], float maxs[3]) = nullptr;
+	// Whether a world-space box is inside brush model N placed at origin and angles, tested
+	// through the clip hull for the box's size as GoldSrc's SV_TouchLinks does for trigger
+	// brushes. Unset: trigger brushes count as their bounding box.
+	bool (*brushModelHasBox)(int model, const float origin[3], const float angles[3], const float boxMins[3], const float boxMaxs[3]) = nullptr;
 	// Frames of a sprite (loading it if needed), 0 if it cannot be loaded
 	int (*spriteFrameCount)(const char* path) = nullptr;
 	void (*setLightStyle)(int style, const char* pattern) = nullptr;
@@ -232,10 +236,11 @@ void Entity_Touch(Entity& self, Entity& other);
 // not SOLID_NOT touches the other
 void Entity_Impact(Entity& a, Entity& b);
 // The touch hook of the movement code (GoldSrc's SV_TouchLinks): every SOLID_TRIGGER entity
-// whose bounds overlap absmin..absmax is touched by toucher. Trigger brushes count as their
-// bounding box.
+// whose bounds overlap absmin..absmax is touched by toucher. A trigger brush also needs the box
+// inside the brush itself (EntityHost::brushModelHasBox), so a sloped or diagonal trigger only
+// fires where it really is.
 void Entity_TouchTriggers(const float absmin[3], const float absmax[3], Entity& toucher);
-// The same with the mover's own absmin/absmax
+// The same with the mover's own bounds
 void Entity_TouchTriggers(Entity& mover);
 // Whether two world-space boxes overlap, touching faces included
 bool Entity_BoxesOverlap(const float minsA[3], const float maxsA[3], const float minsB[3], const float maxsB[3]);
