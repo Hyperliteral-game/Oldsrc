@@ -12,6 +12,38 @@
 #include <cctype>
 #include <cstdlib>
 
+namespace
+{
+	// The command a key release runs: "-x" for every "+x" in the bind, so "+attack; +jump"
+	// releases as "-attack; -jump". Other commands in the bind only run on press. Empty if the
+	// bind has no "+" command.
+	std::string MakeReleaseCommand(const std::string& command)
+	{
+		std::string release;
+		size_t start = 0;
+		bool inQuotes = false;
+		for (size_t i = 0; i <= command.size(); ++i)
+		{
+			if (i < command.size() && command[i] == '"')
+				inQuotes = !inQuotes;
+			if (i < command.size() && (inQuotes || command[i] != ';'))
+				continue;
+
+			size_t first = start;
+			while (first < i && std::isspace(static_cast<unsigned char>(command[first])))
+				++first;
+			if (first < i && command[first] == '+')
+			{
+				if (!release.empty())
+					release += "; ";
+				release += "-" + command.substr(first + 1, i - first - 1);
+			}
+			start = i + 1;
+		}
+		return release;
+	}
+}
+
 void Console::Init(Input* input)
 {
 	m_input = input;
@@ -577,9 +609,9 @@ void Console::ProcessBinds(bool gameplayBlocked)
 			continue;
 
 		AddText(command);
-		if (!command.empty() && command[0] == '+')
+		const std::string release = MakeReleaseCommand(command);
+		if (!release.empty())
 		{
-			const std::string release = "-" + command.substr(1);
 			if (key >= kBindKeyWheelUp)
 				AddText(release);
 			else
