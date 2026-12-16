@@ -30,6 +30,17 @@ What the map shows, for checking the renderer:
     left one with skin 0 and body 0, the right one with skin 1 (red), body 1 (an extra
     post) and framerate 0.5. A monster_scientist without a "model" key stands between
     them and must not be drawn.
+  - a movement course in the west end of the room (x -640 to -384, behind the player
+    start), see COURSE below: stairs of 16-unit steps up to a landing, a ledge to jump
+    onto, a low beam to crouch under, a ramp the player can walk up and a steeper one
+    (normal below 0.7) that it slides down.
+
+Clip hulls: the course is solid in all four hulls. Hull 0 (the render tree) splits the
+slab leaves it lies in with the brushes' own planes. Hulls 1 to 3 are built like a map
+compiler does it: every brush is grown by the hull's box (each plane is pushed out by the
+box's extent along its normal, and the box-aligned bevel planes of the grown brush are
+added so its corners are not too sharp), and a point is solid when it is inside any grown
+brush. See expand_brush and clip_union.
 
 Usage: python make_test_bsp.py [output_dir] [--wall-rendermode N] [--wall-renderamt N]
                                [--wall-texture NAME] [--wall-frame N] [--wall-class NAME]
@@ -85,6 +96,32 @@ FENCE_MIN = (-160, -96, 0)
 FENCE_MAX = (-156, 96, 112)
 
 SKY_NAME = "oldsrc_testsky"
+
+# Movement course, in the west end of the room. Every brush is (name, kind, mins, maxs) where
+# kind "box" is an axis-aligned box and "ramp-x" a wedge over the box that rises from z = mins
+# at x = maxs to z = maxs at x = mins (towards -X), so it is climbed walking away from the
+# player start. The y bands: stairs north, then the ledge, then the low beam and the steep
+# ramp, and the walkable ramp south. Everything leaves at least 72 units (a standing player)
+# under the 128-unit ceiling where a player can stand.
+COURSE = [
+    # Stairs: 16-unit steps, 32 deep, up to a landing at 48
+    ("step1", "box", (-416, 64, 0), (-384, 128, 16)),
+    ("step2", "box", (-448, 64, 0), (-416, 128, 32)),
+    ("landing", "box", (-640, 64, 0), (-448, 128, 48)),
+    # A 40-unit ledge: too high to step onto (18), low enough to jump onto (45)
+    ("ledge", "box", (-544, 0, 0), (-480, 64, 40)),
+    # A beam with a 40-unit opening under it: the standing hull (72) does not fit, the
+    # crouching one (36) does. A gap of exactly 36 would not do: traces stop 1/32 unit short
+    # of every surface, so a crouching player on the floor is a little more than 36 tall.
+    ("beam", "box", (-480, -64, 40), (-448, 0, 128)),
+    # Steep ramp: 48 up over 24, normal z 0.45 (under 0.7), so the player slides off it, against
+    # a block as high as its top
+    ("steep", "ramp-x", (-600, -64, 0), (-576, 0, 48)),
+    ("steepblock", "box", (-640, -64, 0), (-600, 0, 48)),
+    # Walkable ramp: 32 up over 64, normal z 0.89, onto a plateau at 32
+    ("ramp", "ramp-x", (-448, -128, 0), (-384, -64, 32)),
+    ("plateau", "box", (-640, -128, 0), (-448, -64, 32)),
+]
 
 # Engine hull sizes for hulls 1..3 (standing, large, crouching).
 HULL_SIZES = {
@@ -191,6 +228,35 @@ class Builder:
         assert all((n[i] > 0) == (inward_normal[i] > 0) and (n[i] < 0) == (inward_normal[i] < 0) for i in range(3))
         plane_num = self.plane(plane_axis, plane_dist)
         side = 0 if inward_normal[plane_axis] > 0 else 1
+        return self.add_face(corners, plane_num, side, plane_axis, tex_name, styles)
+
+    def plane_from(self, normal, dist):
+        """Any plane, stored as compilers do with its largest normal component positive (axial
+        ones through plane()). Returns (index, flipped): flipped means the stored plane faces
+        the other way, so the given side of it is the stored plane's back."""
+        axis = max(range(3), key=lambda i: abs(normal[i]))
+        flipped = normal[axis] < 0
+        if flipped:
+            normal, dist = tuple(-c for c in normal), -dist
+        if all(normal[i] == 0 for i in range(3) if i != axis):
+            return self.plane(axis, dist), flipped
+        key = (tuple(round(c, 6) for c in normal), round(dist, 4))
+        if key not in self.plane_lookup:
+            self.plane_lookup[key] = len(self.planes)
+            self.planes.append((tuple(normal), float(dist), 3 + axis))
+        return self.plane_lookup[key], flipped
+
+    def polygon_face(self, corners, normal, dist, tex_name, styles):
+        """Add a convex polygon on any plane, seen from the side normal points to. corners are
+        wound so that (v0-v1)x(v2-v1) points along normal."""
+        n = cross(sub(corners[0], corners[1]), sub(corners[2], corners[1]))
+        assert dot(n, normal) > 0
+        plane_num, flipped = self.plane_from(normal, dist)
+        # Textures are projected along the normal's main axis, as the classic editors do
+        axis = max(range(3), key=lambda i: abs(normal[i]))
+        return self.add_face(corners, plane_num, 1 if flipped else 0, axis, tex_name, styles)
+
+    def add_face(self, corners, plane_num, side, plane_axis, tex_name, styles):
         first_edge = len(self.surfedges)
         indices = [self.vertex(c) for c in corners]
         for i in range(len(indices)):
@@ -294,6 +360,7 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_wall"):
         return [0, 33] if name == "north" else [0]
 
     world_groups = box_faces(b, ROOM_MIN, ROOM_MAX, True, room_tex, room_styles, slab_x)
+    course_face_list = course_faces(b, slab_x)
     world_face_count = len(b.faces)
 
     # Leaf 0 is the shared solid leaf; slab i is leaf i + 1.
@@ -306,6 +373,11 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_wall"):
                 xs = [b.vertices[v][0] for v in face_vertex_indices(b, f)]
                 if (key[0] != 0 and min(xs) >= x0 and max(xs) <= x1) or (key[0] == 0 and key[1] in (x0, x1)):
                     marks.append(f)
+        # Course faces on a slab boundary go into both slabs, like the end walls
+        for f in course_face_list:
+            xs = [b.vertices[v][0] for v in face_vertex_indices(b, f)]
+            if min(xs) >= x0 - EPSILON and max(xs) <= x1 + EPSILON:
+                marks.append(f)
         b.leafs.append(dict(contents=CONTENTS_EMPTY, visofs=0,
                             mins=(x0, ROOM_MIN[1], ROOM_MIN[2]), maxs=(x1, ROOM_MAX[1], ROOM_MAX[2]), marks=marks))
 
@@ -333,10 +405,36 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_wall"):
         assert face_list == list(range(face_list[0], face_list[0] + len(face_list)))
         return (face_list[0], len(face_list))
 
+    course_planes = [(mins, maxs, course_brush_planes(kind, mins, maxs)) for _, kind, mins, maxs in COURSE]
+
+    def solid_nodes(brushes, empty_ref, lo, hi):
+        """Hull 0 nodes inside the box lo..hi: leaf 0 (solid) inside any of the brushes,
+        empty_ref elsewhere. Planes the whole box is behind are left out. Unlike clip_union
+        this is a tree, with the remaining brushes copied under every plane, because the
+        renderer walks from leaves up to their parent nodes."""
+        if not brushes:
+            return empty_ref
+        corners = [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+        planes = [(n, d) for n, d in brushes[0] if any(dot(n, c) > d + EPSILON for c in corners)]
+        if not planes:
+            return -1
+        chain = []
+        for n, d in planes:
+            index, flipped = b.plane_from(n, d)
+            chain.append((bounds_node(index, [0, 0], (0, 0), lo, hi), flipped))
+        for k, (node, flipped) in enumerate(chain):
+            inside = chain[k + 1][0] if k + 1 < len(chain) else -1
+            outside = solid_nodes(brushes[1:], empty_ref, lo, hi)
+            b.nodes[node]["children"] = [inside, outside] if flipped else [outside, inside]
+        return chain[0][0]
+
     def build_slabs(lo, hi):
         """Node splitting slabs [lo, hi); returns a child reference."""
         if hi - lo == 1:
-            return -(lo + 1) - 1
+            # A slab the course reaches into is split by the course's brushes
+            x0, x1 = slab_x[lo], slab_x[lo + 1]
+            inside = [planes for mins, maxs, planes in course_planes if mins[0] < x1 and maxs[0] > x0]
+            return solid_nodes(inside, -(lo + 1) - 1, (x0, ROOM_MIN[1], ROOM_MIN[2]), (x1, ROOM_MAX[1], ROOM_MAX[2]))
         mid = (lo + hi) // 2
         index = bounds_node(b.plane(0, slab_x[mid]), [0, 0], (0, 0),
                             (slab_x[lo], ROOM_MIN[1], ROOM_MIN[2]), (slab_x[hi], ROOM_MAX[1], ROOM_MAX[2]))
@@ -357,12 +455,14 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_wall"):
         outside = -1  # leaf 0, the shared solid leaf
         b.nodes[chain_nodes[k]]["children"] = [inside, outside] if inside_front else [outside, inside]
 
-    # Clip hulls: the same box shrunk by each hull's extents, solid outside.
+    # Clip hulls: the same box shrunk by each hull's extents, solid outside; inside it the
+    # course's brushes grown by the hull.
     world_hulls = {}
     for hull, (hmins, hmaxs) in HULL_SIZES.items():
         lo = tuple(ROOM_MIN[i] - hmins[i] for i in range(3))
         hi = tuple(ROOM_MAX[i] - hmaxs[i] for i in range(3))
-        world_hulls[hull] = clip_box(b, lo, hi, inside=CONTENTS_EMPTY, outside=CONTENTS_SOLID)
+        course = clip_union(b, [expand_brush(planes, hmins, hmaxs) for _, _, planes in course_planes])
+        world_hulls[hull] = clip_box(b, lo, hi, inside=course, outside=CONTENTS_SOLID)
 
     # func_walls: their own faces, nodes and two private leaves (solid inside, empty outside).
     def brush_model(mins, maxs, texture):
@@ -447,6 +547,211 @@ def clip_box(b, lo, hi, inside, outside):
         nxt = first + k + 1 if k + 1 < len(steps) else inside
         b.clipnodes.append((plane, (nxt, outside) if inside_front else (outside, nxt)))
     return first
+
+
+# Convex brushes and windings for the movement course. A brush is a list of outward planes
+# (normal, dist): a point x is inside when dot(normal, x) <= dist for every one of them.
+EPSILON = 0.01
+
+
+def course_brush_planes(kind, mins, maxs):
+    planes = [((-1, 0, 0), -mins[0]), ((0, 1, 0), maxs[1]), ((0, -1, 0), -mins[1]), ((0, 0, -1), -mins[2])]
+    if kind == "box":
+        planes += [((1, 0, 0), maxs[0]), ((0, 0, 1), maxs[2])]
+    else:
+        # ramp-x: the slope runs from (maxs x, mins z) up to (mins x, maxs z); its low edge
+        # replaces the +X face
+        run, rise = maxs[0] - mins[0], maxs[2] - mins[2]
+        length = math.hypot(run, rise)
+        normal = (rise / length, 0.0, run / length)
+        planes.append((normal, dot(normal, (maxs[0], 0, mins[2]))))
+    return planes
+
+
+def snap(v):
+    """Coordinates within 1/1000 of a whole number become that number, so vertices that the
+    clipping math put a hair apart are shared."""
+    return tuple(float(round(c)) if abs(c - round(c)) < 0.001 else c for c in v)
+
+
+def winding_area2(points):
+    total = (0.0, 0.0, 0.0)
+    for i in range(1, len(points) - 1):
+        c = cross(sub(points[i], points[0]), sub(points[i + 1], points[0]))
+        total = (total[0] + c[0], total[1] + c[1], total[2] + c[2])
+    return math.sqrt(dot(total, total))
+
+
+def clean_winding(points):
+    """Drops repeated and collinear points; None when nothing with an area is left."""
+    out = []
+    for p in points:
+        p = snap(p)
+        if not out or any(abs(p[i] - out[-1][i]) > EPSILON for i in range(3)):
+            out.append(p)
+    while len(out) > 1 and all(abs(out[0][i] - out[-1][i]) <= EPSILON for i in range(3)):
+        out.pop()
+    changed = True
+    while changed and len(out) >= 3:
+        changed = False
+        for i in range(len(out)):
+            a, p, c = out[i - 1], out[i], out[(i + 1) % len(out)]
+            n = cross(sub(p, a), sub(c, p))
+            if dot(n, n) < 1e-6:
+                del out[i]
+                changed = True
+                break
+    if len(out) < 3 or winding_area2(out) < 0.01:
+        return None
+    return out
+
+
+def split_winding(points, normal, dist):
+    """(front, back) parts of a convex winding; a winding lying on the plane counts as back,
+    so a face against a brush's side is inside that brush."""
+    dists = [dot(p, normal) - dist for p in points]
+    sides = [1 if d > EPSILON else (-1 if d < -EPSILON else 0) for d in dists]
+    if all(sd <= 0 for sd in sides):
+        return None, points
+    if all(sd >= 0 for sd in sides) and any(sd > 0 for sd in sides):
+        return points, None
+    front, back = [], []
+    for i, p in enumerate(points):
+        j = (i + 1) % len(points)
+        if sides[i] >= 0:
+            front.append(p)
+        if sides[i] <= 0:
+            back.append(p)
+        if sides[i] * sides[j] < 0:
+            t = dists[i] / (dists[i] - dists[j])
+            q = points[j]
+            mid = tuple(p[k] + t * (q[k] - p[k]) for k in range(3))
+            front.append(mid)
+            back.append(mid)
+    return clean_winding(front), clean_winding(back)
+
+
+def plane_winding(normal, dist, size=8192.0):
+    """A big square on the plane, wound to face along normal."""
+    axis = max(range(3), key=lambda i: abs(normal[i]))
+    up = (0.0, 0.0, 1.0) if axis != 2 else (1.0, 0.0, 0.0)
+    d = dot(up, normal)
+    up = tuple(up[i] - d * normal[i] for i in range(3))
+    length = math.sqrt(dot(up, up))
+    up = tuple(c / length * size for c in up)
+    right = cross(up, normal)
+    org = tuple(normal[i] * dist for i in range(3))
+    corners = [tuple(org[i] + sx * right[i] + sy * up[i] for i in range(3))
+               for sx, sy in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+    return orient_winding(corners, normal)
+
+
+def orient_winding(points, normal):
+    n = cross(sub(points[0], points[1]), sub(points[2], points[1]))
+    return points if dot(n, normal) > 0 else points[::-1]
+
+
+def brush_face_winding(planes, index):
+    normal, dist = planes[index]
+    w = plane_winding(normal, dist)
+    for k, (n, d) in enumerate(planes):
+        if k != index and w:
+            _, w = split_winding(w, n, d)
+    return w
+
+
+def brush_vertices(planes):
+    verts = []
+    for i in range(len(planes)):
+        verts += brush_face_winding(planes, i) or []
+    return verts
+
+
+def carve_winding(points, planes):
+    """The parts of a winding outside a convex brush (the part inside is hidden by it)."""
+    for n, d in planes:
+        dists = [dot(p, n) - d for p in points]
+        if all(x > -EPSILON for x in dists) and any(x > EPSILON for x in dists):
+            return [points]  # wholly on the outer side of one plane: untouched
+    pieces = []
+    rest = points
+    for n, d in planes:
+        front, rest = split_winding(rest, n, d)
+        if front:
+            pieces.append(front)
+        if not rest:
+            break
+    return pieces
+
+
+def expand_brush(planes, hull_mins, hull_maxs):
+    """The brush grown by a hull box, as a compiler's clip hull has it: the positions of the
+    box's origin at which the box overlaps the brush. Each plane moves out by the box's
+    extent along its normal (the box corner that leads along -normal), then the box-aligned
+    planes of the grown brush's bounds are added as bevels. For boxes and wedges extruded
+    along an axis these give the exact grown shape; without the bevels a box sliding past a
+    sloped brush would reach further into its corners than the brush itself."""
+    out = []
+    for n, d in planes:
+        out.append((n, d - sum(n[i] * (hull_mins[i] if n[i] > 0 else hull_maxs[i]) for i in range(3))))
+    verts = brush_vertices(planes)
+    for axis in range(3):
+        unit = tuple(1.0 if i == axis else 0.0 for i in range(3))
+        neg = tuple(-c for c in unit)
+        high = max(v[axis] for v in verts) - hull_mins[axis]
+        low = min(v[axis] for v in verts) - hull_maxs[axis]
+        for normal, dist in ((unit, high), (neg, -low)):
+            if not any(all(abs(normal[i] - n[i]) < 1e-6 for i in range(3)) and abs(dist - d) < EPSILON for n, d in out):
+                out.append((normal, dist))
+    return out
+
+
+def clip_union(b, brushes):
+    """Clipnodes that are solid inside any of the brushes and empty elsewhere; returns the
+    first clipnode (or CONTENTS_EMPTY for none). Each brush is a chain of its planes: the
+    inner side leads to its next plane and finally to solid, the outer side of every one of
+    them goes on to the next brush. Those chains share the next brush's nodes, which is
+    fine for clipnodes, as nothing walks them upwards."""
+    ref = CONTENTS_EMPTY
+    for planes in reversed(brushes):
+        first = len(b.clipnodes)
+        for k, (n, d) in enumerate(planes):
+            index, flipped = b.plane_from(n, d)
+            inside = first + k + 1 if k + 1 < len(planes) else CONTENTS_SOLID
+            b.clipnodes.append((index, (inside, ref) if flipped else (ref, inside)))
+        ref = first
+    return ref
+
+
+def course_faces(b, slab_x):
+    """Adds the visible faces of the course to the world: each brush side minus the parts
+    hidden inside other brushes or against the room's walls, cut at the slab boundaries so
+    every face lies in one leaf. Returns the new face indices."""
+    brushes = [course_brush_planes(kind, mins, maxs) for _, kind, mins, maxs in COURSE]
+    faces = []
+    for bi, planes in enumerate(brushes):
+        for i, (normal, dist) in enumerate(planes):
+            w = brush_face_winding(planes, i)
+            if not w:
+                continue
+            if any(all(abs(v[a] - bound[a]) < EPSILON for v in w) for a in range(3) for bound in (ROOM_MIN, ROOM_MAX)):
+                continue  # against the floor, a wall or the ceiling
+            pieces = [w]
+            for bj, other in enumerate(brushes):
+                if bj != bi:
+                    pieces = [q for piece in pieces for q in carve_winding(piece, other)]
+            for piece in pieces:
+                parts = [piece]
+                for x in slab_x[1:-1]:
+                    cut = []
+                    for part in parts:
+                        front, back = split_winding(part, (1, 0, 0), x)
+                        cut += [p for p in (front, back) if p]
+                    parts = cut
+                for part in parts:
+                    tex = "-0tile" if normal[2] > 0.7 else "brick"
+                    faces.append(b.polygon_face(orient_winding(part, normal), normal, dist, tex, [0]))
+    return faces
 
 
 def compress_vis(row):
@@ -741,6 +1046,11 @@ def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall
         (0, (0, 0, -1), 0),
         (1, (130, 0, 50), solid_leaf),
         (1, (300, 0, 50), empty_leaf),
+        # The course: inside a step is solid, above it the slab's own leaf
+        (0, (-400, 96, 8), 0),
+        (0, (-400, 96, 24), 8),
+        (0, (-416, -96, 8), 0),
+        (0, (-416, -96, 20), 8),
     ):
         lines.append("leafat {} {} {} {} {}".format(model, *point, leaf))
     for hull, model, point, contents in (
@@ -761,6 +1071,26 @@ def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall
         (2, 1, (70, 0, 50), CONTENTS_SOLID),
         (3, 1, (130, 0, 110), CONTENTS_SOLID),
         (3, 1, (130, 0, 120), CONTENTS_EMPTY),
+        # Course, hull 0: the step and the ramp (16 high at x -416)
+        (0, 0, (-400, 96, 8), CONTENTS_SOLID),
+        (0, 0, (-400, 96, 24), CONTENTS_EMPTY),
+        (0, 0, (-416, -96, 15), CONTENTS_SOLID),
+        (0, 0, (-416, -96, 17), CONTENTS_EMPTY),
+        # Standing on the first step puts the origin at 16 + 36; on the ledge at 40 + 36
+        (1, 0, (-400, 96, 51), CONTENTS_SOLID),
+        (1, 0, (-400, 96, 53), CONTENTS_EMPTY),
+        (1, 0, (-512, 32, 75), CONTENTS_SOLID),
+        (1, 0, (-512, 32, 77), CONTENTS_EMPTY),
+        # The beam: no room for a standing player under it, room for a crouching one
+        (1, 0, (-464, -32, 37), CONTENTS_SOLID),
+        (3, 0, (-464, -32, 19), CONTENTS_EMPTY),
+        (3, 0, (-464, -32, 23), CONTENTS_SOLID),
+        # On the ramp at x -416 the box's -X bottom edge rests on the slope at z 24
+        (1, 0, (-416, -96, 59), CONTENTS_SOLID),
+        (1, 0, (-416, -96, 61), CONTENTS_EMPTY),
+        # Large hull: the course grows by 32 on each side
+        (2, 0, (-360, 90, 40), CONTENTS_SOLID),
+        (2, 0, (-340, 90, 40), CONTENTS_EMPTY),
     ):
         lines.append("contents {} {} {} {} {} {}".format(hull, model, *point, contents))
 
