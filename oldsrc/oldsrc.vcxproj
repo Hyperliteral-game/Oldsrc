@@ -160,6 +160,10 @@
     <ClCompile Include="Camera.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Cvar.cpp" />
+    <ClCompile Include="Entity.cpp" />
+    <ClCompile Include="EntityClasses.cpp" />
+    <ClCompile Include="EntityWorld.cpp" />
+    <ClCompile Include="Fgd.cpp" />
     <ClCompile Include="FileSystem.cpp" />
     <ClCompile Include="Init.cpp" />
     <ClCompile Include="Input.cpp" />
@@ -199,7 +203,10 @@
     <ClInclude Include="Camera.h" />
     <ClInclude Include="Console.h" />
     <ClInclude Include="Cvar.h" />
+    <ClInclude Include="Entity.h" />
+    <ClInclude Include="EntityWorld.h" />
     <ClInclude Include="exports_log.h" />
+    <ClInclude Include="Fgd.h" />
     <ClInclude Include="FileSystem.h" />
     <ClInclude Include="FrameTiming.h" />
     <ClInclude Include="GameModule.h" />

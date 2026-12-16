@@ -1,5 +1,6 @@
 #include "GameModule.h"
 #include "Cvar.h"
+#include "Entity.h"
 #include "Log.h"
 #include "Render2D.h"
 #include "Sound.h"
@@ -311,6 +312,7 @@ namespace
 		}
 		g_game.shutdown();
 		Cvar_ClearGameCallbacks();
+		Entity_GameUnloading();
 		if (const u32 leaked = Render2D_FreeAll())
 		{
 			Log_Printf(LogLevel::Warning, "Game left %u textures/sprites allocated; freed them", leaked);
@@ -387,6 +389,8 @@ namespace
 			ShutdownGame();
 			return;
 		}
+		// The map's entities of the game's classes are spawned again by the new code
+		Entity_GameLoaded();
 		Log_Printf(LogLevel::Info, "Reloaded Game.dll (%ls)", g_game.path.c_str() + g_binDir.size());
 	}
 }

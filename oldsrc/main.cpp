@@ -3,6 +3,7 @@
 #include "Camera.h"
 #include "Console.h"
 #include "Cvar.h"
+#include "EntityWorld.h"
 #include "FileSystem.h"
 #include "Log.h"
 #include "Map.h"
@@ -241,7 +242,10 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		Camera_RegisterCommands(*app.console);
 		Map_RegisterCommands(*app.console);
 		Studio_RegisterCommands(*app.console);
+		EntityWorld_RegisterCommands(*app.console);
 	}
+	// The FGD files of the game folders, before game.dll registers its classes and a map spawns
+	EntityWorld_Init();
 
 	Sound_Init(lpCmdLine);
 	if (app.console)
@@ -389,6 +393,8 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		int ticks = 0;
 		while (tickAccumulator >= kGameTickSeconds && ticks < kMaxGameTicksPerFrame)
 		{
+			// The map's entities move and think on the same fixed ticks as the game
+			EntityWorld_Tick(static_cast<float>(kGameTickSeconds));
 			GameHost_Update(static_cast<float>(kGameTickSeconds));
 			tickAccumulator -= kGameTickSeconds;
 			++ticks;
@@ -417,6 +423,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 		Render2D_BeginFrame();
 		// The map first, then the game's 2D layer and the console on top of it
+		EntityWorld_SyncRender();
 		MapRender_Draw(Camera_Get(), now);
 		GameHost_Render(static_cast<float>(tickAccumulator / kGameTickSeconds));
 
@@ -464,6 +471,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	Screenshot_Shutdown();
 	GameHost_Stop();
 	Map_Unload();
+	EntityWorld_Shutdown();
 	Studio_Shutdown();
 	MapRender_Shutdown();
 	Sound_Shutdown();

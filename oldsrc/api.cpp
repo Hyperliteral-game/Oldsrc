@@ -1,6 +1,7 @@
 #include "api.h"
 #include "AppContext.h"
 #include "Cvar.h"
+#include "EntityWorld.h"
 #include "exports_log.h"
 #include "Render2D.h"
 #include "Sound.h"
@@ -94,4 +95,33 @@ void InitializeEngineAPI()
 	eng.EmitSound_a = Sound_EmitForGame;
 	eng.StopSound_a = Sound_StopForGame;
 	eng.SetListener_a = Sound_SetListenerForGame;
+
+	/*
+	Entities
+	*/
+	eng.RegisterEntityClass_a = EntityApi_RegisterClass;
+	eng.GetEntityCount_a = EntityApi_GetCount;
+	eng.GetEntityByIndex_a = EntityApi_GetByIndex;
+	eng.FindEntityByClassname_a = EntityApi_FindByClassname;
+	eng.FindEntityByTargetname_a = EntityApi_FindByTargetname;
+	eng.FindEntityInSphere_a = EntityApi_FindInSphere;
+	eng.IsEntityValid_a = EntityApi_IsValid;
+	eng.GetEntityKeyValue_a = EntityApi_GetKeyValue;
+	eng.SetEntityKeyValue_a = EntityApi_SetKeyValue;
+	eng.GetEntityKeyCount_a = EntityApi_GetKeyCount;
+	eng.GetEntityKeyByIndex_a = EntityApi_GetKeyByIndex;
+	eng.GetEntityOrigin_a = EntityApi_GetOrigin;
+	eng.SetEntityOrigin_a = EntityApi_SetOrigin;
+	eng.GetEntityAngles_a = EntityApi_GetAngles;
+	eng.SetEntityAngles_a = EntityApi_SetAngles;
+	eng.SetEntityModel_a = EntityApi_SetModel;
+	eng.SpawnEntity_a = EntityApi_Spawn;
+	eng.RemoveEntity_a = EntityApi_Remove;
+	eng.SetEntityThink_a = EntityApi_SetThink;
+	eng.SetEntityTouch_a = EntityApi_SetTouch;
+	eng.SetEntityUse_a = EntityApi_SetUse;
+	eng.UseEntity_a = EntityApi_Use;
+	eng.UseEntityTargets_a = EntityApi_UseTargets;
+	eng.FireTargets_a = EntityApi_FireTargets;
+	eng.GetEntityTime_a = EntityApi_GetTime;
 }

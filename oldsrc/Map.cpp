@@ -2,6 +2,7 @@
 #include "AppContext.h"
 #include "Camera.h"
 #include "Console.h"
+#include "EntityWorld.h"
 #include "FileSystem.h"
 #include "Log.h"
 #include "MapRender.h"
@@ -45,8 +46,6 @@ namespace
 		"abcdefghijklmnopqrrqponmlkjihgfedcba",                // 11 slow pulse, no black
 		"mmnnmmnnnmmnn",                                       // 12 underwater mutation
 	};
-	constexpr int kFirstSwitchableStyle = 32;
-	constexpr int kLightStartOff = 1; // light spawnflags: starts switched off
 
 	std::unique_ptr<MapData> g_map;
 	std::string g_lightStyles[MAP_MAX_LIGHTSTYLES];
@@ -78,85 +77,6 @@ namespace
 		return base;
 	}
 
-	// Up to three numbers from a key such as "origin" "-320 0 37"; missing ones stay as they are
-	void ParseVector(const std::string* value, float out[3])
-	{
-		if (!value)
-		{
-			return;
-		}
-		const char* text = value->c_str();
-		for (int i = 0; i < 3; ++i)
-		{
-			char* end = nullptr;
-			const float number = std::strtof(text, &end);
-			if (end == text)
-			{
-				return;
-			}
-			out[i] = std::isfinite(number) ? number : 0.0f;
-			text = end;
-		}
-	}
-
-	// "angles" "pitch yaw roll", or the older single "angle" yaw where -1 is up and -2 is down
-	void ParseAngles(const BspEntity& entity, float out[3])
-	{
-		if (const std::string* angles = entity.Find("angles"))
-		{
-			ParseVector(angles, out);
-			return;
-		}
-		if (const std::string* angle = entity.Find("angle"))
-		{
-			const float yaw = std::strtof(angle->c_str(), nullptr);
-			if (yaw == -1.0f)
-				out[0] = -90.0f;
-			else if (yaw == -2.0f)
-				out[0] = 90.0f;
-			else
-				out[1] = yaw;
-		}
-	}
-
-	// The angles a brush entity is drawn with. The game DLL's movers (doors, buttons, plats,
-	// conveyors) read "angle" as their move direction and then zero pev->angles, walls and
-	// illusionaries zero them, and breakables clear the yaw they keep for their gibs. Rotating
-	// these would turn their world space vertices about the map origin.
-	void BrushEntityAngles(const std::string& classname, float angles[3])
-	{
-		static const char* const kAnglesCleared[] = {
-			"func_door", "func_water", "momentary_door", "func_button", "func_conveyor",
-			"func_plat", "func_platrot", "func_trackchange", "func_trackautochange",
-			"func_wall", "func_wall_toggle", "func_illusionary",
-		};
-		for (const char* name : kAnglesCleared)
-		{
-			if (classname == name)
-			{
-				angles[0] = angles[1] = angles[2] = 0.0f;
-				return;
-			}
-		}
-		if (classname == "func_breakable")
-		{
-			angles[1] = 0.0f;
-		}
-	}
-
-	int IntValue(const BspEntity& entity, const char* key, int fallback)
-	{
-		const std::string* value = entity.Find(key);
-		return value ? std::atoi(value->c_str()) : fallback;
-	}
-
-	float FloatValue(const BspEntity& entity, const char* key, float fallback)
-	{
-		const std::string* value = entity.Find(key);
-		const float number = value ? std::strtof(value->c_str(), nullptr) : fallback;
-		return std::isfinite(number) ? number : fallback;
-	}
-
 	void ResetLightStyles()
 	{
 		for (int i = 0; i < MAP_MAX_LIGHTSTYLES; ++i)
@@ -169,24 +89,6 @@ namespace
 		}
 		// Kept dark for testing, as in the game's worldspawn
 		g_lightStyles[63] = "a";
-	}
-
-	// The game side of GoldSrc's light entities: a light with a switchable style (32 and up)
-	// sets that style to its "pattern", to "a" when it starts off, or else to "m"
-	void ApplyLightEntity(const BspEntity& entity)
-	{
-		const int style = IntValue(entity, "style", 0);
-		if (style < kFirstSwitchableStyle || style >= MAP_MAX_LIGHTSTYLES)
-		{
-			return;
-		}
-		const std::string* pattern = entity.Find("pattern");
-		if (IntValue(entity, "spawnflags", 0) & kLightStartOff)
-			g_lightStyles[style] = "a";
-		else if (pattern && !pattern->empty())
-			g_lightStyles[style] = *pattern;
-		else
-			g_lightStyles[style] = "m";
 	}
 
 	// worldspawn's "wad" key lists the WADs the map was compiled with as the mapper's full paths
@@ -228,109 +130,6 @@ namespace
 			{
 				g_mountedWads.push_back(path);
 			}
-		}
-	}
-
-	void ReadEntities(MapData& map)
-	{
-		const BspFile& bsp = map.bsp;
-		const BspEntity* spawn = nullptr;
-		for (const BspEntity& entity : bsp.entities)
-		{
-			const std::string* classnameValue = entity.Find("classname");
-			const std::string classname = classnameValue ? ToLower(*classnameValue) : std::string();
-			if (classname == "worldspawn")
-			{
-				const std::string* skyName = entity.Find("skyname");
-				if (skyName && !skyName->empty())
-				{
-					map.skyName = *skyName;
-				}
-				continue;
-			}
-			if (classname == "info_player_start" || (classname == "info_player_deathmatch" && !spawn))
-			{
-				if (!spawn || classname == "info_player_start")
-				{
-					spawn = &entity;
-				}
-				continue;
-			}
-			if (classname == "light" || classname == "light_spot")
-			{
-				ApplyLightEntity(entity);
-				continue;
-			}
-
-			const std::string* model = entity.Find("model");
-			if (model && model->size() > 4 && ToLower(model->substr(model->size() - 4)) == ".mdl")
-			{
-				// The keys GoldSrc's cycler and env_model read; "scale" 0 means 1
-				MapModelEntity studio;
-				studio.classname = classname;
-				studio.model = *model;
-				ParseVector(entity.Find("origin"), studio.origin);
-				ParseAngles(entity, studio.angles);
-				studio.sequence = IntValue(entity, "sequence", 0);
-				studio.frame = FloatValue(entity, "frame", 0.0f);
-				studio.framerate = FloatValue(entity, "framerate", 1.0f);
-				studio.skin = IntValue(entity, "skin", 0);
-				studio.body = IntValue(entity, "body", 0);
-				studio.scale = FloatValue(entity, "scale", 1.0f);
-				studio.renderMode = IntValue(entity, "rendermode", kRenderNormal);
-				if (studio.renderMode < kRenderNormal || studio.renderMode > kRenderTransAdd)
-				{
-					studio.renderMode = kRenderNormal;
-				}
-				const int amount = IntValue(entity, "renderamt", 0);
-				studio.renderAmount = static_cast<float>(amount < 0 ? 0 : (amount > 255 ? 255 : amount));
-				map.modelEntities.push_back(studio);
-				continue;
-			}
-			if (!model || model->size() < 2 || (*model)[0] != '*')
-			{
-				continue;
-			}
-			// Triggers are invisible in game (the game DLL hides them), so they are not drawn
-			if (classname.rfind("trigger_", 0) == 0)
-			{
-				continue;
-			}
-			const long modelIndex = std::strtol(model->c_str() + 1, nullptr, 10);
-			if (modelIndex <= 0 || static_cast<size_t>(modelIndex) >= bsp.models.size())
-			{
-				Log_Printf(LogLevel::Warning, "%s: %s refers to brush model %s, which the map does not have",
-					map.name.c_str(), classname.c_str(), model->c_str());
-				continue;
-			}
-
-			MapBrushEntity brush;
-			brush.model = static_cast<size_t>(modelIndex);
-			ParseVector(entity.Find("origin"), brush.origin);
-			ParseAngles(entity, brush.angles);
-			BrushEntityAngles(classname, brush.angles);
-			brush.renderMode = IntValue(entity, "rendermode", kRenderNormal);
-			if (brush.renderMode < kRenderNormal || brush.renderMode > kRenderTransAdd)
-			{
-				brush.renderMode = kRenderNormal;
-			}
-			const int amount = IntValue(entity, "renderamt", 0);
-			brush.renderAmount = static_cast<float>(amount < 0 ? 0 : (amount > 255 ? 255 : amount));
-			ParseVector(entity.Find("rendercolor"), brush.renderColor);
-			for (float& channel : brush.renderColor)
-			{
-				channel = channel < 0.0f ? 0.0f : (channel > 255.0f ? 255.0f : channel);
-			}
-			const std::string* frame = entity.Find("frame");
-			brush.alternateFrames = frame && std::strtof(frame->c_str(), nullptr) != 0.0f;
-			map.brushEntities.push_back(brush);
-		}
-
-		if (spawn)
-		{
-			map.hasSpawn = true;
-			ParseVector(spawn->Find("origin"), map.spawnOrigin);
-			ParseAngles(*spawn, map.spawnAngles);
 		}
 	}
 
@@ -380,47 +179,33 @@ bool Map_Load(const char* name)
 	map->bsp = std::move(*bsp);
 	ResetLightStyles();
 	map->skyName = kDefaultSkyName;
-	ReadEntities(*map);
-	if (!map->bsp.entities.empty())
+	// The sky and the WADs are the engine's part of worldspawn, needed before anything is drawn
+	const BspEntity* world = map->bsp.entities.empty() ? nullptr : &map->bsp.entities[0];
+	if (world)
 	{
-		MountMapWads(map->bsp.entities[0]);
+		const std::string* skyName = world->Find("skyname");
+		if (skyName && !skyName->empty())
+		{
+			map->skyName = *skyName;
+		}
+		MountMapWads(*world);
 	}
 
+	// Every entity of the map, worldspawn first, through the entity system's classes
+	const size_t entityCount = EntityWorld_LoadMap(*map);
 	if (!MapRender_Load(*map))
 	{
 		Log_Printf(LogLevel::Error, "map: could not build the renderer data for %s", path.c_str());
+		EntityWorld_UnloadMap();
 		UnmountMapWads();
 		return false;
 	}
 	g_map = std::move(map);
 
-	// After g_map is set: the models sample its lightmaps
-	size_t modelsSpawned = 0;
-	for (const MapModelEntity& entity : g_map->modelEntities)
+	if (EntityWorld_GetSpawnPoint(g_map->spawnOrigin, g_map->spawnAngles))
 	{
-		StudioSpawnParams params;
-		memcpy(params.origin, entity.origin, sizeof(params.origin));
-		memcpy(params.angles, entity.angles, sizeof(params.angles));
-		params.scale = entity.scale;
-		params.sequence = entity.sequence;
-		params.frame = entity.frame;
-		params.frameIsCycle = true;
-		params.framerate = entity.framerate;
-		params.skin = entity.skin;
-		params.body = entity.body;
-		params.renderMode = entity.renderMode;
-		params.renderAmount = entity.renderAmount;
-		if (Studio_Spawn(entity.model.c_str(), params, StudioOwner::Map) != INVALID_HANDLE)
-		{
-			++modelsSpawned;
-		}
-		else
-		{
-			Log_Printf(LogLevel::Warning, "%s: %s at %.0f %.0f %.0f is not drawn", path.c_str(), entity.classname.c_str(),
-				entity.origin[0], entity.origin[1], entity.origin[2]);
-		}
+		g_map->hasSpawn = true;
 	}
-
 	float origin[3] = { g_map->spawnOrigin[0], g_map->spawnOrigin[1], g_map->spawnOrigin[2] + kViewHeight };
 	const float angles[3] = { g_map->spawnAngles[0], g_map->spawnAngles[1], 0.0f };
 	if (!g_map->hasSpawn)
@@ -431,8 +216,8 @@ bool Map_Load(const char* name)
 	Camera_Set(origin, angles);
 
 	const BspFile& loaded = g_map->bsp;
-	Log_Printf(LogLevel::Info, "Map %s: %zu faces, %zu leaves, %zu brush entities, %zu studio models, %zu textures",
-		g_map->name.c_str(), loaded.faces.size(), loaded.leafs.size(), g_map->brushEntities.size(), modelsSpawned, loaded.textures.size());
+	Log_Printf(LogLevel::Info, "Map %s: %zu faces, %zu leaves, %zu entities, %zu textures",
+		g_map->name.c_str(), loaded.faces.size(), loaded.leafs.size(), entityCount, loaded.textures.size());
 
 	// The console closes when a map starts, as in GoldSrc, so the view is not covered
 	AppContext& app = GetAppContext();
@@ -449,6 +234,7 @@ void Map_Unload()
 	{
 		return;
 	}
+	EntityWorld_UnloadMap();
 	Studio_FreeOwner(StudioOwner::Map);
 	MapRender_Unload();
 	UnmountMapWads();
@@ -479,6 +265,14 @@ void Map_GetLightStyleValues(double time, float outValues[256])
 		outValues[i] = value;
 	}
 	outValues[MAP_LIGHTSTYLE_UNUSED] = 0.0f;
+}
+
+void Map_SetLightStyle(int style, const char* pattern)
+{
+	if (style >= 0 && style < MAP_MAX_LIGHTSTYLES && pattern)
+	{
+		g_lightStyles[style] = pattern;
+	}
 }
 
 void Map_RegisterCommands(Console& console)

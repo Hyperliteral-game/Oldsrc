@@ -162,6 +162,116 @@ typedef void (*StopSoundFunc_a)(SoundChannelHandle);
 // unit vectors (right decides which ear a sound is panned to). Lasts until set again.
 typedef void (*SetListenerFunc_a)(Vec3f origin, Vec3f forward, Vec3f right);
 
+// Entities: everything placed in a map (the entities lump), plus what the engine or the game
+// spawns later. Entity 0 is worldspawn and entity 1 the player. A handle is the entity's index
+// and a serial number that changes whenever the slot is freed, so a handle kept after its
+// entity was removed is refused (functions return false/0) instead of reaching the slot's next
+// entity. Removal is deferred to the end of the tick, so a handle stays usable for the rest of
+// the tick it was removed in.
+//
+// Keys are the map's key/value pairs, kept in their file order and looked up case-insensitively.
+// The keys the engine itself uses (origin, angles, model, targetname, target, rendermode,
+// spawnflags, ...) read back the entity's current value and setting them changes it, so
+// "origin" follows the entity as it moves. Engine-only fields can be read and set the same way:
+// velocity, avelocity, solid, movetype, effects, flags, nextthink, ltime, mins, maxs, health.
+//
+// Classes: a map entity whose classname the game registered (RegisterEntityClass_a) is spawned
+// by calling the game's function; otherwise the engine's own class, if any, spawns it. Unknown
+// classnames are kept as plain entities with all their keys. Callbacks into the game are dropped
+// when game.dll is unloaded; after a reload the game's classes are spawned again from their keys.
+typedef u32 EntityHandle;
+
+// GoldSrc's values, so a map's keys and the game code mean the same numbers
+enum RenderMode : i32
+{
+    kRenderNormal = 0,
+    kRenderTransColor,   // flat colour (rendercolor) at renderamt opacity
+    kRenderTransTexture, // texture at renderamt opacity
+    kRenderGlow,
+    kRenderTransAlpha,
+    kRenderTransAdd,     // added to the screen, scaled by renderamt
+};
+
+enum EntityUseType : i32
+{
+    USE_OFF = 0,
+    USE_ON = 1,
+    USE_SET = 2,
+    USE_TOGGLE = 3,
+};
+
+enum EntitySolid : i32
+{
+    SOLID_NOT = 0,      // touches nothing
+    SOLID_TRIGGER = 1,  // touch callbacks only, never blocks
+    SOLID_BBOX = 2,
+    SOLID_SLIDEBOX = 3, // players and monsters
+    SOLID_BSP = 4,      // brush models
+};
+
+enum EntityMoveType : i32
+{
+    MOVETYPE_NONE = 0,     // never moves; think only
+    MOVETYPE_WALK = 3,
+    MOVETYPE_STEP = 4,
+    MOVETYPE_FLY = 5,
+    MOVETYPE_TOSS = 6,
+    MOVETYPE_PUSH = 7,     // brush movers: move by velocity on their own clock (ltime)
+    MOVETYPE_NOCLIP = 8,   // moves by velocity and avelocity through everything
+    MOVETYPE_FLYMISSILE = 9,
+    MOVETYPE_BOUNCE = 10,
+};
+
+// "effects" bits
+constexpr u32 EF_NODRAW = 128;
+
+// "flags" bits
+constexpr u32 FL_CLIENT = 1u << 3;
+constexpr u32 FL_MONSTER = 1u << 5;
+constexpr u32 FL_WORLDBRUSH = 1u << 25;
+constexpr u32 FL_KILLME = 1u << 30; // removed at the end of the tick
+
+typedef void (*EntitySpawnFunc_a)(EntityHandle self);
+// nextthink came: the callback sets the next one (SetEntityThink_a) to keep thinking
+typedef void (*EntityThinkFunc_a)(EntityHandle self);
+// other touched self: a SOLID_TRIGGER self overlapped by other, or two solid entities meeting
+typedef void (*EntityTouchFunc_a)(EntityHandle self, EntityHandle other);
+// self is used (a target fired at it, ent_fire): activator started the chain, caller fired it
+typedef void (*EntityUseFunc_a)(EntityHandle self, EntityHandle activator, EntityHandle caller, i32 useType, f32 value);
+
+typedef bool (*RegisterEntityClassFunc_a)(const char* classname, EntitySpawnFunc_a spawn);
+typedef u32 (*GetEntityCountFunc_a)(); // highest entity index in use + 1
+typedef EntityHandle (*GetEntityByIndexFunc_a)(u32 index); // INVALID_HANDLE for a free slot
+// Searches in index order after "after" (INVALID_HANDLE starts at entity 0); INVALID_HANDLE when there is no more
+typedef EntityHandle (*FindEntityByClassnameFunc_a)(EntityHandle after, const char* classname);
+typedef EntityHandle (*FindEntityByTargetnameFunc_a)(EntityHandle after, const char* targetname);
+typedef EntityHandle (*FindEntityInSphereFunc_a)(EntityHandle after, Vec3f origin, f32 radius);
+typedef bool (*IsEntityValidFunc_a)(EntityHandle);
+// Copies the value (always null-terminated); false if the entity or the key does not exist
+typedef bool (*GetEntityKeyValueFunc_a)(EntityHandle, const char* key, char* outValue, u32 valueSize);
+typedef bool (*SetEntityKeyValueFunc_a)(EntityHandle, const char* key, const char* value);
+typedef u32 (*GetEntityKeyCountFunc_a)(EntityHandle);
+typedef bool (*GetEntityKeyByIndexFunc_a)(EntityHandle, u32 index, char* outKey, u32 keySize, char* outValue, u32 valueSize);
+typedef bool (*GetEntityVectorFunc_a)(EntityHandle, Vec3f* outValue);
+typedef void (*SetEntityVectorFunc_a)(EntityHandle, Vec3f value);
+// ".mdl" (studio model), ".spr" (sprite) or "*N" (brush model N of the map); also sets the bounds of a brush model
+typedef bool (*SetEntityModelFunc_a)(EntityHandle, const char* model);
+// Spawns an entity of classname with keyValuePairs[0..2*pairCount) as "key", "value" pairs, as
+// if it came from the map. INVALID_HANDLE when no map is loaded or the class removed it while spawning.
+typedef EntityHandle (*SpawnEntityFunc_a)(const char* classname, const char* const* keyValuePairs, u32 pairCount);
+typedef void (*RemoveEntityFunc_a)(EntityHandle);
+// nextThink is in entity time (GetEntityTime_a), or on the entity's own ltime for MOVETYPE_PUSH; 0 stops thinking
+typedef void (*SetEntityThinkFunc_a)(EntityHandle, EntityThinkFunc_a think, f64 nextThink);
+typedef void (*SetEntityTouchFunc_a)(EntityHandle, EntityTouchFunc_a touch);
+typedef void (*SetEntityUseFunc_a)(EntityHandle, EntityUseFunc_a use);
+typedef void (*UseEntityFunc_a)(EntityHandle target, EntityHandle activator, EntityHandle caller, i32 useType, f32 value);
+// GoldSrc's SUB_UseTargets: after self's "delay", removes the "killtarget" entities and uses
+// every entity named by self's "target"
+typedef void (*UseEntityTargetsFunc_a)(EntityHandle self, EntityHandle activator, i32 useType, f32 value);
+typedef void (*FireTargetsFunc_a)(const char* targetname, EntityHandle activator, EntityHandle caller, i32 useType, f32 value);
+// Seconds of entity time: advances with the fixed game ticks while a map is loaded
+typedef f64 (*GetEntityTimeFunc_a)();
+
 struct EngineAPI
 {
     PrintFunc_a Print_a;
@@ -204,13 +314,39 @@ struct EngineAPI
     EmitSoundFunc_a EmitSound_a;
     StopSoundFunc_a StopSound_a;
     SetListenerFunc_a SetListener_a;
+
+    RegisterEntityClassFunc_a RegisterEntityClass_a;
+    GetEntityCountFunc_a GetEntityCount_a;
+    GetEntityByIndexFunc_a GetEntityByIndex_a;
+    FindEntityByClassnameFunc_a FindEntityByClassname_a;
+    FindEntityByTargetnameFunc_a FindEntityByTargetname_a;
+    FindEntityInSphereFunc_a FindEntityInSphere_a;
+    IsEntityValidFunc_a IsEntityValid_a;
+    GetEntityKeyValueFunc_a GetEntityKeyValue_a;
+    SetEntityKeyValueFunc_a SetEntityKeyValue_a;
+    GetEntityKeyCountFunc_a GetEntityKeyCount_a;
+    GetEntityKeyByIndexFunc_a GetEntityKeyByIndex_a;
+    GetEntityVectorFunc_a GetEntityOrigin_a;
+    SetEntityVectorFunc_a SetEntityOrigin_a;
+    GetEntityVectorFunc_a GetEntityAngles_a;
+    SetEntityVectorFunc_a SetEntityAngles_a;
+    SetEntityModelFunc_a SetEntityModel_a;
+    SpawnEntityFunc_a SpawnEntity_a;
+    RemoveEntityFunc_a RemoveEntity_a;
+    SetEntityThinkFunc_a SetEntityThink_a;
+    SetEntityTouchFunc_a SetEntityTouch_a;
+    SetEntityUseFunc_a SetEntityUse_a;
+    UseEntityFunc_a UseEntity_a;
+    UseEntityTargetsFunc_a UseEntityTargets_a;
+    FireTargetsFunc_a FireTargets_a;
+    GetEntityTimeFunc_a GetEntityTime_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
 // game.dll built against another version instead of calling through a stale layout.
 // Branches that each bump it must not merge onto the same number: the one merged second takes
 // the next value, or two different layouts would pass the check under one version.
-constexpr u32 ENGINE_API_VERSION = 6;
+constexpr u32 ENGINE_API_VERSION = 7;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this

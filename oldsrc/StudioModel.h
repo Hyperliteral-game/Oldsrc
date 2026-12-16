@@ -37,7 +37,7 @@ struct StudioSpawnParams
 	float framerate = 1.0f; // multiplies the sequence's own frames per second
 	int skin = 0;
 	int body = 0;
-	// GoldSrc's rendermode (MapRenderMode in Map.h): anything but normal draws the whole model
+	// GoldSrc's rendermode (RenderMode in api.h): anything but normal draws the whole model
 	// blended, after everything opaque and without writing depth. Glow and additive add it to
 	// the screen, the others mix it in; renderAmount (0..255) is its opacity, 0 hides it.
 	int renderMode = 0;
@@ -73,6 +73,13 @@ u32 Studio_Spawn(const char* path, const StudioSpawnParams& params, StudioOwner 
 // Frees every instance of an owner (for StudioOwner::Game also its model handles), then drops
 // cached models nothing uses any more. Returns the number of instances and handles freed.
 u32 Studio_FreeOwner(StudioOwner owner);
+
+// The map's entities move and change their instances every frame (EntityWorld.cpp): origin,
+// angles, scale, skin, body, render mode and visibility follow params. A new sequence starts
+// from its first frame; a new framerate carries on from the frame shown. Only StudioOwner::Map
+// instances are changed or freed by these.
+void Studio_UpdateMapInstance(u32 handle, const StudioSpawnParams& params, bool visible);
+void Studio_FreeMapInstance(u32 handle);
 
 // True when at least one instance is visible, so a frame without a map still needs a 3D pass
 bool Studio_HasVisibleInstances();

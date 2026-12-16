@@ -98,6 +98,18 @@
     <ClCompile Include="Camera.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
+    <ClCompile Include="Entity.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="EntityClasses.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="EntityWorld.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="Fgd.cpp">
+      <Filter>Sources\formats</Filter>
+    </ClCompile>
     <ClCompile Include="Map.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
@@ -201,6 +213,15 @@
     </ClInclude>
     <ClInclude Include="Camera.h">
       <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Entity.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="EntityWorld.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Fgd.h">
+      <Filter>Sources\formats</Filter>
     </ClInclude>
     <ClInclude Include="Map.h">
       <Filter>Sources\Common</Filter>
