@@ -145,8 +145,10 @@ bool Wad3_ParseMipTex(
 		return false;
 	}
 
+	// The palette follows mip 3, which is (w/8) x (h/8) like in the mip loop below; pixelCount/64
+	// is only the same when both sizes are multiples of 8
 	const size_t mip3Offset = static_cast<size_t>(mip.mipOffsets[3]);
-	const size_t mip3Size = std::max<size_t>(1, pixelCount / 64u);
+	const size_t mip3Size = static_cast<size_t>(std::max<uint32_t>(1u, mip.width >> 3)) * std::max<uint32_t>(1u, mip.height >> 3);
 	if (mip3Offset > size || mip3Size > size - mip3Offset)
 	{
 		return false;
