@@ -228,6 +228,7 @@ namespace
 	int g_visFrame = 0; // bumped whenever the set of PVS leaves changes
 	int g_frameCount = 0;
 	int32_t g_oldViewLeaf = -2;
+	int32_t g_oldViewLeaf2 = -2;
 	bool g_oldNovis = false;
 	int g_pvsLeafCount = 0;
 
@@ -1205,12 +1206,33 @@ namespace
 	{
 		const std::optional<int32_t> found = FindBspLeaf(bsp, { eye[0], eye[1], eye[2] }, 0);
 		const int32_t viewLeaf = found ? *found : 0;
+		// As GoldSrc's r_viewleaf2: with the eye within 16 units of a water, slime or lava surface,
+		// the leaf on the other side of it also sees, so what shows through the surface does not
+		// pop when that leaf's PVS holds more than the eye's
+		int32_t viewLeaf2 = -1;
+		if (viewLeaf > 0 && static_cast<size_t>(viewLeaf) < bsp.leafs.size())
+		{
+			const int32_t contents = bsp.leafs[static_cast<size_t>(viewLeaf)].contents;
+			const bool liquid = contents <= BSP_CONTENTS_WATER && contents >= BSP_CONTENTS_LAVA;
+			if (liquid || contents == BSP_CONTENTS_EMPTY)
+			{
+				// Look up out of the liquid, or down into it from the air
+				const float offset = liquid ? 16.0f : -16.0f;
+				const std::optional<int32_t> other = FindBspLeaf(bsp, { eye[0], eye[1], eye[2] + offset }, 0);
+				if (other && *other > 0 && *other != viewLeaf && static_cast<size_t>(*other) < bsp.leafs.size() &&
+					bsp.leafs[static_cast<size_t>(*other)].contents != BSP_CONTENTS_SOLID)
+				{
+					viewLeaf2 = *other;
+				}
+			}
+		}
 		const bool novis = g_novis && g_novis->intValue != 0;
-		if (viewLeaf == g_oldViewLeaf && novis == g_oldNovis)
+		if (viewLeaf == g_oldViewLeaf && viewLeaf2 == g_oldViewLeaf2 && novis == g_oldNovis)
 		{
 			return;
 		}
 		g_oldViewLeaf = viewLeaf;
+		g_oldViewLeaf2 = viewLeaf2;
 		g_oldNovis = novis;
 		++g_visFrame;
 		g_pvsLeafCount = 0;
@@ -1222,6 +1244,13 @@ namespace
 			for (size_t leaf = 1; leaf <= visLeafs; ++leaf)
 				MarkLeafVisible(leaf);
 			return;
+		}
+		std::vector<uint8_t> row2;
+		if (viewLeaf2 > 0 && DecompressBspPVS(bsp, static_cast<size_t>(viewLeaf2), row2))
+		{
+			for (size_t i = 0; i < row.size() && i < row2.size(); ++i)
+				row[i] |= row2[i];
+			MarkLeafVisible(static_cast<size_t>(viewLeaf2));
 		}
 		for (size_t i = 0; i < visLeafs && (i >> 3) < row.size(); ++i)
 		{
@@ -1505,6 +1534,7 @@ namespace
 		SafeRelease(g_skyTexture);
 		g_indexCapacity = 0;
 		g_oldViewLeaf = -2;
+		g_oldViewLeaf2 = -2;
 		g_map = nullptr;
 	}
 
