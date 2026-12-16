@@ -69,7 +69,14 @@ namespace
 					{
 						return ReadU32(label.data + 4);
 					}
-					list = label.data + label.size + (label.size & 1u);
+					// Checked before stepping: the pad byte of an odd-sized last label would put the
+					// pointer past the end of the buffer
+					const size_t labelStep = label.size + (label.size & 1u);
+					if (labelStep >= static_cast<size_t>(listEnd - label.data))
+					{
+						break;
+					}
+					list = label.data + labelStep;
 				}
 			}
 			const size_t step = 8u + size + (size & 1u);
