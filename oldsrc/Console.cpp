@@ -493,6 +493,13 @@ void Console::RunStartupConfigs()
 {
 	// config.cfg is what the engine saved on the last quit; autoexec.cfg is the player's own
 	// file and runs second so it can override it. Neither has to exist.
+	// Without a config.cfg (first start) the default movement keys are bound, as GoldSrc's
+	// default.cfg does; once config.cfg exists it holds the binds, defaults included.
+	if (!FS_Exists("config.cfg"))
+	{
+		AddText("bind w +forward; bind s +back; bind a +moveleft; bind d +moveright; "
+			"bind space +moveup; bind ctrl +movedown");
+	}
 	for (const char* name : { "config.cfg", "autoexec.cfg" })
 	{
 		if (FS_Exists(name))

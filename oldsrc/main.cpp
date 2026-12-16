@@ -1,9 +1,12 @@
 #include "AppContext.h"
 #include "Input.h"
+#include "Camera.h"
 #include "Console.h"
 #include "Cvar.h"
 #include "FileSystem.h"
 #include "Log.h"
+#include "Map.h"
+#include "MapRender.h"
 #include "GameModule.h"
 #include "Render2D.h"
 #include "FrameTiming.h"
@@ -233,6 +236,8 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		RegisterEngineCommands(app);
 		FS_RegisterCommands(*app.console);
 		Wad_RegisterCommands(*app.console);
+		Camera_RegisterCommands(*app.console);
+		Map_RegisterCommands(*app.console);
 	}
 
 	if (!Render2D_Init(app))
@@ -242,9 +247,18 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		return 1;
 	}
 
+	if (!MapRender_Init(app))
+	{
+		LogError("Failed to initialize the 3D renderer!");
+		Render2D_Shutdown();
+		ShutdownApp(app);
+		return 1;
+	}
+
 	if (!GameHost_Start(engineApi))
 	{
 		LogError("Failed to start game.dll, see oldsrc.log for the reason");
+		MapRender_Shutdown();
 		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
@@ -330,6 +344,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		{
 			app.console->Update(deltaTime);
 		}
+		Camera_Update(app, deltaTime, Map_GetCurrent() != nullptr);
 
 		GameHost_Poll(now);
 
@@ -362,6 +377,8 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		}
 
 		Render2D_BeginFrame();
+		// The map first, then the game's 2D layer and the console on top of it
+		MapRender_Draw(Camera_Get(), now);
 		GameHost_Render(static_cast<float>(tickAccumulator / kGameTickSeconds));
 
 		if (app.context && app.renderTargetView)
@@ -383,6 +400,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		{
 			DrawFpsOverlay(deltaTime);
 		}
+		MapRender_DrawStatsOverlay();
 
 		ImGui::Render();
 		if (app.context && ImGui::GetDrawData())
@@ -405,6 +423,8 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	Screenshot_Shutdown();
 	GameHost_Stop();
+	Map_Unload();
+	MapRender_Shutdown();
 	Render2D_Shutdown();
 	FrameTiming_Shutdown();
 	Wad_Shutdown();

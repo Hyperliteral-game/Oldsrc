@@ -157,6 +157,7 @@
   <ItemGroup>
     <ClCompile Include="api.cpp" />
     <ClCompile Include="BspGS.cpp" />
+    <ClCompile Include="Camera.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Cvar.cpp" />
     <ClCompile Include="FileSystem.cpp" />
@@ -165,6 +166,8 @@
     <ClCompile Include="KeyNames.cpp" />
     <ClCompile Include="Log.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Map.cpp" />
+    <ClCompile Include="MapRender.cpp" />
     <ClCompile Include="Render2D.cpp" />
     <ClCompile Include="Screenshot.cpp" />
     <ClCompile Include="exports_log.cpp" />
@@ -187,6 +190,7 @@
     <ClInclude Include="..\shared\api.h" />
     <ClInclude Include="AppContext.h" />
     <ClInclude Include="BspGS.h" />
+    <ClInclude Include="Camera.h" />
     <ClInclude Include="Console.h" />
     <ClInclude Include="Cvar.h" />
     <ClInclude Include="exports_log.h" />
@@ -197,6 +201,8 @@
     <ClInclude Include="Input.h" />
     <ClInclude Include="KeyNames.h" />
     <ClInclude Include="Log.h" />
+    <ClInclude Include="Map.h" />
+    <ClInclude Include="MapRender.h" />
     <ClInclude Include="Render2D.h" />
     <ClInclude Include="Screenshot.h" />
     <ClInclude Include="SprGS.h" />
@@ -209,6 +215,12 @@
       <ShaderType>Pixel</ShaderType>
     </FxCompile>
     <FxCompile Include="SpriteVS.hlsl">
+      <ShaderType>Vertex</ShaderType>
+    </FxCompile>
+    <FxCompile Include="WorldPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="WorldVS.hlsl">
       <ShaderType>Vertex</ShaderType>
     </FxCompile>
   </ItemGroup>
