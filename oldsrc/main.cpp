@@ -6,11 +6,14 @@
 #include "GameModule.h"
 #include "Render2D.h"
 #include "FrameTiming.h"
+#include "Screenshot.h"
 #include <defines.h>
 #include <windows.h>
 #include <api.h>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
 #include <imgui_impl_glfw.h>
@@ -31,6 +34,64 @@ namespace
 			[](Cvar& cvar) { FrameTiming_SetFpsMax(cvar.floatValue); });
 		Cvar_Register("sensitivity", "3", CVAR_ARCHIVE, "Mouse look sensitivity");
 		g_drawFps = Cvar_Register("r_drawfps", "0", CVAR_ARCHIVE, "Draw the frame rate in the top-right corner");
+	}
+
+	void RegisterEngineCommands(AppContext& app)
+	{
+		Console& console = *app.console;
+		GLFWwindow* window = app.g_window;
+
+		console.RegisterCommand("quit", [window](const std::vector<std::string>&)
+			{
+				// Ends the frame loop normally, so config.cfg is written and everything shut down
+				glfwSetWindowShouldClose(window, GLFW_TRUE);
+			}, "Exit the engine");
+
+		console.RegisterCommand("screenshot", [](const std::vector<std::string>& args)
+			{
+				Screenshot_Request(args.size() > 1 ? args[1] : "");
+			}, "Save the next frame to screenshots/<name>.bmp: screenshot [name]");
+	}
+
+	// GoldSrc-style command line: "+cmd arg arg" queues "cmd arg arg" (up to the next + or -name
+	// token), so "+exec test.cfg +wait 60 +screenshot a +quit" scripts a whole run.
+	// -console starts with the console open. Returns that flag.
+	bool QueueCommandLine(const char* commandLine, Console& console)
+	{
+		bool openConsole = false;
+		std::string command;
+		auto flush = [&]()
+			{
+				if (!command.empty())
+					console.AddText(command);
+				command.clear();
+			};
+
+		for (const std::string& token : Console::Tokenize(commandLine ? commandLine : ""))
+		{
+			const bool isCommand = token.size() > 1 && token[0] == '+';
+			// "-name" ends a command, "-1" is a negative number argument
+			const bool isOption = token.size() > 1 && token[0] == '-' && !(std::isdigit(static_cast<unsigned char>(token[1])) || token[1] == '.');
+			if (isCommand)
+			{
+				flush();
+				command = token.substr(1);
+			}
+			else if (isOption)
+			{
+				flush();
+				if (_stricmp(token.c_str(), "-console") == 0)
+					openConsole = true;
+			}
+			else if (!command.empty())
+			{
+				// Re-quote arguments that the command buffer would otherwise split
+				const bool needsQuotes = token.empty() || token.find_first_of(" \t;") != std::string::npos;
+				command += needsQuotes ? " \"" + token + "\"" : " " + token;
+			}
+		}
+		flush();
+		return openConsole;
 	}
 
 	void DrawFpsOverlay(float deltaTime)
@@ -74,7 +135,6 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 {
 	(void)hInstance;
 	(void)hPrevInstance;
-	(void)lpCmdLine;
 	(void)nShowCmd;
 
 	AllocConsole();
@@ -105,6 +165,10 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	Log_Printf(LogLevel::Info, "App initialized: %dx%d", app.width, app.height);
 	RegisterEngineCvars();
+	if (app.console)
+	{
+		RegisterEngineCommands(app);
+	}
 
 	if (!Render2D_Init(app))
 	{
@@ -126,6 +190,12 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	if (app.console)
 	{
 		app.console->RunStartupConfigs();
+
+		// Queued after the configs so command line settings win; they run from the first frame
+		if (QueueCommandLine(lpCmdLine, *app.console))
+		{
+			app.console->SetOpen(true);
+		}
 	}
 
 	double lastTime = glfwGetTime();
@@ -205,6 +275,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		{
 			ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 		}
+		Screenshot_CaptureIfRequested(app);
 
 		if (app.swapChain)
 		{

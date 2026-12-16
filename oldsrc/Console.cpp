@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 
@@ -94,6 +95,11 @@ void Console::Init(Input* input)
 			ExecFile(args[1]);
 		}, "Run the commands in a cfg file: exec <file.cfg>");
 
+	RegisterCommand("wait", [this](const std::vector<std::string>& args)
+		{
+			m_waitFrames = std::max(1, args.size() > 1 ? std::atoi(args[1].c_str()) : 1);
+		}, "Pause the command buffer: wait [frames] (default 1)");
+
 	RegisterBindCommands();
 
 	RegisterCommand("host_writeconfig", [this](const std::vector<std::string>&)
@@ -128,6 +134,8 @@ void Console::Update(float deltaTime)
 		m_input->SetInputBlocked(wasBlocked || m_isOpen);
 	}
 
+	if (m_waitFrames > 0)
+		--m_waitFrames;
 	ExecuteBuffer();
 
 	const float target = m_isOpen ? 1.0f : 0.0f;
@@ -346,7 +354,7 @@ void Console::ExecuteBuffer()
 	constexpr int kMaxCommandsPerRun = 10000;
 	int executed = 0;
 
-	while (!m_commandBuffer.empty())
+	while (!m_commandBuffer.empty() && m_waitFrames == 0)
 	{
 		if (++executed > kMaxCommandsPerRun)
 		{

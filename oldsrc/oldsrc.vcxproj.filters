@@ -74,6 +74,9 @@
     <ClCompile Include="Render2D.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
+    <ClCompile Include="Screenshot.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="Console.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
@@ -140,6 +143,9 @@
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Render2D.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Screenshot.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Input.h">

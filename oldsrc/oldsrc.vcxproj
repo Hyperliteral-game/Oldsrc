@@ -164,6 +164,7 @@
     <ClCompile Include="Log.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Render2D.cpp" />
+    <ClCompile Include="Screenshot.cpp" />
     <ClCompile Include="exports_log.cpp" />
     <ClCompile Include="FrameTiming.cpp" />
     <ClCompile Include="GameModule.cpp" />
@@ -190,6 +191,7 @@
     <ClInclude Include="KeyNames.h" />
     <ClInclude Include="Log.h" />
     <ClInclude Include="Render2D.h" />
+    <ClInclude Include="Screenshot.h" />
     <ClInclude Include="SprGS.h" />
     <ClInclude Include="Texture.h" />
     <ClInclude Include="WadGS.h" />

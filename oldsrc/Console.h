@@ -32,6 +32,8 @@ public:
 	// Command buffer: text is split into commands on newlines and ';' (outside quotes), and
 	// "//" starts a comment. AddText queues at the end, ExecuteBuffer runs what is queued.
 	// Update() runs the buffer every frame, so queued text runs at the latest on the next frame.
+	// "wait [frames]" pauses the buffer for that many frames (default 1), as in GoldSrc, so
+	// scripts can let the game run between commands (e.g. +wait 60 +screenshot +quit).
 	void AddText(const std::string& text);
 	void ExecuteBuffer();
 
@@ -54,6 +56,9 @@ public:
 	bool IsOpen() const { return m_isOpen; }
 	void SetOpen(bool open);
 
+	// Splits on whitespace; "double quoted text" is one argument (quotes removed)
+	static std::vector<std::string> Tokenize(const std::string& input);
+
 private:
 	struct LogEntry
 	{
@@ -65,8 +70,6 @@ private:
 	void ExecuteCommand(const std::string& rawInput);
 	// Runs one already split command line
 	void ExecuteLine(const std::string& line);
-	// Splits on whitespace; "double quoted text" is one argument (quotes removed)
-	static std::vector<std::string> Tokenize(const std::string& input);
 	// Queues a cfg file's contents in front of the rest of the buffer, like GoldSrc's exec
 	bool ExecFile(const std::string& path);
 	void CompleteInput(struct ImGuiInputTextCallbackData* data);
@@ -98,6 +101,7 @@ private:
 	int m_historyIndex = -1; // -1 means not browsing history
 
 	std::string m_commandBuffer;
+	int m_waitFrames = 0;
 
 	// Key code (see KeyNames.h) -> command text
 	std::map<int, std::string> m_binds;
