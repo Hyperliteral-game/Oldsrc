@@ -245,6 +245,8 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	if (!Render2D_Init(app))
 	{
 		LogError("Failed to initialize the 2D renderer!");
+		// The output's mixer thread runs code in this dll, which the launcher unloads after Entry returns
+		Sound_Shutdown();
 		ShutdownApp(app);
 		return 1;
 	}
@@ -252,6 +254,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	if (!GameHost_Start(engineApi))
 	{
 		LogError("Failed to start game.dll, see oldsrc.log for the reason");
+		Sound_Shutdown();
 		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
