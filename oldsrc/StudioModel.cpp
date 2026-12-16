@@ -59,10 +59,12 @@ namespace
 	constexpr float kMaxTotalLight = 255.0f;
 	// Texture coordinates of a missing texture are scaled for a texture of this size
 	constexpr uint32_t kCheckerSize = 64;
-	// mdl_spawn puts the model this far in front of the camera and one eye height below it, so a
-	// model whose origin is at its feet stands on the floor under a camera at standing height
+	// mdl_spawn puts the model this far in front of the camera and at the feet of a player whose
+	// eye the camera is: the eye is 28 units above the player origin (VEC_VIEW), which is the
+	// centre of the 72 unit tall hull, 36 above the floor. A model whose origin is at its feet
+	// then stands on the floor under a camera at standing height, as the map's spawn puts it.
 	constexpr float kSpawnDistance = 64.0f;
-	constexpr float kViewHeight = 28.0f;
+	constexpr float kEyeAboveFloor = 28.0f + 36.0f;
 	// Offsets of numseqgroups and numtextures in the studio header
 	constexpr size_t kHeaderSeqGroupsOffset = 172;
 	constexpr size_t kHeaderTexturesOffset = 180;
@@ -1107,7 +1109,7 @@ void Studio_RegisterCommands(Console& console)
 			StudioSpawnParams params;
 			params.origin[0] = camera.origin[0] + forward[0] / length * kSpawnDistance;
 			params.origin[1] = camera.origin[1] + forward[1] / length * kSpawnDistance;
-			params.origin[2] = camera.origin[2] - kViewHeight;
+			params.origin[2] = camera.origin[2] - kEyeAboveFloor;
 			params.angles[1] = camera.angles[1] + 180.0f; // Facing the camera
 			params.sequence = args.size() > 2 ? std::atoi(args[2].c_str()) : 0;
 			const u32 handle = Studio_Spawn(args[1].c_str(), params, StudioOwner::Console);

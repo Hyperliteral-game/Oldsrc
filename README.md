@@ -220,7 +220,7 @@ sequence, frame, skin and body.
   1` shows them in white, lit as usual.
 
 Console commands: `mdl_spawn <path> [sequence]` puts a model 64 units in front of the camera,
-one eye height below it and facing it (a name without a folder is also looked for in
+64 units below it (on the floor under a camera at standing height) and facing it (a name without a folder is also looked for in
 `models/`), also without a map; `mdl_list` lists every instance with its owner, sequence and
 frame; `mdl_clear` removes the ones `mdl_spawn` made. The game uses models through the
 `EngineAPI` (see below).
