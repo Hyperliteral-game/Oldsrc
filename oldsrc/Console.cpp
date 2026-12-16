@@ -80,6 +80,9 @@ void Console::Init(Input* input)
 		}, "List cvars with values: cvarlist [prefix]");
 
 	Cvar_Register("sv_cheats", "0", CVAR_NONE, "Allow changing cheat-protected cvars");
+	m_maxLines = Cvar_Register("con_maxlines", "2048", CVAR_ARCHIVE,
+		"Lines kept in the console output, older ones are dropped (min 16)",
+		[this](Cvar&) { TrimLog(); });
 
 	RegisterCommand("exec", [this](const std::vector<std::string>& args)
 		{
@@ -240,7 +243,17 @@ void Console::AppendEntry(const std::string& text, int level)
 		m_logs.push_back({ "[ERR]  " + text, 2 });
 	else
 		m_logs.push_back({ text, 0 });
+	TrimLog();
 	if (m_autoScroll) m_scrollToBottom = true;
+}
+
+void Console::TrimLog()
+{
+	const size_t maxLines = static_cast<size_t>(std::max(16, m_maxLines ? m_maxLines->intValue : 2048));
+	while (m_logs.size() > maxLines)
+	{
+		m_logs.pop_front();
+	}
 }
 
 void Console::ClearLog()

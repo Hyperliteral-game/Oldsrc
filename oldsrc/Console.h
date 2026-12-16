@@ -1,11 +1,13 @@
 #pragma once
 
+#include <deque>
 #include <functional>
 #include <map>
 #include <string>
 #include <vector>
 
 class Input;
+struct Cvar;
 
 class Console
 {
@@ -73,6 +75,8 @@ private:
 	bool ExecFile(const std::string& path);
 	void CompleteInput(struct ImGuiInputTextCallbackData* data);
 	void RegisterBindCommands();
+	// Drops the oldest entries beyond con_maxlines
+	void TrimLog();
 	// Runs bound commands for keys pressed this frame; call while input is not blocked
 	void ProcessBinds(bool gameplayBlocked);
 	bool IsBindKeyPressed(int key) const;
@@ -107,7 +111,10 @@ private:
 	// Keys whose "+command" ran: key -> "-command" to run on release
 	std::map<int, std::string> m_pendingReleases;
 
-	std::vector<LogEntry> m_logs;
+	// Ring buffer: a long session or a spammy loop must not grow memory and slow the
+	// output view forever, so the oldest lines are dropped past con_maxlines
+	std::deque<LogEntry> m_logs;
+	const Cvar* m_maxLines = nullptr;
 	bool m_autoScroll = true;
 	bool m_scrollToBottom = false;
 
