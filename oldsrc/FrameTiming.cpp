@@ -1,5 +1,7 @@
 #include "FrameTiming.h"
 
+#include <algorithm>
+
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
 #endif
@@ -37,7 +39,11 @@ namespace
 
 void FrameTiming_SetFpsMax(float fpsMax)
 {
-	g_fpsMax = (fpsMax > 0.0f) ? fpsMax : 0.0f;
+	// Events are only polled once per frame, so a tiny cap (fps_max 0.01 = 100 s per frame) would
+	// leave the window unresponsive, and it is archived, so it would come back on every start.
+	// GoldSrc clamps fps_max for the same reason.
+	constexpr float kMinFpsMax = 10.0f;
+	g_fpsMax = (fpsMax > 0.0f) ? (std::max)(fpsMax, kMinFpsMax) : 0.0f;
 	g_nextFrameTicks = 0; // Restart the schedule at the new rate
 }
 

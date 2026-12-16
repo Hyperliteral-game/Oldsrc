@@ -33,7 +33,7 @@ namespace
 
 	void RegisterEngineCvars(AppContext& app)
 	{
-		Cvar_Register("fps_max", "0", CVAR_ARCHIVE, "Frame rate cap, 0 = no cap (waits for vsync)",
+		Cvar_Register("fps_max", "0", CVAR_ARCHIVE, "Frame rate cap (10 or more), 0 = no cap (waits for vsync)",
 			[](Cvar& cvar) { FrameTiming_SetFpsMax(cvar.floatValue); });
 		Cvar_Register("sensitivity", "3", CVAR_ARCHIVE, "Mouse look sensitivity");
 		g_drawFps = Cvar_Register("r_drawfps", "0", CVAR_ARCHIVE, "Draw the frame rate in the top-right corner");
