@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Texture.h"
+#include "IndexedTexture.h"
 
 #include <cstddef>
 #include <cstdint>

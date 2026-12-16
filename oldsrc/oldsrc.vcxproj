@@ -170,6 +170,7 @@
     <ClCompile Include="FrameTiming.cpp" />
     <ClCompile Include="GameModule.cpp" />
     <ClCompile Include="SprGS.cpp" />
+    <ClCompile Include="SprGSBlend.cpp" />
     <ClCompile Include="Texture.cpp" />
     <ClCompile Include="WadGS.cpp" />
     <ClCompile Include="WadManager.cpp" />
@@ -190,6 +191,7 @@
     <ClInclude Include="FileSystem.h" />
     <ClInclude Include="FrameTiming.h" />
     <ClInclude Include="GameModule.h" />
+    <ClInclude Include="IndexedTexture.h" />
     <ClInclude Include="Input.h" />
     <ClInclude Include="KeyNames.h" />
     <ClInclude Include="Log.h" />

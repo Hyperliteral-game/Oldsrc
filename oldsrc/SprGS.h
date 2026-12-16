@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Texture.h"
+#include "IndexedTexture.h"
 
 #include <cstdint>
 #include <vector>
@@ -52,6 +52,9 @@ struct SpriteGS
 // bounds checked, so a truncated or corrupt file returns false instead of reading past the end.
 bool ParseSprGS(const uint8_t* data, size_t size, SpriteGS& outSprite);
 
+// In SprGSBlend.cpp, so the parser above does not depend on D3D11
+struct ID3D11BlendState;
+struct ID3D11Device;
 bool CreateSprGSBlendState(
 	ID3D11Device* device,
 	SprTexFormat texFormat,
