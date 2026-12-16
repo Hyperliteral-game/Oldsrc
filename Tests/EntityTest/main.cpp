@@ -256,6 +256,18 @@ namespace
 		cycle.Parse("@BaseClass base(B) = A [ a(string) : \"a\" ]\n@BaseClass base(A) = B [ b(string) : \"b\" ]\n@PointClass base(A) = c_point []",
 			"cycle.fgd", {}, &errors);
 		Check(cycle.Resolve("c_point", resolved), "resolve through a base cycle");
+
+		// Every class naming the one before twice: walking each path would take 2^30 steps
+		std::string doubled = "@BaseClass = B0 [ k0(string) : \"k\" : \"0\" ]\n";
+		for (int i = 1; i <= 30; ++i)
+		{
+			const std::string before = "B" + std::to_string(i - 1);
+			doubled += "@BaseClass base(" + before + ", " + before + ") = B" + std::to_string(i) + " [ k" + std::to_string(i) +
+				"(string) : \"k\" : \"" + std::to_string(i) + "\" ]\n";
+		}
+		FgdDatabase wide;
+		wide.Parse(doubled, "doubled.fgd", {}, &errors);
+		Check(wide.Resolve("B30", resolved) && resolved.keys.size() == 31, "repeated bases merged once: " + std::to_string(resolved.keys.size()));
 	}
 
 	void ParseAndResolve(const std::string& text)

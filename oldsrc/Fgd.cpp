@@ -727,22 +727,23 @@ size_t FgdDatabase::ParseText(const std::string& text, const std::string& fileNa
 	return classCount;
 }
 
-void FgdDatabase::ResolveInto(const FgdClass& fgdClass, FgdClass& outClass, std::vector<std::string>& visiting, int depth) const
+void FgdDatabase::ResolveInto(const FgdClass& fgdClass, FgdClass& outClass, std::vector<std::string>& merged, int depth) const
 {
+	// Each class is merged once per resolve: a base reached again (a cycle, a base shared by two
+	// bases, or listed twice) is skipped, so a malformed file cannot make the walk exponential
 	const std::string lower = ToLower(fgdClass.name);
-	if (depth > kMaxBaseDepth || std::find(visiting.begin(), visiting.end(), lower) != visiting.end())
+	if (depth > kMaxBaseDepth || std::find(merged.begin(), merged.end(), lower) != merged.end())
 	{
 		return;
 	}
-	visiting.push_back(lower);
+	merged.push_back(lower);
 	for (const std::string& baseName : fgdClass.bases)
 	{
 		if (const FgdClass* base = Find(baseName))
 		{
-			ResolveInto(*base, outClass, visiting, depth + 1);
+			ResolveInto(*base, outClass, merged, depth + 1);
 		}
 	}
-	visiting.pop_back();
 
 	// The class's own keys and helpers come after (and win over) what its bases gave
 	for (const FgdKey& key : fgdClass.keys)
@@ -788,8 +789,8 @@ bool FgdDatabase::Resolve(const std::string& name, FgdClass& outClass) const
 		return false;
 	}
 	outClass = FgdClass();
-	std::vector<std::string> visiting;
-	ResolveInto(*fgdClass, outClass, visiting, 0);
+	std::vector<std::string> merged;
+	ResolveInto(*fgdClass, outClass, merged, 0);
 	outClass.type = fgdClass->type;
 	outClass.name = fgdClass->name;
 	outClass.description = fgdClass->description;

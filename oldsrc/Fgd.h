@@ -97,7 +97,7 @@ public:
 private:
 	size_t ParseText(const std::string& text, const std::string& fileName, const FgdIncludeLoader& includeLoader,
 		std::vector<std::string>* outErrors, int depth, std::vector<std::string>& includeStack);
-	void ResolveInto(const FgdClass& fgdClass, FgdClass& outClass, std::vector<std::string>& visiting, int depth) const;
+	void ResolveInto(const FgdClass& fgdClass, FgdClass& outClass, std::vector<std::string>& merged, int depth) const;
 
 	std::map<std::string, FgdClass> m_classes; // by lower-case name
 	std::vector<std::string> m_files;
