@@ -27,14 +27,14 @@ bool InitApp(AppContext& app)
 	glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 
-	app.window = glfwCreateWindow(app.width, app.height, "OldSrc", nullptr, nullptr);
-	if (!app.window)
+	app.g_window = glfwCreateWindow(app.width, app.height, "OldSrc", nullptr, nullptr);
+	if (!app.g_window)
 	{
 		glfwTerminate();
 		return false;
 	}
 
-	HWND hwnd = glfwGetWin32Window(app.window);
+	HWND hwnd = glfwGetWin32Window(app.g_window);
 
 	DXGI_SWAP_CHAIN_DESC swapChainDesc = {};
 	swapChainDesc.BufferCount = 2;
@@ -108,10 +108,10 @@ void ShutdownApp(AppContext& app)
 	if (app.context) { app.context->Release(); app.context = nullptr; }
 	if (app.device) { app.device->Release(); app.device = nullptr; }
 
-	if (app.window)
+	if (app.g_window)
 	{
-		glfwDestroyWindow(app.window);
-		app.window = nullptr;
+		glfwDestroyWindow(app.g_window);
+		app.g_window = nullptr;
 	}
 
 	glfwTerminate();

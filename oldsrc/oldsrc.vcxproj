@@ -102,7 +102,8 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>vendor\glfw\include\;ShadersH;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>vendor\glfw\include\;ShadersH;vendor\imgui\backends;vendor\imgui\;..\shared;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -113,9 +114,7 @@
       </EntryPointSymbol>
     </Link>
     <PreBuildEvent>
-      <Command>copy "$(ProjectDir)vendor\glfw\lib\glfw3.dll" "$(OutDir)"
-fxc.exe /nologo /T vs_5_0 /E main /Vn g_TriangleVS /Fh "$(ProjectDir)ShadersH\TriangleVS.h" "$(ProjectDir)TriangleVS.hlsl"
-fxc.exe /nologo /T ps_5_0 /E main /Vn g_TrianglePS /Fh "$(ProjectDir)ShadersH\TrianglePS.h" "$(ProjectDir)TrianglePS.hlsl"</Command>
+      <Command>copy "$(ProjectDir)vendor\glfw\lib\glfw3.dll" "$(OutDir)"</Command>
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -126,7 +125,8 @@ fxc.exe /nologo /T ps_5_0 /E main /Vn g_TrianglePS /Fh "$(ProjectDir)ShadersH\Tr
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>vendor\glfw\include\;ShadersH;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>vendor\glfw\include\;ShadersH;vendor\imgui\backends;vendor\imgui\;..\shared;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -137,29 +137,28 @@ fxc.exe /nologo /T ps_5_0 /E main /Vn g_TrianglePS /Fh "$(ProjectDir)ShadersH\Tr
       </EntryPointSymbol>
     </Link>
     <PreBuildEvent>
-      <Command>copy "$(ProjectDir)vendor\glfw\lib\glfw3.dll" "$(OutDir)"
-fxc.exe /nologo /T vs_5_0 /E main /Vn g_TriangleVS /Fh "$(ProjectDir)ShadersH\TriangleVS.h" "$(ProjectDir)TriangleVS.hlsl"
-fxc.exe /nologo /T ps_5_0 /E main /Vn g_TrianglePS /Fh "$(ProjectDir)ShadersH\TrianglePS.h" "$(ProjectDir)TrianglePS.hlsl"</Command>
+      <Command>copy "$(ProjectDir)vendor\glfw\lib\glfw3.dll" "$(OutDir)"</Command>
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="api.cpp" />
+    <ClCompile Include="Console.cpp" />
     <ClCompile Include="Init.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="exports_log.cpp" />
     <ClCompile Include="Texture.cpp" />
-    <ClCompile Include="triangle.cpp" />
+    <ClCompile Include="Utils.cpp" />
+    <ClCompile Include="vendor\imgui\backends\imgui_impl_dx11.cpp" />
+    <ClCompile Include="vendor\imgui\backends\imgui_impl_glfw.cpp" />
+    <ClCompile Include="vendor\imgui\imgui.cpp" />
+    <ClCompile Include="vendor\imgui\imgui_draw.cpp" />
+    <ClCompile Include="vendor\imgui\imgui_tables.cpp" />
+    <ClCompile Include="vendor\imgui\imgui_widgets.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <FxCompile Include="TrianglePS.hlsl">
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Pixel</ShaderType>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Pixel</ShaderType>
-    </FxCompile>
-    <FxCompile Include="TriangleVS.hlsl">
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Vertex</ShaderType>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Vertex</ShaderType>
-    </FxCompile>
-  </ItemGroup>
-  <ItemGroup>
+    <ClInclude Include="..\shared\api.h" />
     <ClInclude Include="AppContext.h" />
+    <ClInclude Include="exports_log.h" />
     <ClInclude Include="Texture.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

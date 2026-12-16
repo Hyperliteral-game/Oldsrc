@@ -8,10 +8,11 @@
 #include <dxgi.h>
 
 #include <GLFW/glfw3.h>
+#include "../shared/api.h"
 
 struct AppContext
 {
-	GLFWwindow* window = nullptr;
+	GLFWwindow* g_window = nullptr;
 	int width = 0;
 	int height = 0;
 
@@ -24,7 +25,3 @@ struct AppContext
 
 bool InitApp(AppContext& app);
 void ShutdownApp(AppContext& app);
-
-bool InitTriangle(AppContext& app);
-void RenderTriangle(AppContext& app);
-void ShutdownTriangle(void);

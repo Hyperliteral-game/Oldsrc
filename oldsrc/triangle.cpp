@@ -1,7 +1,15 @@
+#include "api.h"
 #include "AppContext.h"
 #include "Texture.h"
 #include "TriangleVS.h"
 #include "TrianglePS.h"
+
+extern "C" {
+DLL_EXPORT bool InitTriangle(AppContext& app);
+DLL_EXPORT void RenderTriangle(AppContext& app);
+DLL_EXPORT void ShutdownTriangle(void);
+}
+
 
 namespace
 {
@@ -57,7 +65,7 @@ namespace
 	}
 }
 
-bool InitTriangle(AppContext& app)
+extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 {
 	HRESULT hr = app.device->CreateVertexShader(
 		g_TriangleVS,
@@ -67,7 +75,8 @@ bool InitTriangle(AppContext& app)
 	);
 	if (FAILED(hr))
 	{
-		ShutdownTriangle();
+		OutputDebugStringA("[OldSrc] CreateVertexShader failed\n");
+	    ShutdownTriangle();
 		return false;
 	}
 
@@ -79,6 +88,7 @@ bool InitTriangle(AppContext& app)
 	);
 	if (FAILED(hr))
 	{
+		OutputDebugStringA("[OldSrc] CreatePixelShader failed\n");
 		ShutdownTriangle();
 		return false;
 	}
@@ -99,6 +109,7 @@ bool InitTriangle(AppContext& app)
 	);
 	if (FAILED(hr))
 	{
+		OutputDebugStringA("[OldSrc] CreateInputLayout failed\n");
 		ShutdownTriangle();
 		return false;
 	}
@@ -121,6 +132,7 @@ bool InitTriangle(AppContext& app)
 	hr = app.device->CreateBuffer(&vbDesc, &vbData, &g_vertexBuffer);
 	if (FAILED(hr))
 	{
+		OutputDebugStringA("[OldSrc] CreateBuffer (vertex) failed\n");
 		ShutdownTriangle();
 		return false;
 	}
@@ -146,6 +158,7 @@ bool InitTriangle(AppContext& app)
 	hr = app.device->CreateBuffer(&cb0Desc, &cb0Data, &g_frameConstantBuffer);
 	if (FAILED(hr))
 	{
+		OutputDebugStringA("[OldSrc] CreateBuffer (frame constants) failed\n");
 		ShutdownTriangle();
 		return false;
 	}
@@ -166,6 +179,7 @@ bool InitTriangle(AppContext& app)
 	hr = app.device->CreateBuffer(&cb1Desc, &cb1Data, &g_materialConstantBuffer);
 	if (FAILED(hr))
 	{
+		OutputDebugStringA("[OldSrc] CreateBuffer (material constants) failed\n");
 		ShutdownTriangle();
 		return false;
 	}
@@ -181,12 +195,15 @@ bool InitTriangle(AppContext& app)
 	hr = app.device->CreateSamplerState(&sampDesc, &g_samplerState);
 	if (FAILED(hr))
 	{
+		OutputDebugStringA("[OldSrc] CreateSamplerState failed\n");
 		ShutdownTriangle();
 		return false;
 	}
 
 	IndexedTexture8 texData;
-	if (LoadWad3TextureByName("halflife.wad", "C1A0_LABFLR", texData))
+
+	if (api && api->LoadWad3TextureByName_a &&
+		api->LoadWad3TextureByName_a("halflife.wad", "C1A0_LABFLR", texData))
 	{
 		OutputDebugStringA("[OldSrc] Loaded named texture from halflife.wad\n");
 	}
@@ -196,7 +213,7 @@ bool InitTriangle(AppContext& app)
 		texData = BuildTestIndexedTexture();
 	}
 
-	if (!CreateTexture2DFromIndexed8(app.device, texData, &g_texture, &g_textureSrv))
+	if (!api || !api->CreateTexture2DFromIndexed8_a(app.device, texData, &g_texture, &g_textureSrv))
 	{
 		ShutdownTriangle();
 		return false;
@@ -205,7 +222,7 @@ bool InitTriangle(AppContext& app)
 	return true;
 }
 
-void RenderTriangle(AppContext& app)
+extern "C" extern "C" DLL_EXPORT void RenderTriangle(AppContext& app)
 {
 	const float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	const UINT stride = sizeof(Vertex);
@@ -230,7 +247,7 @@ void RenderTriangle(AppContext& app)
 	app.context->Draw(3, 0);
 }
 
-void ShutdownTriangle(void)
+extern "C" extern "C" DLL_EXPORT void ShutdownTriangle(void)
 {
 	if (g_samplerState) { g_samplerState->Release(); g_samplerState = nullptr; }
 	if (g_textureSrv) { g_textureSrv->Release(); g_textureSrv = nullptr; }
