@@ -158,6 +158,7 @@
     <ClCompile Include="api.cpp" />
     <ClCompile Include="BspGS.cpp" />
     <ClCompile Include="Camera.cpp" />
+    <ClCompile Include="Collision.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Cvar.cpp" />
     <ClCompile Include="FileSystem.cpp" />
@@ -184,6 +185,7 @@
     <ClCompile Include="WadGS.cpp" />
     <ClCompile Include="WavGS.cpp" />
     <ClCompile Include="WadManager.cpp" />
+    <ClCompile Include="WorldCollision.cpp" />
     <ClCompile Include="Utils.cpp" />
     <ClCompile Include="vendor\imgui\backends\imgui_impl_dx11.cpp" />
     <ClCompile Include="vendor\imgui\backends\imgui_impl_glfw.cpp" />
@@ -197,6 +199,7 @@
     <ClInclude Include="AppContext.h" />
     <ClInclude Include="BspGS.h" />
     <ClInclude Include="Camera.h" />
+    <ClInclude Include="Collision.h" />
     <ClInclude Include="Console.h" />
     <ClInclude Include="Cvar.h" />
     <ClInclude Include="exports_log.h" />
@@ -222,6 +225,7 @@
     <ClInclude Include="WadGS.h" />
     <ClInclude Include="WadManager.h" />
     <ClInclude Include="WavGS.h" />
+    <ClInclude Include="WorldCollision.h" />
     <ClInclude Include="vendor\miniaudio\miniaudio.h" />
   </ItemGroup>
   <ItemGroup>

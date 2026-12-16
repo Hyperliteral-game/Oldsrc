@@ -98,6 +98,12 @@
     <ClCompile Include="Camera.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
+    <ClCompile Include="Collision.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="WorldCollision.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="Map.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
@@ -200,6 +206,12 @@
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Camera.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Collision.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="WorldCollision.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Map.h">

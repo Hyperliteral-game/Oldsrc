@@ -5,6 +5,7 @@
 #include "Render2D.h"
 #include "Sound.h"
 #include "StudioModel.h"
+#include "WorldCollision.h"
 
 namespace
 {
@@ -94,4 +95,12 @@ void InitializeEngineAPI()
 	eng.EmitSound_a = Sound_EmitForGame;
 	eng.StopSound_a = Sound_StopForGame;
 	eng.SetListener_a = Sound_SetListenerForGame;
+
+	/*
+	Collision
+	*/
+	eng.PointContents_a = World_PointContentsForGame;
+	eng.TraceLine_a = World_TraceLineForGame;
+	eng.TraceHull_a = World_TraceHullForGame;
+	eng.TraceBox_a = World_TraceBoxForGame;
 }

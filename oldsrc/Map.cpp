@@ -305,6 +305,7 @@ namespace
 			}
 
 			MapBrushEntity brush;
+			brush.classname = classname;
 			brush.model = static_cast<size_t>(modelIndex);
 			ParseVector(entity.Find("origin"), brush.origin);
 			ParseAngles(entity, brush.angles);

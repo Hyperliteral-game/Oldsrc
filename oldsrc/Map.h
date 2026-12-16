@@ -21,6 +21,7 @@ enum MapRenderMode
 // An entity drawn with one of the map's brush models ("model" "*N")
 struct MapBrushEntity
 {
+	std::string classname; // lower case
 	size_t model = 0;
 	float origin[3] = {};
 	float angles[3] = {};

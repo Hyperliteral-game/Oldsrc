@@ -162,6 +162,44 @@ typedef void (*StopSoundFunc_a)(SoundChannelHandle);
 // unit vectors (right decides which ear a sound is panned to). Lasts until set again.
 typedef void (*SetListenerFunc_a)(Vec3f origin, Vec3f forward, Vec3f right);
 
+// Collision with the loaded map: the world and its solid brush entities, through the map's clip
+// hulls as GoldSrc's traces do. A trace moves a point or a box from start to end and stops in
+// front of the first thing in the way. Without a map nothing is hit and the calls return false.
+// Hulls: 0 a point, 1 the standing player (-16 -16 -36)..(16 16 36), 2 large monsters
+// (-32 -32 -32)..(32 32 32), 3 the crouching player (-16 -16 -18)..(16 16 18); a hull's box is
+// centred on the traced position.
+enum TraceContents : i32
+{
+    CONTENTS_EMPTY = -1,
+    CONTENTS_SOLID = -2,
+    CONTENTS_WATER = -3,
+    CONTENTS_SLIME = -4,
+    CONTENTS_LAVA = -5,
+    CONTENTS_SKY = -6,
+};
+
+struct TraceInfo
+{
+    u32 allSolid;      // the whole move was inside solid
+    u32 startSolid;    // it started inside solid (fraction is then 0)
+    u32 inOpen;        // it went through empty space
+    u32 inWater;       // it went through water, slime or lava
+    f32 fraction;      // part of the move done, 1 = nothing hit
+    Vec3f endPos;      // where it stopped
+    Vec3f planeNormal; // the surface hit, facing the start
+    f32 planeDist;
+    i32 hitSolid;      // -1 nothing, 0 the world, n the n-th solid brush entity
+    i32 hitModel;      // brush model hit ("*N" is N, the world 0), -1 nothing
+};
+
+typedef i32 (*PointContentsFunc_a)(Vec3f point); // TraceContents at a point
+typedef bool (*TraceLineFunc_a)(Vec3f start, Vec3f end, TraceInfo* out); // a point (hull 0)
+typedef bool (*TraceHullFunc_a)(Vec3f start, Vec3f end, i32 hull, TraceInfo* out);
+// Any box, with mins/maxs relative to start and end. Like GoldSrc it uses the hull its size
+// fits (up to 8 wide a point, up to 36 wide hull 1, or 3 when 36 tall or less, else hull 2),
+// placed at the box's bottom corner, so other sizes collide as that hull does.
+typedef bool (*TraceBoxFunc_a)(Vec3f start, Vec3f end, Vec3f mins, Vec3f maxs, TraceInfo* out);
+
 struct EngineAPI
 {
     PrintFunc_a Print_a;
@@ -204,13 +242,20 @@ struct EngineAPI
     EmitSoundFunc_a EmitSound_a;
     StopSoundFunc_a StopSound_a;
     SetListenerFunc_a SetListener_a;
+
+    PointContentsFunc_a PointContents_a;
+    TraceLineFunc_a TraceLine_a;
+    TraceHullFunc_a TraceHull_a;
+    TraceBoxFunc_a TraceBox_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
 // game.dll built against another version instead of calling through a stale layout.
 // Branches that each bump it must not merge onto the same number: the one merged second takes
 // the next value, or two different layouts would pass the check under one version.
-constexpr u32 ENGINE_API_VERSION = 6;
+// 7 adds the traces (PointContents_a .. TraceBox_a). The entity system branch also moves on from
+// 6, so the merge of the two renumbers this.
+constexpr u32 ENGINE_API_VERSION = 7;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this
