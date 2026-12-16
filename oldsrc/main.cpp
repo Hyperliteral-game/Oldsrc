@@ -12,6 +12,7 @@
 #include "Render2D.h"
 #include "FrameTiming.h"
 #include "Screenshot.h"
+#include "Sound.h"
 #include "WadManager.h"
 #include <defines.h>
 #include <windows.h>
@@ -242,9 +243,17 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		Studio_RegisterCommands(*app.console);
 	}
 
+	Sound_Init(lpCmdLine);
+	if (app.console)
+	{
+		Sound_RegisterCommands(*app.console);
+	}
+
 	if (!Render2D_Init(app))
 	{
 		LogError("Failed to initialize the 2D renderer!");
+		// The output's mixer thread runs code in this dll, which the launcher unloads after Entry returns
+		Sound_Shutdown();
 		ShutdownApp(app);
 		return 1;
 	}
@@ -252,6 +261,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	if (!MapRender_Init(app))
 	{
 		LogError("Failed to initialize the 3D renderer!");
+		Sound_Shutdown();
 		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
@@ -261,6 +271,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	{
 		LogError("Failed to initialize the model renderer!");
 		MapRender_Shutdown();
+		Sound_Shutdown();
 		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
@@ -271,6 +282,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		LogError("Failed to start game.dll, see oldsrc.log for the reason");
 		Studio_Shutdown();
 		MapRender_Shutdown();
+		Sound_Shutdown();
 		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
@@ -377,6 +389,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			tickAccumulator = fmod(tickAccumulator, kGameTickSeconds);
 		}
 
+		// After the game ran, so sounds it started or moved this frame are spatialised already
+		Sound_Update();
+
 		if (minimised)
 		{
 			// Game logic and the console keep running; just don't spin the CPU with no vsync.
@@ -415,6 +430,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			DrawFpsOverlay(deltaTime);
 		}
 		MapRender_DrawStatsOverlay();
+		Sound_DrawOverlay();
 
 		ImGui::Render();
 		if (app.context && ImGui::GetDrawData())
@@ -440,6 +456,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	Map_Unload();
 	Studio_Shutdown();
 	MapRender_Shutdown();
+	Sound_Shutdown();
 	Render2D_Shutdown();
 	FrameTiming_Shutdown();
 	Wad_Shutdown();

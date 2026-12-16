@@ -169,8 +169,10 @@
     <ClCompile Include="Map.cpp" />
     <ClCompile Include="MapRender.cpp" />
     <ClCompile Include="MdlGS.cpp" />
+    <ClCompile Include="Miniaudio.cpp" />
     <ClCompile Include="Render2D.cpp" />
     <ClCompile Include="Screenshot.cpp" />
+    <ClCompile Include="Sound.cpp" />
     <ClCompile Include="StudioModel.cpp" />
     <ClCompile Include="exports_log.cpp" />
     <ClCompile Include="FrameTiming.cpp" />
@@ -180,6 +182,7 @@
     <ClCompile Include="Texture.cpp" />
     <ClCompile Include="Tga.cpp" />
     <ClCompile Include="WadGS.cpp" />
+    <ClCompile Include="WavGS.cpp" />
     <ClCompile Include="WadManager.cpp" />
     <ClCompile Include="Utils.cpp" />
     <ClCompile Include="vendor\imgui\backends\imgui_impl_dx11.cpp" />
@@ -207,14 +210,19 @@
     <ClInclude Include="Map.h" />
     <ClInclude Include="MapRender.h" />
     <ClInclude Include="MdlGS.h" />
+    <ClInclude Include="MiniaudioConfig.h" />
     <ClInclude Include="Render2D.h" />
     <ClInclude Include="Screenshot.h" />
+    <ClInclude Include="Sound.h" />
+    <ClInclude Include="SoundSpatial.h" />
     <ClInclude Include="SprGS.h" />
     <ClInclude Include="StudioModel.h" />
     <ClInclude Include="Texture.h" />
     <ClInclude Include="Tga.h" />
     <ClInclude Include="WadGS.h" />
     <ClInclude Include="WadManager.h" />
+    <ClInclude Include="WavGS.h" />
+    <ClInclude Include="vendor\miniaudio\miniaudio.h" />
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="SpritePS.hlsl">

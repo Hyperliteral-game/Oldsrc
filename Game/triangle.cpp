@@ -21,6 +21,7 @@ namespace
 	// sprite format and WAD texture can be checked without rebuilding the game
 	TextureHandle g_backgroundTexture = INVALID_HANDLE;
 	TextureHandle g_wadTexture = INVALID_HANDLE;
+	SoundChannelHandle g_soundChannel = INVALID_HANDLE;
 
 	// A studio model the game places in the world (game_model) and turns around its up axis
 	ModelHandle g_model = INVALID_HANDLE;
@@ -206,6 +207,46 @@ namespace
 		ApplyModelSequence();
 	}
 
+	void StopGameSound()
+	{
+		if (g_soundChannel != INVALID_HANDLE)
+		{
+			api->StopSound_a(g_soundChannel);
+			g_soundChannel = INVALID_HANDLE;
+		}
+	}
+
+	// game_sound is "<sound> [x y z]": that sound loops at that world position (default: at the
+	// listener), with normal attenuation, through the same EngineAPI calls entities will use
+	void PlayGameSound()
+	{
+		StopGameSound();
+
+		char value[300] = {};
+		api->GetCvarString_a("game_sound", value, sizeof(value));
+		char name[260] = {};
+		Vec3f origin = { 0.0f, 0.0f, 0.0f };
+		if (sscanf_s(value, "%259s %f %f %f", name, static_cast<unsigned>(sizeof(name)), &origin.x, &origin.y, &origin.z) < 1)
+		{
+			return;
+		}
+		const SoundHandle sound = api->PrecacheSound_a(name);
+		if (sound == INVALID_HANDLE)
+		{
+			return;
+		}
+		g_soundChannel = api->EmitSound_a(sound, origin, 1.0f, ATTN_NORM, SOUND_LOOP);
+		char msg[384];
+		std::snprintf(msg, sizeof(msg), "game_sound: %s at (%.0f %.0f %.0f)%s", name, origin.x, origin.y, origin.z,
+			g_soundChannel != INVALID_HANDLE ? "" : " not started, no free channel");
+		GamePrint(msg, g_soundChannel != INVALID_HANDLE ? SYS_OK : SYS_WARNING);
+	}
+
+	void OnSoundChanged(const char*, const char*, void*)
+	{
+		PlayGameSound();
+	}
+
 	void OnSpriteChanged(const char*, const char*, void*)
 	{
 		LoadSprite();
@@ -237,6 +278,9 @@ bool InitTriangle()
 		OnModelChanged, nullptr);
 	api->RegisterCvar_a("game_model_origin", "0 0 0", CVAR_NONE, "Where game_model stands: \"x y z\"", nullptr, nullptr);
 	api->RegisterCvar_a("game_model_sequence", "0", CVAR_NONE, "Sequence game_model plays", OnModelSequenceChanged, nullptr);
+	api->RegisterCvar_a("game_sound", "", CVAR_NONE,
+		"\"<sound> [x y z]\": loop that sound at that position (default 0 0 0), empty = none",
+		OnSoundChanged, nullptr);
 
 	if (!LoadSprite())
 	{
@@ -245,6 +289,8 @@ bool InitTriangle()
 	}
 	LoadWadTexture();
 	LoadModel();
+	// After a hot reload the cvar still holds the sound the old game.dll was playing
+	PlayGameSound();
 
 	return true;
 }
@@ -332,6 +378,7 @@ void RenderTriangle(float alpha)
 
 void ShutdownTriangle()
 {
+	StopGameSound();
 	FreeSprite();
 	FreeModel();
 	if (g_backgroundTexture != INVALID_HANDLE)

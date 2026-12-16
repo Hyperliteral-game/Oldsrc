@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes synthetic GoldSrc-format test assets (one WAD3 and four .spr v2 sprites).
+"""Writes synthetic GoldSrc-format test assets (one WAD3, four .spr v2 sprites, four WAV sounds).
 
 Nothing here comes from Valve data: every pixel and palette entry is generated, so the
 output can be shared freely and lets the loaders be tested without the game installed.
@@ -16,6 +16,12 @@ Files written:
     test_additive.spr       texFormat 1 (Additive): colour added to the background, 4-frame group
     test_indexalpha.spr     texFormat 2 (IndexAlpha): colour = palette[255], alpha = index
     test_alphatest.spr      texFormat 3 (AlphaTest): index 255 cut out
+    sound/test_tone.wav     440 Hz sine, 16-bit mono 22050 Hz, 0.5 s
+    sound/test_tone8.wav    660 Hz sine, 8-bit mono 11025 Hz, 0.5 s
+    sound/test_stereo.wav   330 Hz left / 550 Hz right, 16-bit stereo 44100 Hz, 0.5 s
+    sound/test_loop.wav     0.25 s intro at 220 Hz, then a 0.25 s 440 Hz part that loops (cue
+                            point + "mark" label), then 0.1 s of silence past the loop that
+                            must never be heard; 16-bit mono 22050 Hz
 
 All multi-byte values are little-endian, structures are tightly packed (no padding).
 """
@@ -233,6 +239,56 @@ def write_spr(path, tex_format, palette, frames, groups=()):
 
 
 # --------------------------------------------------------------------------------------
+# RIFF WAVE layout (uncompressed PCM, as GoldSrc plays it)
+#
+#   header      char "RIFF", u32 fileSize - 8, char "WAVE"
+#   chunks      char id[4], u32 size, data[size], one pad byte if size is odd
+#   "fmt "      u16 formatTag (1 = PCM), u16 channels, u32 sampleRate, u32 byteRate,
+#               u16 blockAlign (channels * bytes per sample), u16 bitsPerSample (8 or 16)
+#   "data"      interleaved frames; 8-bit samples are unsigned (128 = silence), 16-bit signed
+#   "cue "      u32 count, then 24 bytes per cue point: u32 id, u32 position, char chunk[4]
+#               ("data"), u32 chunkStart, u32 blockStart, u32 sampleOffset. GoldSrc loops a
+#               sound from the first cue's sampleOffset once playback gets there.
+#   "LIST"      char "adtl", then sub-chunks; an "ltxt" sub-chunk holds u32 cueId,
+#               u32 sampleLength, char purpose[4] ("mark"), u16 country, language, dialect,
+#               codePage. GoldSrc ends the loop at cue + sampleLength (else at the end).
+# --------------------------------------------------------------------------------------
+
+def riff_chunk(chunk_id, payload):
+    data = chunk_id + struct.pack('<I', len(payload)) + payload
+    return data + (b'\0' if len(payload) % 2 else b'')
+
+
+def write_wav(path, sample_rate, bits, channels, frames, loop=None):
+    """frames: list of per-channel sample tuples in -1..1. loop: (start, length) in frames."""
+    pcm = bytearray()
+    for frame in frames:
+        for value in frame:
+            value = max(-1.0, min(1.0, value))
+            if bits == 8:
+                pcm.append(int(round(128 + value * 127)))
+            else:
+                pcm += struct.pack('<h', int(round(value * 32767)))
+    block_align = channels * bits // 8
+    body = riff_chunk(b'fmt ', struct.pack('<HHIIHH', 1, channels, sample_rate,
+                                           sample_rate * block_align, block_align, bits))
+    body += riff_chunk(b'data', bytes(pcm))
+    if loop is not None:
+        start, length = loop
+        body += riff_chunk(b'cue ', struct.pack('<I', 1) + struct.pack('<II4sIII', 1, start, b'data', 0, 0, start))
+        label = riff_chunk(b'ltxt', struct.pack('<II4sHHHH', 1, length, b'mark', 0, 0, 0, 0))
+        body += riff_chunk(b'LIST', b'adtl' + label)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as f:
+        f.write(b'RIFF' + struct.pack('<I', 4 + len(body)) + b'WAVE' + body)
+
+
+def sine(frequency, seconds, sample_rate, amplitude=0.5):
+    count = int(round(seconds * sample_rate))
+    return [amplitude * math.sin(2.0 * math.pi * frequency * i / sample_rate) for i in range(count)]
+
+
+# --------------------------------------------------------------------------------------
 # Image content
 # --------------------------------------------------------------------------------------
 
@@ -367,8 +423,24 @@ def main():
     image, palette = alphatest_sprite()
     write_spr(os.path.join(out_dir, 'test_alphatest.spr'), 3, palette, [image])
 
-    for name in sorted(os.listdir(out_dir)):
-        print('%-24s %7d bytes' % (name, os.path.getsize(os.path.join(out_dir, name))))
+    # Whole cycles in every part (440 Hz * 0.25 s = 110), so the tones and the loop join
+    # without a click
+    write_wav(os.path.join(out_dir, 'sound', 'test_tone.wav'), 22050, 16, 1,
+              [(v,) for v in sine(440, 0.5, 22050)])
+    write_wav(os.path.join(out_dir, 'sound', 'test_tone8.wav'), 11025, 8, 1,
+              [(v,) for v in sine(660, 0.5, 11025)])
+    write_wav(os.path.join(out_dir, 'sound', 'test_stereo.wav'), 44100, 16, 2,
+              list(zip(sine(330, 0.5, 44100), sine(550, 0.5, 44100))))
+    intro = sine(220, 0.25, 22050)
+    looped = sine(440, 0.25, 22050)
+    tail = [0.0] * int(0.1 * 22050)
+    write_wav(os.path.join(out_dir, 'sound', 'test_loop.wav'), 22050, 16, 1,
+              [(v,) for v in intro + looped + tail], loop=(len(intro), len(looped)))
+
+    for folder, _, files in sorted(os.walk(out_dir)):
+        for name in sorted(files):
+            path = os.path.join(folder, name)
+            print('%-24s %7d bytes' % (os.path.relpath(path, out_dir).replace(os.sep, '/'), os.path.getsize(path)))
     return 0
 
 

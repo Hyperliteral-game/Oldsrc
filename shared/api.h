@@ -24,11 +24,20 @@ typedef u32 TextureHandle;
 typedef u32 SpriteHandle;
 typedef u32 ModelHandle;
 typedef u32 ModelInstanceHandle;
+typedef u32 SoundHandle;        // a precached sound file
+typedef u32 SoundChannelHandle; // one playing instance of a sound
 constexpr u32 INVALID_HANDLE = 0;
 
 struct Color4f
 {
     f32 r, g, b, a;
+};
+
+// World position or direction, in GoldSrc units and axes (x forward, y left, z up for an
+// entity with no rotation)
+struct Vec3f
+{
+    f32 x, y, z;
 };
 
 struct SpriteInfo
@@ -124,6 +133,35 @@ typedef bool (*GetCvarBoolFunc_a)(const char* name);
 // Copies the value (always null-terminated) and returns its full length, 0 if the cvar does not exist
 typedef u32 (*GetCvarStringFunc_a)(const char* name, char* outBuffer, u32 bufferSize);
 
+// Sounds. Names are relative to the sound/ folder of the game folders ("weapons/pistol.wav",
+// ".wav" may be left out); a name is loaded once and stays cached for the engine's lifetime, so
+// handles survive a game.dll reload. Like GoldSrc, a sound fades out linearly with distance:
+// gain = volume * (1 - distance * attenuation / SOUND_NOMINAL_CLIP_DIST), so with ATTN_NORM it
+// is silent at 1250 units. ATTN_NONE plays at full volume everywhere, centred (no panning).
+constexpr f32 ATTN_NONE = 0.0f;
+constexpr f32 ATTN_NORM = 0.8f;
+constexpr f32 ATTN_IDLE = 2.0f;
+constexpr f32 ATTN_STATIC = 1.25f;
+constexpr f32 SOUND_NOMINAL_CLIP_DIST = 1000.0f;
+
+enum SoundFlags : u32
+{
+    SOUND_NONE = 0,
+    // Loop the whole sound. A sound with a cue point in its file always loops from the cue,
+    // as in GoldSrc, with or without this flag.
+    SOUND_LOOP = 1 << 0,
+};
+
+typedef SoundHandle (*PrecacheSoundFunc_a)(const char* name); // INVALID_HANDLE if it cannot be loaded
+// Starts the sound at origin. volume 0..1. Returns INVALID_HANDLE when nothing was started (bad
+// handle, or every channel busy with a louder sound). A channel handle goes stale on its own
+// once a non-looping sound ends or another sound steals its channel.
+typedef SoundChannelHandle (*EmitSoundFunc_a)(SoundHandle, Vec3f origin, f32 volume, f32 attenuation, u32 flags);
+typedef void (*StopSoundFunc_a)(SoundChannelHandle);
+// Where the sounds are heard from, normally the camera: position plus its forward and right
+// unit vectors (right decides which ear a sound is panned to). Lasts until set again.
+typedef void (*SetListenerFunc_a)(Vec3f origin, Vec3f forward, Vec3f right);
+
 struct EngineAPI
 {
     PrintFunc_a Print_a;
@@ -161,11 +199,18 @@ struct EngineAPI
     GetCvarIntFunc_a GetCvarInt_a;
     GetCvarBoolFunc_a GetCvarBool_a;
     GetCvarStringFunc_a GetCvarString_a;
+
+    PrecacheSoundFunc_a PrecacheSound_a;
+    EmitSoundFunc_a EmitSound_a;
+    StopSoundFunc_a StopSound_a;
+    SetListenerFunc_a SetListener_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
 // game.dll built against another version instead of calling through a stale layout.
-constexpr u32 ENGINE_API_VERSION = 5;
+// Branches that each bump it must not merge onto the same number: the one merged second takes
+// the next value, or two different layouts would pass the check under one version.
+constexpr u32 ENGINE_API_VERSION = 6;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this

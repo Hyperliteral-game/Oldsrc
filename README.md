@@ -1,11 +1,10 @@
 Hello, welcome to the oldsrc repo.
 
 oldsrc is a small hobby engine in the spirit of GoldSrc, written in C++ for Windows with
-Direct3D 11, GLFW and Dear ImGui. It reads GoldSrc file formats (WAD3 textures, `.spr`
-sprites, BSP v30 maps, which it draws with their lightmaps and visibility data, and animated
-MDL v10 studio models), has a
-GoldSrc-style developer console, and runs the game code from a
-separate `Game.dll` that can be rebuilt and reloaded while the engine is running.
+Direct3D 11, GLFW, Dear ImGui and miniaudio. It reads GoldSrc file formats (WAD3 textures,
+`.spr` sprites, `.wav` sounds, BSP v30 maps, which it draws with their lightmaps and visibility
+data, and animated MDL v10 studio models), has a GoldSrc-style developer console, and runs the
+game code from a separate `Game.dll` that can be rebuilt and reloaded while the engine is running.
 
 ![oldsrc running with the synthetic test assets: console open, an IndexAlpha sprite over the checkerboard and a '{' WAD texture with its mips](docs/screenshot.png)
 
@@ -16,11 +15,21 @@ An MSVC v143 solution in `oldsrc/` compiles every project. Each folder is a proj
 | Folder | What it is |
 | --- | --- |
 | `Launcher/` | `Launcher.exe`. Loads `oldsrc.dll` and calls its `Entry` export with the command line. |
-| `oldsrc/` | The engine (`oldsrc.dll`): window, D3D11 2D renderer, console, cvars, file system, WAD/SPR loaders, game DLL host. Also holds `oldsrc.sln` and the vendored GLFW and ImGui in `oldsrc/vendor/`. |
+| `oldsrc/` | The engine (`oldsrc.dll`): window, D3D11 2D renderer, sound, console, cvars, file system, WAD/SPR/WAV loaders, game DLL host. Also holds `oldsrc.sln` and the third-party code in `oldsrc/vendor/` (see below). |
 | `Game/` | `Game.dll`, the game code. For now a sprite/texture demo in `triangle.cpp`. |
 | `shared/` | Headers used by all projects, most importantly `api.h` (the engine/game interface). |
 | `tools/` | `make_test_assets.py`, `make_test_bsp.py` and `make_test_mdl.py`, which write synthetic test assets (see below). |
-| `Tests/` | `ParserFuzz`, a robustness test for the WAD, SPR and TGA parsers. |
+| `Tests/` | `ParserFuzz`, a robustness test for the WAD, SPR and TGA parsers, and `SoundTest` for the WAV parser and the sound math. |
+
+### Third-party code
+
+Everything is in `oldsrc/vendor/`, unmodified, each under its own licence:
+
+- [GLFW](https://www.glfw.org/) (zlib licence): window and input.
+- [Dear ImGui](https://github.com/ocornut/imgui) (MIT): console and overlays.
+- [miniaudio](https://github.com/mackron/miniaudio) 0.11.26 (public domain or MIT-0, your
+  choice; the licence text is at the end of `miniaudio/miniaudio.h`): sound output. It is a
+  single header; its implementation is compiled once, in `oldsrc/Miniaudio.cpp`.
 
 ## Building
 
@@ -39,6 +48,9 @@ directory.
 `Tests/ParserFuzz` builds to `oldsrc/x64/<Config>/Tests/ParserFuzz.exe`. Run it from a
 command prompt; exit code 0 means every check passed. Pass the folder written by
 `make_test_assets.py` to also compare its files with the ones the test builds in memory.
+`Tests/SoundTest` (`SoundTest.exe`, same folder and arguments) does the same for the WAV
+parser, checks the distance and panning math, and mixes a few sounds offline through miniaudio
+to check the levels and loops it really produces. It never opens an audio device.
 
 ## Assets and search paths
 
@@ -77,7 +89,10 @@ python tools/make_test_assets.py oldsrc/x64/Release/valve
 ```
 
 It writes `test.wad` (textures `brick` and `{fence`) and one sprite per texture format:
-`test_normal.spr`, `test_additive.spr`, `test_indexalpha.spr` and `test_alphatest.spr`.
+`test_normal.spr`, `test_additive.spr`, `test_indexalpha.spr` and `test_alphatest.spr`. Into
+`sound/` it writes sine tones in each WAV layout the engine plays: `test_tone.wav` (16-bit mono),
+`test_tone8.wav` (8-bit), `test_stereo.wav`, and `test_loop.wav`, whose second half loops through
+a GoldSrc cue point.
 Without an argument it writes to `test_assets/`, which is git-ignored. Then for example:
 
 ```
@@ -265,11 +280,13 @@ Launcher.exe +map test_box +mdl_spawn oldsrc_test.mdl 1
 - `map`, `maps`, `disconnect`, `setpos`, `setang` and `getpos`: see [Maps](#maps).
 - `mdl_spawn`, `mdl_list` and `mdl_clear`: see [Studio models](#studio-models).
 - `wait [frames]` pauses the command buffer, `quit` exits (and saves `config.cfg`).
+- Sound: `play <sound>` and `playvol <sound> <volume>` (see [Sound](#sound)), `stopsound`,
+  `soundlist`, `soundinfo`.
 
 ### Command line
 
 ```
-Launcher.exe [-game <mod>] [-windowed | -fullscreen] [-width <w> -height <h>] [-console] [+command args ...]
+Launcher.exe [-game <mod>] [-windowed | -fullscreen] [-width <w> -height <h>] [-console] [-nosound] [+command args ...]
 ```
 
 Every `+command` runs as a console command after `config.cfg` and `autoexec.cfg`, so command
@@ -277,6 +294,38 @@ line settings win. Together with `wait` this scripts a whole run, for example:
 
 ```
 Launcher.exe +exec test.cfg +wait 60 +screenshot test +quit
+```
+
+## Sound
+
+Sounds are `.wav` files under `sound/` in the game folders, loaded through the file system on
+first use and then kept: 8 or 16-bit PCM, mono or stereo, any sample rate. Names are relative to
+`sound/` and `.wav` may be left out, so `play test_tone` plays `valve/sound/test_tone.wav`. A
+file with a cue point (as the GoldSrc tools write them) plays up to the cue once and then loops
+from there, to the end or to the length of the cue's "mark" label; other sounds loop only when
+the game asks for it.
+
+Sounds play on `snd_maxchannels` channels (32 by default). When all are busy, a new sound takes
+over the channel of the quietest one, or is dropped if every playing sound is louder; loops the
+game started are never taken over, even when out of earshot. Volume
+fades with distance the GoldSrc way: `1 - distance * attenuation / 1000`, so a normal sound
+(`ATTN_NORM`, 0.8) is silent at 1250 units; it is panned towards the ear on its side. Sounds are
+heard from one listener, which the camera sets every frame through `Sound_SetListener` (the game
+can call `SetListener_a`); until there is a camera, `snd_listener <x> <y> <z> [yaw]` moves it.
+
+- `volume` (saved) is the master volume. `snd_show 1` lists the playing channels in the
+  top-left corner (level of each ear, playback position, time played); `snd_show 2` also logs every
+  start, loop, steal and stop. `soundinfo` prints the output device and every channel.
+- `-nosound`, or `nosound 1` in the console, sends the output to miniaudio's null device:
+  sounds still play, loop and end in real time, but nothing is heard. Use it for automated runs.
+  Switching it at runtime carries the playing sounds over to the new output where they were.
+- The demo game's `game_sound "<sound> [x y z]"` loops a sound at that position, through the
+  same EngineAPI calls (`PrecacheSound_a`, `EmitSound_a`, `StopSound_a`) entities will use.
+
+A silent scripted check of the whole path, with the assets from `make_test_assets.py`:
+
+```
+Launcher.exe -nosound +volume 0 +snd_show 2 +play test_loop +game_sound "test_tone 0 300 0" +wait 120 +soundinfo +quit
 ```
 
 ## Game.dll and hot reload
@@ -297,8 +346,8 @@ fraction of a tick since the last update, for interpolation.
 ### EngineAPI version check
 
 Everything the game calls in the engine goes through the `EngineAPI` table of function
-pointers in `shared/api.h`. It only uses plain C types and opaque texture, sprite and model
-handles, so no STL containers or D3D11 objects cross the DLL boundary.
+pointers in `shared/api.h`. It only uses plain C types and opaque texture, sprite, model and
+sound handles, so no STL containers, D3D11 or miniaudio objects cross the DLL boundary.
 
 Before calling anything else the engine calls the game's `GetGameInfo`, which reports the
 `ENGINE_API_VERSION` and `sizeof(EngineAPI)` the game was compiled with. If either differs
