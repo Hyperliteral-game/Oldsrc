@@ -18,6 +18,11 @@ namespace
 	constexpr int kDefaultWindowWidth = 1280;
 	constexpr int kDefaultWindowHeight = 720;
 
+	// Set when the console key goes down, so the character it types is not passed to ImGui.
+	// Matched by key, not by character: GLFW names keys by position, so on other layouts the
+	// console key types ', Â², Â§ and so on, and a list of characters would always miss some.
+	bool g_dropConsoleKeyChar = false;
+
 	bool CreateRenderTarget(AppContext& app)
 	{
 		ID3D11Texture2D* backBuffer = nullptr;
@@ -199,6 +204,12 @@ bool InitApp(AppContext& app)
 	glfwSetKeyCallback(app.g_window, [](GLFWwindow* win, int key, int scancode, int action, int mods)
 		{
 			ImGui_ImplGlfw_KeyCallback(win, key, scancode, action, mods);
+			// Windows sends a key's character right after its key-down, so any other key
+			// pressed in between clears this before its own character arrives
+			if (action == GLFW_PRESS || action == GLFW_REPEAT)
+			{
+				g_dropConsoleKeyChar = key == GLFW_KEY_GRAVE_ACCENT;
+			}
 			auto* ctx = static_cast<AppContext*>(glfwGetWindowUserPointer(win));
 			if (ctx && key == GLFW_KEY_ENTER && action == GLFW_PRESS && (mods & GLFW_MOD_ALT))
 			{
@@ -242,8 +253,15 @@ bool InitApp(AppContext& app)
 			}
 		});
 
-	// Characters keep the callback ImGui_ImplGlfw_InitForOther installed; the console drops
-	// its toggle key's character in its own input callback.
+	glfwSetCharCallback(app.g_window, [](GLFWwindow* win, unsigned int codepoint)
+		{
+			if (g_dropConsoleKeyChar)
+			{
+				g_dropConsoleKeyChar = false;
+				return;
+			}
+			ImGui_ImplGlfw_CharCallback(win, codepoint);
+		});
 
 	if (startFullscreen)
 	{

@@ -320,8 +320,7 @@ void Console::Render()
 		ImGuiInputTextFlags inputFlags =
 			ImGuiInputTextFlags_EnterReturnsTrue |
 			ImGuiInputTextFlags_CallbackHistory |
-			ImGuiInputTextFlags_CallbackCompletion |
-			ImGuiInputTextFlags_CallbackCharFilter;
+			ImGuiInputTextFlags_CallbackCompletion;
 
 		if (m_requestFocusInput && m_isOpen)
 		{
@@ -782,14 +781,8 @@ void Console::CompleteInput(ImGuiInputTextCallbackData* data)
 
 int Console::OnInputCallback(ImGuiInputTextCallbackData* data)
 {
-	if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter)
-	{
-		// The key that toggles the console also types a character (` or ~, ^ on some layouts),
-		// which would land in the input as it opens. Dropping those characters here works no
-		// matter in which frame ImGui delivers them; the cost is that they cannot be typed.
-		const ImWchar c = data->EventChar;
-		return (c == '`' || c == '~' || c == '^') ? 1 : 0;
-	}
+	// The console key's own character never gets here: the window's char callback (Init.cpp)
+	// drops it before ImGui sees it, whatever the keyboard layout makes that key type.
 
 	if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion)
 	{
