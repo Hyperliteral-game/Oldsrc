@@ -103,8 +103,6 @@ bool InitApp(AppContext& app)
 	glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 	glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE); // Shown once it is centred
-	// Borderless fullscreen should stay up when another window takes focus
-	glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);
 
 	app.g_window = glfwCreateWindow(app.width, app.height, "OldSrc", nullptr, nullptr);
 	if (!app.g_window)
@@ -300,23 +298,38 @@ void SetFullscreen(AppContext& app, bool fullscreen)
 
 	if (fullscreen)
 	{
-		glfwGetWindowPos(app.g_window, &app.windowedX, &app.windowedY);
-		glfwGetWindowSize(app.g_window, &app.windowedWidth, &app.windowedHeight);
-
-		// Using the monitor's current video mode makes GLFW cover it with an undecorated window
-		// without changing the display mode, so switching is instant and alt-tab stays cheap
 		GLFWmonitor* monitor = GetWindowMonitor(app.g_window);
 		const GLFWvidmode* mode = glfwGetVideoMode(monitor);
 		if (!mode)
 		{
 			return;
 		}
-		glfwSetWindowMonitor(app.g_window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+
+		// A maximised window keeps its maximised state under the new size; remember the normal one
+		app.windowedMaximized = glfwGetWindowAttrib(app.g_window, GLFW_MAXIMIZED) == GLFW_TRUE;
+		if (app.windowedMaximized)
+		{
+			glfwRestoreWindow(app.g_window);
+		}
+		glfwGetWindowPos(app.g_window, &app.windowedX, &app.windowedY);
+		glfwGetWindowSize(app.g_window, &app.windowedWidth, &app.windowedHeight);
+
+		// A plain undecorated window over the whole monitor, not a GLFW monitor window: those are
+		// made topmost on Windows and would cover whatever the user alt-tabs to
+		int monitorX = 0, monitorY = 0;
+		glfwGetMonitorPos(monitor, &monitorX, &monitorY);
+		glfwSetWindowAttrib(app.g_window, GLFW_DECORATED, GLFW_FALSE);
+		glfwSetWindowMonitor(app.g_window, nullptr, monitorX, monitorY, mode->width, mode->height, GLFW_DONT_CARE);
 	}
 	else
 	{
+		glfwSetWindowAttrib(app.g_window, GLFW_DECORATED, GLFW_TRUE);
 		glfwSetWindowMonitor(app.g_window, nullptr, app.windowedX, app.windowedY,
 			app.windowedWidth, app.windowedHeight, GLFW_DONT_CARE);
+		if (app.windowedMaximized)
+		{
+			glfwMaximizeWindow(app.g_window);
+		}
 	}
 	app.fullscreen = fullscreen;
 	Log_Printf(LogLevel::Info, "%s", fullscreen ? "Fullscreen (borderless)" : "Windowed");

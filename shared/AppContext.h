@@ -25,6 +25,7 @@ struct AppContext
 	int windowedY = 0;
 	int windowedWidth = 0;
 	int windowedHeight = 0;
+	bool windowedMaximized = false;
 
 	ID3D11Device* device = nullptr;
 	ID3D11DeviceContext* context = nullptr;
