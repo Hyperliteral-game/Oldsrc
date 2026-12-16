@@ -34,6 +34,16 @@ namespace
 
 	std::vector<std::string> g_precache;
 
+	// Targets can name each other in a loop (two relays firing each other, a multi_manager
+	// naming itself), which only map content decides. A chain of uses running inside each other
+	// is cut off when it goes this deep (before the stack overflows) or, when several entities
+	// share a name and the loop branches, after this many uses in all (before it hangs).
+	constexpr int kMaxUseDepth = 64;
+	constexpr int kMaxChainUses = 8192;
+	int g_useDepth = 0;
+	int g_chainUses = 0; // uses since the outermost one began
+	bool g_useLoopReported = false; // once per chain
+
 	// Classes whose map entities were kept without behaviour, so each is named once
 	std::set<std::string> g_reportedUnknown;
 	// While Entity_SpawnMapEntities runs: unknown classnames and how many of each
@@ -1089,10 +1099,27 @@ void Entity_Use(Entity& target, Entity* activator, Entity* caller, int useType, 
 {
 	if (!target.used || (target.flags & FL_KILLME))
 		return;
+	if (g_useDepth >= kMaxUseDepth || g_chainUses >= kMaxChainUses)
+	{
+		if (!g_useLoopReported)
+		{
+			g_useLoopReported = true;
+			Entity_Printf(1, "%s \"%s\": targets fire each other in a loop; the chain was stopped after %d uses", target.classname.c_str(),
+				target.targetname.c_str(), g_chainUses);
+		}
+		return;
+	}
+	++g_useDepth;
+	++g_chainUses;
 	if (target.gameUse)
 		target.gameUse(target.Handle(), activator ? activator->Handle() : INVALID_HANDLE, caller ? caller->Handle() : INVALID_HANDLE, useType, value);
 	else if (target.use)
 		target.use(target, activator, caller, useType, value);
+	if (--g_useDepth == 0)
+	{
+		g_chainUses = 0;
+		g_useLoopReported = false;
+	}
 }
 
 void Entity_Touch(Entity& self, Entity& other)

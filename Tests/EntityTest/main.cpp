@@ -461,6 +461,35 @@ namespace
 		Entity_FireTargets("r", nullptr, nullptr, USE_TOGGLE, 0.0f);
 		RunFor(kTick);
 		Check(g_useTypes.size() == 1 && g_useTypes[0] == USE_OFF, "triggerstate 0 sends off");
+
+		// Targets that fire each other in a loop are cut off instead of overflowing the stack
+		BeginMap();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "seen" } });
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "ping" }, { "target", "pong" } });
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "pong" }, { "target", "ping" } });
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "pong" }, { "target", "seen" } });
+		Entity_FireTargets("ping", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(!g_used.empty() && g_used.size() < 64, "a relay loop stops: " + std::to_string(g_used.size()));
+		g_used.clear();
+		Entity_FireTargets("pong", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(!g_used.empty(), "the next chain fires again after a loop was cut");
+		// Two entities share the name the loop fires: every level doubles, so the depth limit
+		// alone would leave billions of uses
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "pong" }, { "target", "ping" } });
+		g_used.clear();
+		Entity_FireTargets("ping", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(!g_used.empty() && g_used.size() < 8192, "a branching loop is cut off too: " + std::to_string(g_used.size()));
+
+		// A multithreaded multi_manager naming itself makes a bounded number of copies
+		BeginMap();
+		Spawn({ { "classname", "multi_manager" }, { "targetname", "self" }, { "self", "0" }, { "spawnflags", "1" } });
+		const u32 before = Entity_Count();
+		Entity_FireTargets("self", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(Entity_Count() - before < 70, "multi_manager copies bounded: " + std::to_string(Entity_Count() - before));
+		RunFor(kTick);
+		int managers = 0;
+		Entity_ForEach([&](Entity& entity) { managers += entity.classname == "multi_manager" ? 1 : 0; });
+		Check(managers == 1, "the copies remove themselves: " + std::to_string(managers));
 	}
 
 	void TestDelayAndKill()
