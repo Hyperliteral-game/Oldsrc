@@ -237,7 +237,7 @@ only advances while they move. The engine's classes:
 | `worldspawn`, `info_player_start`, `info_player_deathmatch`, `info_target`, `info_null` | the world, spawn points (the first `info_player_start` places the camera), a target, nothing |
 | `light`, `light_spot`, `light_environment` | switchable light styles (32 and up); `light_environment` sets `sv_skycolor_*` and `sv_skyvec_*` |
 | `func_wall`, `func_illusionary`, `func_wall_toggle` | brush entities; a use switches a `func_wall`'s texture frame, hides or shows a `func_wall_toggle` |
-| `func_door` | slides along `angle` at `speed` by its size less `lip`, waits `wait` seconds (-1 stays open), fires its targets when open; touch opens it unless it has a name |
+| `func_door` | slides along `angle` at `speed` by its size less `lip`, waits `wait` seconds (-1 stays open), fires its targets when open, turns back when the player blocks it (unless `wait` is -1); touch opens it unless it has a name |
 | `trigger_once`, `trigger_multiple` | invisible brush or `mins`/`maxs` box that fires its targets when the player enters it |
 | `trigger_relay`, `multi_manager` | pass a use on (`triggerstate`); fire every key as a target after its value in seconds (`name#2` fires a name twice) |
 | `env_sprite`, `cycler_sprite` | animated sprite at `framerate`; a named `env_sprite` starts off unless spawnflag 1, and a use switches it |

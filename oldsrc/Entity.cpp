@@ -483,11 +483,16 @@ namespace
 			}
 			Entity_UpdateAbsBounds(entity);
 			// GoldSrc's SV_PushMove: what is in the way moves along, or the mover is blocked
-			if (moved && entity.solid == SOLID_BSP && g_host.pushEntities && !g_host.pushEntities(entity, move))
+			EntityHandle blocker = INVALID_HANDLE;
+			if (moved && entity.solid == SOLID_BSP && g_host.pushEntities && !g_host.pushEntities(entity, move, &blocker))
 			{
 				std::memcpy(entity.origin, oldOrigin, sizeof(oldOrigin));
 				std::memcpy(entity.angles, oldAngles, sizeof(oldAngles));
 				Entity_UpdateAbsBounds(entity);
+				// Without a blocked callback the mover just stays until the way is clear
+				Entity* other = Entity_FromHandle(blocker);
+				if (entity.blocked && other && other != &entity)
+					entity.blocked(entity, *other);
 				return;
 			}
 			entity.ltime += moveTime;
@@ -735,6 +740,7 @@ void Entity_Remove(Entity& entity)
 	entity.think = nullptr;
 	entity.touch = nullptr;
 	entity.use = nullptr;
+	entity.blocked = nullptr;
 	entity.gameThink = nullptr;
 	entity.gameTouch = nullptr;
 	entity.gameUse = nullptr;

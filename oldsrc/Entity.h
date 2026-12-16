@@ -102,6 +102,8 @@ struct Entity
 	void (*think)(Entity& self) = nullptr;
 	void (*touch)(Entity& self, Entity& other) = nullptr;
 	void (*use)(Entity& self, Entity* activator, Entity* caller, int useType, float value) = nullptr;
+	// A brush mover ran into other and could not push it out of the way (GoldSrc's Blocked)
+	void (*blocked)(Entity& self, Entity& other) = nullptr;
 	// Behaviour set by game.dll; called instead of the engine's when set
 	EntityThinkFunc_a gameThink = nullptr;
 	EntityTouchFunc_a gameTouch = nullptr;
@@ -144,10 +146,11 @@ struct EntityHost
 	void (*playSound)(const char* sample, const float origin[3], float volume, float attenuation) = nullptr;
 	// A brush mover (MOVETYPE_PUSH, SOLID_BSP) has just moved by move this tick: push what it
 	// ran into or carries along by the same amount. False if something could not be moved out
-	// of its way: the mover then goes back and stays where it was this tick (its clock does not
-	// advance either), so a door stops against a player it cannot push and goes on once the way
-	// is clear. Unset: movers pass through everything.
-	bool (*pushEntities)(Entity& pusher, const float move[3]) = nullptr;
+	// of its way, with that entity in outBlocker: the mover then goes back and stays where it was
+	// this tick (its clock does not advance either) and its blocked callback runs, so a door
+	// either turns back (GoldSrc's CBaseDoor::Blocked) or waits until the way is clear. Unset:
+	// movers pass through everything.
+	bool (*pushEntities)(Entity& pusher, const float move[3], EntityHandle* outBlocker) = nullptr;
 	// An entity is about to be freed or changed its model: release what was made for it
 	void (*releaseRender)(Entity& entity) = nullptr;
 	// Messages (0 info, 1 warning, 2 error); dropped when unset

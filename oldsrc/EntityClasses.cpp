@@ -571,6 +571,20 @@ namespace
 			DoorActivate(self, activator);
 	}
 
+	// GoldSrc's CBaseDoor::Blocked: a door that comes back by itself turns back when something it
+	// cannot push is in the way. One that stays open (wait -1) would never come back, so it waits
+	// for the way to clear. (GoldSrc also hurts the blocker by "dmg"; nothing takes damage yet.)
+	void DoorBlocked(Entity& self, Entity&)
+	{
+		const DoorData& door = Door(self);
+		if (door.wait < 0.0f)
+			return;
+		if (door.state == DoorState::GoingDown)
+			DoorGoUp(self);
+		else
+			DoorGoDown(self);
+	}
+
 	// Doors with a name only open when triggered; the others open when a player walks into them
 	void TouchDoor(Entity& self, Entity& other)
 	{
@@ -611,6 +625,7 @@ namespace
 		}
 		self.classData = std::move(data);
 		self.use = UseDoor;
+		self.blocked = DoorBlocked;
 		if (!(self.spawnflags & SF_DOOR_USE_ONLY))
 			self.touch = TouchDoor;
 	}

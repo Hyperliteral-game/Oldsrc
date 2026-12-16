@@ -685,11 +685,14 @@ namespace
 	float g_pushedTotal[3] = {};
 	int g_pushCalls = 0;
 
-	bool PushEntities(Entity&, const float move[3])
+	bool PushEntities(Entity&, const float move[3], EntityHandle* outBlocker)
 	{
 		++g_pushCalls;
 		if (g_pushBlocked)
+		{
+			*outBlocker = Entity_ByIndex(ENTITY_PLAYER)->Handle();
 			return false;
+		}
 		for (int i = 0; i < 3; ++i)
 			g_pushedTotal[i] += move[i];
 		return true;
@@ -719,6 +722,23 @@ namespace
 			RunFor(2.0f);
 			Check(Near(door->origin[1], 54.0f, 0.01f), "unblocked, the door goes on to open: " + std::to_string(door->origin[1]));
 			Check(Near(g_pushedTotal[1], 54.0f, 0.01f) && Near(g_pushedTotal[0], 0.0f), "pushes add up to the door's travel: " + std::to_string(g_pushedTotal[1]));
+		}
+
+		// A door that closes by itself turns back when it comes down on something it cannot push
+		BeginMap();
+		Entity* autoDoor = Spawn({ { "classname", "func_door" }, { "model", "*1" }, { "targetname", "auto" }, { "angle", "90" },
+			{ "speed", "64" }, { "lip", "8" }, { "wait", "1" } });
+		if (autoDoor)
+		{
+			Entity_FireTargets("auto", nullptr, nullptr, USE_TOGGLE, 0.0f);
+			RunFor(2.5f); // open (0.84 s), waits 1 s, then closing
+			const float closing = autoDoor->origin[1];
+			Check(closing < 54.0f && closing > 10.0f, "the door is on its way down: " + std::to_string(closing));
+			g_pushBlocked = true;
+			RunFor(kTick);
+			g_pushBlocked = false;
+			RunFor(0.25f);
+			Check(autoDoor->origin[1] > closing + 5.0f, "blocked going down, it goes back up: " + std::to_string(autoDoor->origin[1]));
 		}
 		host.pushEntities = nullptr;
 		Entity_SetHost(host);
