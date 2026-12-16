@@ -1,0 +1,73 @@
+#include "api.h"
+
+#include <cmath>
+#include <cstdlib>
+
+// The game's own entity classes, spawned by the engine for map entities of these classnames
+// (and by ent_create). They only hold handles: the entity data lives in the engine.
+
+bool RegisterGameEntities();
+
+namespace
+{
+	// game_spinner: a model that turns about its up axis. Keys: "model" (default the test model),
+	// "speed" in degrees per second (default 90, negative turns the other way). A use stops and
+	// starts it.
+	constexpr const char* kSpinnerDefaultModel = "models/oldsrc_test.mdl";
+	constexpr double kSpinnerThinkInterval = 0.05; // 20 steps a second, smoothed by the renderer's 60+ fps
+	constexpr float kSpinnerDefaultSpeed = 90.0f;
+
+	float KeyFloat(EntityHandle self, const char* key, float fallback)
+	{
+		char value[64] = {};
+		if (!api->GetEntityKeyValue_a(self, key, value, sizeof(value)) || value[0] == '\0')
+		{
+			return fallback;
+		}
+		return static_cast<float>(std::atof(value));
+	}
+
+	void SpinnerThink(EntityHandle self)
+	{
+		Vec3f angles = {};
+		if (!api->GetEntityAngles_a(self, &angles))
+		{
+			return;
+		}
+		angles.y += KeyFloat(self, "speed", kSpinnerDefaultSpeed) * static_cast<float>(kSpinnerThinkInterval);
+		if (angles.y >= 360.0f || angles.y <= -360.0f)
+		{
+			angles.y = static_cast<float>(std::fmod(angles.y, 360.0f));
+		}
+		api->SetEntityAngles_a(self, angles);
+		api->SetEntityThink_a(self, SpinnerThink, api->GetEntityTime_a() + kSpinnerThinkInterval);
+	}
+
+	void SpinnerUse(EntityHandle self, EntityHandle, EntityHandle, i32 useType, f32)
+	{
+		// Kept as the spinner's own "spinning" key, so ent_info shows it. A game.dll reload spawns
+		// the spinner again from its keys, turning.
+		const bool spinning = KeyFloat(self, "spinning", 1.0f) != 0.0f;
+		const bool turnOn = useType == USE_ON || (useType != USE_OFF && !spinning);
+		api->SetEntityKeyValue_a(self, "spinning", turnOn ? "1" : "0");
+		api->SetEntityThink_a(self, turnOn ? SpinnerThink : nullptr, turnOn ? api->GetEntityTime_a() + kSpinnerThinkInterval : 0.0);
+	}
+
+	void SpinnerSpawn(EntityHandle self)
+	{
+		char model[260] = {};
+		api->GetEntityKeyValue_a(self, "model", model, sizeof(model));
+		if (model[0] == '\0')
+		{
+			api->SetEntityModel_a(self, kSpinnerDefaultModel);
+		}
+		api->SetEntityKeyValue_a(self, "spinning", "1");
+		api->SetEntityUse_a(self, SpinnerUse);
+		api->SetEntityThink_a(self, SpinnerThink, api->GetEntityTime_a() + kSpinnerThinkInterval);
+	}
+}
+
+bool RegisterGameEntities()
+{
+	return api->RegisterEntityClass_a("game_spinner", SpinnerSpawn);
+}
