@@ -31,6 +31,18 @@ public:
 	// Register a command (e.g., "help", "clear", "echo"); the description shows up in cmdlist
 	void RegisterCommand(const std::string& name, CommandCallback callback, const std::string& description = "");
 
+	// Command buffer: text is split into commands on newlines and ';' (outside quotes), and
+	// "//" starts a comment. AddText queues at the end, ExecuteBuffer runs what is queued.
+	// Update() runs the buffer every frame, so queued text runs at the latest on the next frame.
+	void AddText(const std::string& text);
+	void ExecuteBuffer();
+
+	// Queues "exec config.cfg" and "exec autoexec.cfg" (each only if present) and runs them
+	void RunStartupConfigs();
+
+	// Saves archived cvars to config.cfg so they come back on the next start
+	bool WriteConfig();
+
 	// Append messages to the output log
 	// These go through the engine logger, so they also reach oldsrc.log and the debugger.
 	void Log(const std::string& message);
@@ -51,8 +63,15 @@ private:
 		int level; // 0 = info, 1 = warning, 2 = error
 	};
 
+	// Typed input: echoed, added to history, then run through the command buffer
 	void ExecuteCommand(const std::string& rawInput);
+	// Runs one already split command line
+	void ExecuteLine(const std::string& line);
+	// Splits on whitespace; "double quoted text" is one argument (quotes removed)
 	static std::vector<std::string> Tokenize(const std::string& input);
+	// Queues a cfg file's contents in front of the rest of the buffer, like GoldSrc's exec
+	bool ExecFile(const std::string& path);
+	void CompleteInput(struct ImGuiInputTextCallbackData* data);
 	// Handles "name" (print) and "name value" (set) for cvars; false if no cvar has that name
 	bool HandleCvarCommand(const std::vector<std::string>& tokens);
 
@@ -75,6 +94,8 @@ private:
 	char m_inputBuffer[512] = { 0 };
 	std::vector<std::string> m_history;
 	int m_historyIndex = -1; // -1 means not browsing history
+
+	std::string m_commandBuffer;
 
 	std::vector<LogEntry> m_logs;
 	bool m_autoScroll = true;

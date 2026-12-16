@@ -8,8 +8,8 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstring>
-#include <sstream>
+#include <fstream>
+#include <iterator>
 
 void Console::Init(Input* input)
 {
@@ -80,6 +80,22 @@ void Console::Init(Input* input)
 
 	Cvar_Register("sv_cheats", "0", CVAR_NONE, "Allow changing cheat-protected cvars");
 
+	RegisterCommand("exec", [this](const std::vector<std::string>& args)
+		{
+			if (args.size() < 2)
+			{
+				Log("Usage: exec <file.cfg>");
+				return;
+			}
+			ExecFile(args[1]);
+		}, "Run the commands in a cfg file: exec <file.cfg>");
+
+	RegisterCommand("host_writeconfig", [this](const std::vector<std::string>&)
+		{
+			if (WriteConfig())
+				Log("Wrote config.cfg");
+		}, "Save archived cvars to config.cfg (also done on quit)");
+
 	Log("Developer console initialized. Press ~ to toggle.");
 }
 
@@ -119,6 +135,8 @@ void Console::Update(float deltaTime)
 			m_clearedAfterOpenFrames = true;
 		}
 	}
+
+	ExecuteBuffer();
 
 	const float target = m_isOpen ? 1.0f : 0.0f;
 	if (m_slideProgress != target)
@@ -286,7 +304,8 @@ void Console::Render()
 		// Bottom bar: compact command input line
 		ImGuiInputTextFlags inputFlags =
 			ImGuiInputTextFlags_EnterReturnsTrue |
-			ImGuiInputTextFlags_CallbackHistory;
+			ImGuiInputTextFlags_CallbackHistory |
+			ImGuiInputTextFlags_CallbackCompletion;
 
 		if (m_requestFocusInput && m_isOpen)
 		{
@@ -334,7 +353,120 @@ void Console::ExecuteCommand(const std::string& rawInput)
 		m_history.push_back(rawInput);
 	}
 
-	std::vector<std::string> tokens = Tokenize(rawInput);
+	AddText(rawInput);
+	ExecuteBuffer();
+}
+
+void Console::AddText(const std::string& text)
+{
+	m_commandBuffer += text;
+	m_commandBuffer += '\n';
+}
+
+void Console::ExecuteBuffer()
+{
+	// A cfg that execs itself would otherwise never empty the buffer and hang the frame
+	constexpr int kMaxCommandsPerRun = 10000;
+	int executed = 0;
+
+	while (!m_commandBuffer.empty())
+	{
+		if (++executed > kMaxCommandsPerRun)
+		{
+			LogError("Command buffer overflow (a cfg exec'ing itself?), discarding the rest");
+			m_commandBuffer.clear();
+			break;
+		}
+
+		// Find the end of the first command: newline, or ';' / "//" outside quotes
+		size_t commandEnd = m_commandBuffer.size();
+		size_t resume = m_commandBuffer.size();
+		bool inQuotes = false;
+		for (size_t i = 0; i < m_commandBuffer.size(); ++i)
+		{
+			const char c = m_commandBuffer[i];
+			if (c == '\n')
+			{
+				commandEnd = i;
+				resume = i + 1;
+				break;
+			}
+			if (c == '"')
+			{
+				inQuotes = !inQuotes;
+				continue;
+			}
+			if (inQuotes)
+				continue;
+			if (c == ';')
+			{
+				commandEnd = i;
+				resume = i + 1;
+				break;
+			}
+			if (c == '/' && i + 1 < m_commandBuffer.size() && m_commandBuffer[i + 1] == '/')
+			{
+				commandEnd = i;
+				const size_t newline = m_commandBuffer.find('\n', i);
+				resume = (newline == std::string::npos) ? m_commandBuffer.size() : newline + 1;
+				break;
+			}
+		}
+
+		// Remove it before running it, so an exec can insert its file at the front
+		const std::string line = m_commandBuffer.substr(0, commandEnd);
+		m_commandBuffer.erase(0, resume);
+		ExecuteLine(line);
+	}
+}
+
+bool Console::ExecFile(const std::string& path)
+{
+	std::ifstream file(path, std::ios::binary);
+	if (!file)
+	{
+		LogError("Couldn't exec " + path);
+		return false;
+	}
+
+	std::string contents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	Log("Executing " + path);
+	m_commandBuffer.insert(0, contents + "\n");
+	return true;
+}
+
+void Console::RunStartupConfigs()
+{
+	// config.cfg is what the engine saved on the last quit; autoexec.cfg is the player's own
+	// file and runs second so it can override it. Neither has to exist.
+	for (const char* name : { "config.cfg", "autoexec.cfg" })
+	{
+		if (std::ifstream(name).good())
+		{
+			AddText(std::string("exec ") + name);
+		}
+	}
+	ExecuteBuffer();
+}
+
+bool Console::WriteConfig()
+{
+	FILE* file = nullptr;
+	if (fopen_s(&file, "config.cfg", "w") != 0 || !file)
+	{
+		LogError("Couldn't write config.cfg");
+		return false;
+	}
+
+	fputs("// Written by the engine on quit, changes here are overwritten. Use autoexec.cfg for your own settings.\n", file);
+	Cvar_WriteArchived(file);
+	fclose(file);
+	return true;
+}
+
+void Console::ExecuteLine(const std::string& line)
+{
+	std::vector<std::string> tokens = Tokenize(line);
 	if (tokens.empty())
 		return;
 
@@ -378,11 +510,31 @@ bool Console::HandleCvarCommand(const std::vector<std::string>& tokens)
 std::vector<std::string> Console::Tokenize(const std::string& input)
 {
 	std::vector<std::string> tokens;
-	std::istringstream iss(input);
-	std::string token;
-	while (iss >> token)
+	const size_t size = input.size();
+	size_t i = 0;
+	while (i < size)
 	{
-		tokens.push_back(token);
+		while (i < size && std::isspace(static_cast<unsigned char>(input[i])))
+			++i;
+		if (i >= size)
+			break;
+
+		if (input[i] == '"')
+		{
+			// An unterminated quote runs to the end of the line
+			size_t close = input.find('"', i + 1);
+			if (close == std::string::npos)
+				close = size;
+			tokens.push_back(input.substr(i + 1, close - i - 1));
+			i = close + 1;
+		}
+		else
+		{
+			const size_t start = i;
+			while (i < size && !std::isspace(static_cast<unsigned char>(input[i])) && input[i] != '"')
+				++i;
+			tokens.push_back(input.substr(start, i - start));
+		}
 	}
 	return tokens;
 }
@@ -393,8 +545,73 @@ int Console::InputCallbackStub(ImGuiInputTextCallbackData* data)
 	return console ? console->OnInputCallback(data) : 0;
 }
 
+void Console::CompleteInput(ImGuiInputTextCallbackData* data)
+{
+	// The word under the cursor
+	const char* buffer = data->Buf;
+	const int wordEnd = data->CursorPos;
+	int wordStart = wordEnd;
+	while (wordStart > 0 && buffer[wordStart - 1] != ' ' && buffer[wordStart - 1] != '\t' && buffer[wordStart - 1] != ';')
+		--wordStart;
+
+	// Only the first word of a command is a command or cvar name
+	int before = wordStart;
+	while (before > 0 && (buffer[before - 1] == ' ' || buffer[before - 1] == '\t'))
+		--before;
+	if (before > 0 && buffer[before - 1] != ';')
+		return;
+
+	std::string prefix(buffer + wordStart, buffer + wordEnd);
+	std::transform(prefix.begin(), prefix.end(), prefix.begin(),
+		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+	std::vector<std::string> matches;
+	for (const auto& [name, _] : m_commands)
+	{
+		if (name.compare(0, prefix.size(), prefix) == 0)
+			matches.push_back(name);
+	}
+	Cvar_ForEach([&](const Cvar& cvar)
+		{
+			if (cvar.name.compare(0, prefix.size(), prefix) == 0)
+				matches.push_back(cvar.name);
+		});
+	if (matches.empty())
+		return;
+	std::sort(matches.begin(), matches.end());
+
+	std::string completion;
+	if (matches.size() == 1)
+	{
+		completion = matches[0] + " ";
+	}
+	else
+	{
+		// List the candidates and complete as far as they all agree
+		Log("> " + prefix);
+		completion = matches[0];
+		for (const std::string& match : matches)
+		{
+			Log("  " + match);
+			size_t common = 0;
+			while (common < completion.size() && common < match.size() && completion[common] == match[common])
+				++common;
+			completion.resize(common);
+		}
+	}
+
+	data->DeleteChars(wordStart, wordEnd - wordStart);
+	data->InsertChars(wordStart, completion.c_str());
+}
+
 int Console::OnInputCallback(ImGuiInputTextCallbackData* data)
 {
+	if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion)
+	{
+		CompleteInput(data);
+		return 0;
+	}
+
 	if (data->EventFlag != ImGuiInputTextFlags_CallbackHistory || m_history.empty())
 		return 0;
 

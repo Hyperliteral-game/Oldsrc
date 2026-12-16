@@ -122,6 +122,12 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	}
 	Log_Write(LogLevel::Info, "Game initialized");
 
+	// After the game is loaded, so its archived cvars are registered when config.cfg sets them
+	if (app.console)
+	{
+		app.console->RunStartupConfigs();
+	}
+
 	double lastTime = glfwGetTime();
 	double tickAccumulator = 0.0;
 
@@ -205,6 +211,11 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			app.swapChain->Present(FrameTiming_GetSyncInterval(), 0);
 		}
 		FrameTiming_LimitFrameRate();
+	}
+
+	if (app.console)
+	{
+		app.console->WriteConfig();
 	}
 
 	GameHost_Stop();
