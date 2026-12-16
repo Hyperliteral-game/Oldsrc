@@ -162,6 +162,14 @@ namespace
 		bool warned = false; // about a sequence that cannot be shown
 	};
 
+	// A model the game loaded through EngineAPI
+	struct GameModel
+	{
+		std::shared_ptr<CachedModel> model;
+		bool used = false;
+		uint16_t generation = 0;
+	};
+
 	AppContext* g_app = nullptr;
 	ID3D11VertexShader* g_vertexShader = nullptr;
 	ID3D11PixelShader* g_pixelShader = nullptr;
@@ -180,6 +188,7 @@ namespace
 
 	std::vector<std::shared_ptr<CachedModel>> g_cache;
 	std::vector<Instance> g_instances;
+	std::vector<GameModel> g_gameModels;
 	std::vector<StudioMatrix3x4> g_bones; // reused for every instance
 	InstanceConstants g_instanceConstants;
 
@@ -201,19 +210,51 @@ namespace
 		return (static_cast<u32>(generation) << 16) | static_cast<u32>(index + 1u);
 	}
 
-	Instance* LookupInstance(u32 handle)
+	template <typename Slot>
+	Slot* LookupSlot(std::vector<Slot>& slots, u32 handle)
 	{
 		const u32 index = handle & 0xFFFFu;
-		if (index == 0u || index > g_instances.size())
+		if (index == 0u || index > slots.size())
 		{
 			return nullptr;
 		}
-		Instance& instance = g_instances[index - 1u];
-		if (!instance.used || instance.generation != static_cast<uint16_t>(handle >> 16))
+		Slot& slot = slots[index - 1u];
+		if (!slot.used || slot.generation != static_cast<uint16_t>(handle >> 16))
 		{
 			return nullptr;
 		}
-		return &instance;
+		return &slot;
+	}
+
+	// Index of a free slot, a new one at the end, or SIZE_MAX when every handle is taken
+	template <typename Slot>
+	size_t AllocSlot(std::vector<Slot>& slots)
+	{
+		for (size_t i = 0; i < slots.size(); ++i)
+		{
+			if (!slots[i].used)
+			{
+				return i;
+			}
+		}
+		if (slots.size() >= 0xFFFFu)
+		{
+			return SIZE_MAX;
+		}
+		slots.emplace_back();
+		return slots.size() - 1u;
+	}
+
+	Instance* LookupInstance(u32 handle)
+	{
+		return LookupSlot(g_instances, handle);
+	}
+
+	// Instances made by the game; the others are refused so the game cannot move map entities
+	Instance* LookupGameInstance(u32 handle)
+	{
+		Instance* instance = LookupSlot(g_instances, handle);
+		return instance && instance->owner == StudioOwner::Game ? instance : nullptr;
 	}
 
 	std::string NormalizePath(const char* path)
@@ -880,6 +921,36 @@ namespace
 			}
 		}
 	}
+
+	u32 SpawnInstance(std::shared_ptr<CachedModel> model, const StudioSpawnParams& params, StudioOwner owner)
+	{
+		const size_t index = AllocSlot(g_instances);
+		if (index == SIZE_MAX)
+		{
+			Log_Write(LogLevel::Error, "Studio: out of model instance handles");
+			return INVALID_HANDLE;
+		}
+		Instance& instance = g_instances[index];
+		const uint16_t generation = instance.generation;
+		instance = Instance();
+		instance.generation = generation;
+		instance.used = true;
+		instance.owner = owner;
+		instance.model = std::move(model);
+		instance.params = params;
+		if (!(instance.params.scale > 0.0f))
+		{
+			instance.params.scale = 1.0f; // GoldSrc treats a scale of 0 as 1
+		}
+		const size_t numSequences = instance.model->studio.sequences.size();
+		if (instance.params.sequence < 0 || static_cast<size_t>(instance.params.sequence) >= numSequences)
+		{
+			Log_Printf(LogLevel::Warning, "Model %s has no sequence %d (0 to %zu), playing sequence 0",
+				instance.model->path.c_str(), instance.params.sequence, numSequences ? numSequences - 1 : 0);
+			instance.params.sequence = 0;
+		}
+		return MakeHandle(index, instance.generation);
+	}
 }
 
 bool Studio_Init(AppContext& app)
@@ -897,6 +968,7 @@ bool Studio_Init(AppContext& app)
 void Studio_Shutdown()
 {
 	g_instances.clear();
+	g_gameModels.clear();
 	g_cache.clear();
 	SafeRelease(g_white.srv);
 	SafeRelease(g_white.texture);
@@ -920,49 +992,7 @@ void Studio_Shutdown()
 u32 Studio_Spawn(const char* path, const StudioSpawnParams& params, StudioOwner owner)
 {
 	std::shared_ptr<CachedModel> model = LoadModel(path);
-	if (!model)
-	{
-		return INVALID_HANDLE;
-	}
-	size_t index = g_instances.size();
-	for (size_t i = 0; i < g_instances.size(); ++i)
-	{
-		if (!g_instances[i].used)
-		{
-			index = i;
-			break;
-		}
-	}
-	if (index == g_instances.size())
-	{
-		if (g_instances.size() >= 0xFFFFu)
-		{
-			Log_Write(LogLevel::Error, "Studio: out of model instance handles");
-			return INVALID_HANDLE;
-		}
-		g_instances.emplace_back();
-	}
-
-	Instance& instance = g_instances[index];
-	const uint16_t generation = instance.generation;
-	instance = Instance();
-	instance.generation = generation;
-	instance.used = true;
-	instance.owner = owner;
-	instance.model = std::move(model);
-	instance.params = params;
-	if (!(instance.params.scale > 0.0f))
-	{
-		instance.params.scale = 1.0f; // GoldSrc treats a scale of 0 as 1
-	}
-	const size_t numSequences = instance.model->studio.sequences.size();
-	if (instance.params.sequence < 0 || static_cast<size_t>(instance.params.sequence) >= numSequences)
-	{
-		Log_Printf(LogLevel::Warning, "Model %s has no sequence %d (0 to %zu), playing sequence 0",
-			instance.model->path.c_str(), instance.params.sequence, numSequences ? numSequences - 1 : 0);
-		instance.params.sequence = 0;
-	}
-	return MakeHandle(index, instance.generation);
+	return model ? SpawnInstance(std::move(model), params, owner) : INVALID_HANDLE;
 }
 
 u32 Studio_FreeOwner(StudioOwner owner)
@@ -974,6 +1004,17 @@ u32 Studio_FreeOwner(StudioOwner owner)
 		{
 			FreeInstance(instance);
 			++freed;
+		}
+	}
+	if (owner == StudioOwner::Game)
+	{
+		for (GameModel& model : g_gameModels)
+		{
+			if (model.used)
+			{
+				Studio_FreeModelForGame(MakeHandle(static_cast<size_t>(&model - g_gameModels.data()), model.generation));
+				++freed;
+			}
 		}
 	}
 	PurgeCache();
@@ -1096,4 +1137,155 @@ void Studio_RegisterCommands(Console& console)
 		{
 			Log_Printf(LogLevel::Info, "Removed %u models spawned with mdl_spawn", Studio_FreeOwner(StudioOwner::Console));
 		}, "Remove every model spawned with mdl_spawn");
+}
+
+ModelHandle Studio_LoadModelForGame(const char* path)
+{
+	std::shared_ptr<CachedModel> model = LoadModel(path);
+	if (!model)
+	{
+		return INVALID_HANDLE;
+	}
+	const size_t index = AllocSlot(g_gameModels);
+	if (index == SIZE_MAX)
+	{
+		Log_Write(LogLevel::Error, "Studio: out of model handles");
+		return INVALID_HANDLE;
+	}
+	GameModel& slot = g_gameModels[index];
+	slot.model = std::move(model);
+	slot.used = true;
+	return MakeHandle(index, slot.generation);
+}
+
+bool Studio_GetModelInfoForGame(ModelHandle model, ModelInfo* outInfo)
+{
+	const GameModel* slot = LookupSlot(g_gameModels, model);
+	if (!slot || !outInfo)
+	{
+		return false;
+	}
+	const StudioModelGS& studio = slot->model->studio;
+	outInfo->sequenceCount = static_cast<u32>(studio.sequences.size());
+	outInfo->skinCount = static_cast<u32>(studio.skinFamilies.size());
+	outInfo->bodyCount = 1;
+	for (const StudioBodyPartGS& part : studio.bodyParts)
+	{
+		outInfo->bodyCount *= static_cast<u32>((std::max)(part.models.size(), static_cast<size_t>(1)));
+	}
+	outInfo->boneCount = static_cast<u32>(studio.bones.size());
+	return true;
+}
+
+bool Studio_GetSequenceInfoForGame(ModelHandle model, u32 sequence, ModelSequenceInfo* outInfo)
+{
+	const GameModel* slot = LookupSlot(g_gameModels, model);
+	if (!slot || !outInfo || sequence >= slot->model->studio.sequences.size())
+	{
+		return false;
+	}
+	const StudioSequenceGS& source = slot->model->studio.sequences[sequence];
+	*outInfo = {};
+	snprintf(outInfo->name, sizeof(outInfo->name), "%s", source.label.c_str());
+	outInfo->frameCount = static_cast<u32>((std::max)(source.numFrames, 0));
+	outInfo->fps = source.fps;
+	outInfo->looping = (source.flags & StudioSeq_Looping) ? 1u : 0u;
+	return true;
+}
+
+void Studio_FreeModelForGame(ModelHandle model)
+{
+	if (GameModel* slot = LookupSlot(g_gameModels, model))
+	{
+		slot->model.reset();
+		slot->used = false;
+		++slot->generation;
+		PurgeCache();
+	}
+}
+
+ModelInstanceHandle Studio_SpawnInstanceForGame(ModelHandle model, const f32* origin, const f32* angles)
+{
+	const GameModel* slot = LookupSlot(g_gameModels, model);
+	if (!slot)
+	{
+		return INVALID_HANDLE;
+	}
+	StudioSpawnParams params;
+	if (origin)
+	{
+		memcpy(params.origin, origin, sizeof(params.origin));
+	}
+	if (angles)
+	{
+		memcpy(params.angles, angles, sizeof(params.angles));
+	}
+	return SpawnInstance(slot->model, params, StudioOwner::Game);
+}
+
+void Studio_SetInstanceTransformForGame(ModelInstanceHandle instance, const f32* origin, const f32* angles, f32 scale)
+{
+	if (Instance* found = LookupGameInstance(instance))
+	{
+		if (origin)
+		{
+			memcpy(found->params.origin, origin, sizeof(found->params.origin));
+		}
+		if (angles)
+		{
+			memcpy(found->params.angles, angles, sizeof(found->params.angles));
+		}
+		found->params.scale = scale > 0.0f ? scale : 1.0f;
+	}
+}
+
+void Studio_SetInstanceSequenceForGame(ModelInstanceHandle instance, i32 sequence, f32 frame, f32 framerate)
+{
+	Instance* found = LookupGameInstance(instance);
+	if (!found)
+	{
+		return;
+	}
+	if (sequence < 0 || static_cast<size_t>(sequence) >= found->model->studio.sequences.size())
+	{
+		Log_Printf(LogLevel::Warning, "Model %s has no sequence %d", found->model->path.c_str(), sequence);
+		return;
+	}
+	found->params.sequence = sequence;
+	found->params.frame = std::isfinite(frame) ? frame : 0.0f;
+	found->params.framerate = std::isfinite(framerate) ? framerate : 1.0f;
+	found->restart = true;
+	found->warned = false;
+}
+
+void Studio_SetInstanceAppearanceForGame(ModelInstanceHandle instance, i32 skin, i32 body)
+{
+	if (Instance* found = LookupGameInstance(instance))
+	{
+		found->params.skin = skin;
+		found->params.body = body;
+	}
+}
+
+void Studio_SetInstanceVisibleForGame(ModelInstanceHandle instance, bool visible)
+{
+	if (Instance* found = LookupGameInstance(instance))
+	{
+		found->visible = visible;
+	}
+}
+
+f32 Studio_GetInstanceFrameForGame(ModelInstanceHandle instance)
+{
+	const Instance* found = LookupGameInstance(instance);
+	return found ? found->frame : 0.0f;
+}
+
+void Studio_FreeInstanceForGame(ModelInstanceHandle instance)
+{
+	if (Instance* found = LookupGameInstance(instance))
+	{
+		FreeInstance(*found);
+		PurgeCache();
+	}
 }

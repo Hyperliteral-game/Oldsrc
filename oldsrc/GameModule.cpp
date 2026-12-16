@@ -2,6 +2,7 @@
 #include "Cvar.h"
 #include "Log.h"
 #include "Render2D.h"
+#include "StudioModel.h"
 
 #include <cstring>
 #include <fstream>
@@ -312,6 +313,10 @@ namespace
 		if (const u32 leaked = Render2D_FreeAll())
 		{
 			Log_Printf(LogLevel::Warning, "Game left %u textures/sprites allocated; freed them", leaked);
+		}
+		if (const u32 leaked = Studio_FreeOwner(StudioOwner::Game))
+		{
+			Log_Printf(LogLevel::Warning, "Game left %u models/model instances allocated; freed them", leaked);
 		}
 		UnloadModule(g_game);
 	}

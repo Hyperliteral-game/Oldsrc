@@ -62,8 +62,8 @@ void Studio_RegisterCommands(Console& console);
 // cannot be loaded (the reason is logged).
 u32 Studio_Spawn(const char* path, const StudioSpawnParams& params, StudioOwner owner);
 
-// Frees every instance of an owner, then drops cached models nothing uses any more.
-// Returns the number of instances freed.
+// Frees every instance of an owner (for StudioOwner::Game also its model handles), then drops
+// cached models nothing uses any more. Returns the number of instances and handles freed.
 u32 Studio_FreeOwner(StudioOwner owner);
 
 // True when at least one instance is visible, so a frame without a map still needs a 3D pass
@@ -72,3 +72,17 @@ bool Studio_HasVisibleInstances();
 // Draws every visible instance's meshes of one pass at time (seconds, the clock that drives
 // the animation). Expects the back buffer and depth buffer bound; sets its own pipeline state.
 void Studio_Draw(const StudioView& view, StudioPass pass, double time);
+
+// EngineAPI implementations (see api.h). Only instances spawned by the game can be changed
+// through these: map and console instances are not the game's to touch.
+ModelHandle Studio_LoadModelForGame(const char* path);
+bool Studio_GetModelInfoForGame(ModelHandle model, ModelInfo* outInfo);
+bool Studio_GetSequenceInfoForGame(ModelHandle model, u32 sequence, ModelSequenceInfo* outInfo);
+void Studio_FreeModelForGame(ModelHandle model);
+ModelInstanceHandle Studio_SpawnInstanceForGame(ModelHandle model, const f32* origin, const f32* angles);
+void Studio_SetInstanceTransformForGame(ModelInstanceHandle instance, const f32* origin, const f32* angles, f32 scale);
+void Studio_SetInstanceSequenceForGame(ModelInstanceHandle instance, i32 sequence, f32 frame, f32 framerate);
+void Studio_SetInstanceAppearanceForGame(ModelInstanceHandle instance, i32 skin, i32 body);
+void Studio_SetInstanceVisibleForGame(ModelInstanceHandle instance, bool visible);
+f32 Studio_GetInstanceFrameForGame(ModelInstanceHandle instance);
+void Studio_FreeInstanceForGame(ModelInstanceHandle instance);
