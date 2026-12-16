@@ -419,6 +419,16 @@ namespace
 		}
 		Check(churn && !zeroSerial, "serial never 0");
 
+		// A handle kept from the map before does not reach the entity now in its slot
+		BeginMap();
+		Entity* previous = Spawn({ { "classname", "info_target" } });
+		const EntityHandle previousHandle = previous ? previous->Handle() : INVALID_HANDLE;
+		const EntityHandle previousWorld = Entity_ByIndex(ENTITY_WORLD)->Handle();
+		BeginMap();
+		Entity* next = Spawn({ { "classname", "info_target" } });
+		Check(next && previous && next->index == (previousHandle & 0xFFFFu), "the next map reuses the slot");
+		Check(Entity_FromHandle(previousHandle) == nullptr && Entity_FromHandle(previousWorld) == nullptr, "handles of the map before are stale");
+
 		// info_null removes itself at spawn
 		BeginMap();
 		Entity_SpawnMapEntities({ { { "classname", "worldspawn" } }, { { "classname", "info_null" }, { "targetname", "gone" } } });

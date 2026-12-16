@@ -392,12 +392,9 @@ namespace
 		ReportUnknownClass(entity.classname);
 	}
 
-	void FreeSlot(Entity& entity)
+	// Empties a slot and gives it the next serial, so handles to what was there go stale
+	void ResetSlot(Entity& entity)
 	{
-		if (g_host.releaseRender && (entity.renderHandle != 0 || !entity.renderModel.empty()))
-		{
-			g_host.releaseRender(entity);
-		}
 		const u32 index = entity.index;
 		u16 serial = static_cast<u16>(entity.serial + 1);
 		if (serial == 0)
@@ -407,6 +404,15 @@ namespace
 		entity = Entity();
 		entity.index = index;
 		entity.serial = serial;
+	}
+
+	void FreeSlot(Entity& entity)
+	{
+		if (g_host.releaseRender && (entity.renderHandle != 0 || !entity.renderModel.empty()))
+		{
+			g_host.releaseRender(entity);
+		}
+		ResetSlot(entity);
 		while (g_count > 0 && !g_entities[g_count - 1].used)
 		{
 			--g_count;
@@ -554,14 +560,18 @@ void Entity_SetDeveloper(int level)
 
 void Entity_Clear()
 {
+	// The slots stay, each with its next serial: game.dll may still hold handles from the map
+	// before, and the next map's entities in the same slots must not answer to them
 	for (Entity& entity : g_entities)
 	{
-		if (entity.used && g_host.releaseRender)
+		if (!entity.used)
+			continue;
+		if (g_host.releaseRender)
 		{
 			g_host.releaseRender(entity);
 		}
+		ResetSlot(entity);
 	}
-	g_entities.clear();
 	g_count = 0;
 	g_time = 0.0;
 	g_callbackTime = 0.0;
