@@ -141,7 +141,7 @@ namespace
 		entity.renderFailed = false;
 	}
 
-	bool HostPushEntities(Entity& pusher, const float move[3], EntityHandle* outBlocker)
+	bool HostPushEntities(Entity& pusher, const float move[3], const float amove[3], EntityHandle* outBlocker)
 	{
 		// The player is the only entity that collides with brush movers so far
 		if (!g_mapData || pusher.brushModel <= 0)
@@ -153,7 +153,7 @@ namespace
 		std::memcpy(solid.origin, pusher.origin, sizeof(solid.origin));
 		std::memcpy(solid.angles, pusher.angles, sizeof(solid.angles));
 		solid.owner = pusher.Handle();
-		if (Player_PushedBy(solid, move))
+		if (Player_PushedBy(solid, move, amove))
 		{
 			return true;
 		}

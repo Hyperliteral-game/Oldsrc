@@ -247,7 +247,7 @@ bool Player_IsWalking()
 	return Map_GetCurrent() != nullptr && !g_noclip;
 }
 
-bool Player_PushedBy(const CollisionSolid& solid, const float move[3])
+bool Player_PushedBy(const CollisionSolid& solid, const float move[3], const float amove[3])
 {
 	const MapData* map = Map_GetCurrent();
 	if (!map || g_noclip || !g_placed)
@@ -260,16 +260,41 @@ bool Player_PushedBy(const CollisionSolid& solid, const float move[3])
 	if (!overlaps && !riding)
 		return true;
 
+	// GoldSrc's SV_PushRotate: the player's offset from where the mover's origin was is turned
+	// by the mover's turn (the basis of -amove, as GoldSrc builds it), the move added on top
+	float push[3] = { move[0], move[1], move[2] };
+	const bool turned = amove[0] != 0.0f || amove[1] != 0.0f || amove[2] != 0.0f;
+	if (turned)
+	{
+		const float back[3] = { -amove[0], -amove[1], -amove[2] };
+		float forward[3], right[3], up[3];
+		Collision_AngleVectors(back, forward, right, up);
+		float offset[3];
+		for (int i = 0; i < 3; ++i)
+			offset[i] = g_player.origin[i] - (solid.origin[i] - move[i]);
+		const float turnedOffset[3] = {
+			offset[0] * forward[0] + offset[1] * forward[1] + offset[2] * forward[2],
+			-(offset[0] * right[0] + offset[1] * right[1] + offset[2] * right[2]),
+			offset[0] * up[0] + offset[1] * up[1] + offset[2] * up[2],
+		};
+		for (int i = 0; i < 3; ++i)
+			push[i] += turnedOffset[i] - offset[i];
+	}
 	float pushed[3];
 	for (int i = 0; i < 3; ++i)
-		pushed[i] = g_player.origin[i] + move[i];
+		pushed[i] = g_player.origin[i] + push[i];
 	if (PlayerMove_TestPosition(g_player, g_world, pushed))
 	{
 		for (int i = 0; i < 3; ++i)
 		{
 			g_player.origin[i] = pushed[i];
 			// The eye is interpolated from here, so the push does not show as a jump back
-			g_previousOrigin[i] += move[i];
+			g_previousOrigin[i] += push[i];
+		}
+		if (amove[1] != 0.0f)
+		{
+			// GoldSrc turns a pushed client's view by the mover's yaw (fixangle 2)
+			Camera_AddYaw(amove[1]);
 		}
 		SyncEntity();
 		return true;

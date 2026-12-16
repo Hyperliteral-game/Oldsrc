@@ -685,9 +685,13 @@ namespace
 	float g_pushedTotal[3] = {};
 	int g_pushCalls = 0;
 
-	bool PushEntities(Entity&, const float move[3], EntityHandle* outBlocker)
+	float g_turnedTotal[3] = {};
+
+	bool PushEntities(Entity&, const float move[3], const float amove[3], EntityHandle* outBlocker)
 	{
 		++g_pushCalls;
+		for (int i = 0; i < 3; ++i)
+			g_turnedTotal[i] += amove[i];
 		if (g_pushBlocked)
 		{
 			*outBlocker = Entity_ByIndex(ENTITY_PLAYER)->Handle();
@@ -722,6 +726,16 @@ namespace
 			RunFor(2.0f);
 			Check(Near(door->origin[1], 54.0f, 0.01f), "unblocked, the door goes on to open: " + std::to_string(door->origin[1]));
 			Check(Near(g_pushedTotal[1], 54.0f, 0.01f) && Near(g_pushedTotal[0], 0.0f), "pushes add up to the door's travel: " + std::to_string(g_pushedTotal[1]));
+		}
+
+		// A turning brush mover passes its turn on, so what it carries turns with it
+		BeginMap();
+		Entity* spinner = Spawn({ { "classname", "func_turning_thing" }, { "model", "*1" }, { "avelocity", "0 90 0" }, { "nextthink", "1000" } });
+		if (spinner)
+		{
+			RunFor(0.5f);
+			Check(Near(g_turnedTotal[1], spinner->angles[1], 0.01f) && Near(spinner->angles[1], 45.0f, 0.1f),
+				"the turn is passed to the push: " + std::to_string(g_turnedTotal[1]));
 		}
 
 		// A door that closes by itself turns back when it comes down on something it cannot push

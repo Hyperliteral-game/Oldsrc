@@ -144,13 +144,14 @@ struct EntityHost
 	// light_environment: the sky light's colour (0..255) and the direction it comes from
 	void (*setSkyLight)(const float color[3], const float direction[3]) = nullptr;
 	void (*playSound)(const char* sample, const float origin[3], float volume, float attenuation) = nullptr;
-	// A brush mover (MOVETYPE_PUSH, SOLID_BSP) has just moved by move this tick: push what it
-	// ran into or carries along by the same amount. False if something could not be moved out
+	// A brush mover (MOVETYPE_PUSH, SOLID_BSP) has just moved by move and turned by amove
+	// (pitch yaw roll, about its origin) this tick: push what it ran into or carries along the
+	// same way. False if something could not be moved out
 	// of its way, with that entity in outBlocker: the mover then goes back and stays where it was
 	// this tick (its clock does not advance either) and its blocked callback runs, so a door
 	// either turns back (GoldSrc's CBaseDoor::Blocked) or waits until the way is clear. Unset:
 	// movers pass through everything.
-	bool (*pushEntities)(Entity& pusher, const float move[3], EntityHandle* outBlocker) = nullptr;
+	bool (*pushEntities)(Entity& pusher, const float move[3], const float amove[3], EntityHandle* outBlocker) = nullptr;
 	// An entity is about to be freed or changed its model: release what was made for it
 	void (*releaseRender)(Entity& entity) = nullptr;
 	// Messages (0 info, 1 warning, 2 error); dropped when unset

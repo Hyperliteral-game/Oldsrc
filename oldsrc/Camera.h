@@ -29,6 +29,9 @@ const CameraState& Camera_Get();
 void Camera_Set(const float origin[3], const float angles[3]);
 // Moves the eye without counting as a teleport: the player module following its player
 void Camera_SetOrigin(const float origin[3]);
+// Turns the view about the vertical without counting as a teleport: a turning mover carrying
+// the player turns its view with it
+void Camera_AddYaw(float degrees);
 // Goes up by one with every Camera_Set, so a module that follows the camera notices teleports
 unsigned Camera_GetTeleportCount();
 

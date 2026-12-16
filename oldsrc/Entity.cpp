@@ -470,7 +470,7 @@ namespace
 		}
 		if (moveTime > 0.0)
 		{
-			float oldOrigin[3], oldAngles[3], move[3];
+			float oldOrigin[3], oldAngles[3], move[3], amove[3];
 			bool moved = false;
 			for (int i = 0; i < 3; ++i)
 			{
@@ -479,12 +479,13 @@ namespace
 				entity.origin[i] += static_cast<float>(entity.velocity[i] * moveTime);
 				entity.angles[i] += static_cast<float>(entity.avelocity[i] * moveTime);
 				move[i] = entity.origin[i] - oldOrigin[i];
+				amove[i] = entity.angles[i] - oldAngles[i];
 				moved = moved || entity.velocity[i] != 0.0f || entity.avelocity[i] != 0.0f;
 			}
 			Entity_UpdateAbsBounds(entity);
 			// GoldSrc's SV_PushMove: what is in the way moves along, or the mover is blocked
 			EntityHandle blocker = INVALID_HANDLE;
-			if (moved && entity.solid == SOLID_BSP && g_host.pushEntities && !g_host.pushEntities(entity, move, &blocker))
+			if (moved && entity.solid == SOLID_BSP && g_host.pushEntities && !g_host.pushEntities(entity, move, amove, &blocker))
 			{
 				std::memcpy(entity.origin, oldOrigin, sizeof(oldOrigin));
 				std::memcpy(entity.angles, oldAngles, sizeof(oldAngles));

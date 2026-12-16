@@ -251,6 +251,14 @@ void Camera_SetOrigin(const float origin[3])
 	}
 }
 
+void Camera_AddYaw(float degrees)
+{
+	if (std::isfinite(degrees))
+	{
+		g_camera.angles[1] = WrapYaw(g_camera.angles[1] + degrees);
+	}
+}
+
 unsigned Camera_GetTeleportCount()
 {
 	return g_teleportCount;

@@ -32,8 +32,9 @@ void Player_Update(float deltaTime);
 // True while a map is loaded and noclip is off: the camera then belongs to the player
 bool Player_IsWalking();
 
-// A brush entity (solid, where it is now, owner its entity handle) has just moved by move:
-// a walking player standing on it rides along, one it moved into is pushed out by the same
-// amount. False when the player is in the mover's way and cannot be moved there (a wall
-// behind it): the mover has to stay where it was. Rotation is not carried along.
-bool Player_PushedBy(const CollisionSolid& solid, const float move[3]);
+// A brush entity (solid, where it is now, owner its entity handle) has just moved by move and
+// turned by amove about its origin: a walking player standing on it rides along, one it moved
+// into is pushed out, both carried round by the turn as well (and the view turned by its yaw).
+// False when the player is in the mover's way and cannot be moved there (a wall behind it): the
+// mover has to stay where it was.
+bool Player_PushedBy(const CollisionSolid& solid, const float move[3], const float amove[3]);
