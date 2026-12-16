@@ -718,10 +718,15 @@ void Console::CompleteInput(ImGuiInputTextCallbackData* data)
 {
 	// The word under the cursor
 	const char* buffer = data->Buf;
-	const int wordEnd = data->CursorPos;
-	int wordStart = wordEnd;
+	const int cursor = data->CursorPos;
+	int wordStart = cursor;
 	while (wordStart > 0 && buffer[wordStart - 1] != ' ' && buffer[wordStart - 1] != '\t' && buffer[wordStart - 1] != ';')
 		--wordStart;
+	// A unique match replaces the rest of the word after the cursor too, or "fps_m|ax" would
+	// become "fps_max ax"; a partial completion leaves it, so nothing typed is lost
+	int wordEnd = cursor;
+	while (wordEnd < data->BufTextLen && buffer[wordEnd] != ' ' && buffer[wordEnd] != '\t' && buffer[wordEnd] != ';')
+		++wordEnd;
 
 	// Only the first word of a command is a command or cvar name
 	int before = wordStart;
@@ -730,7 +735,8 @@ void Console::CompleteInput(ImGuiInputTextCallbackData* data)
 	if (before > 0 && buffer[before - 1] != ';')
 		return;
 
-	std::string prefix(buffer + wordStart, buffer + wordEnd);
+	// Matched on the part before the cursor, as typed so far
+	std::string prefix(buffer + wordStart, buffer + cursor);
 	std::transform(prefix.begin(), prefix.end(), prefix.begin(),
 		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
@@ -769,7 +775,8 @@ void Console::CompleteInput(ImGuiInputTextCallbackData* data)
 		}
 	}
 
-	data->DeleteChars(wordStart, wordEnd - wordStart);
+	const int replaceEnd = matches.size() == 1 ? wordEnd : cursor;
+	data->DeleteChars(wordStart, replaceEnd - wordStart);
 	data->InsertChars(wordStart, completion.c_str());
 }
 
