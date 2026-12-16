@@ -53,6 +53,9 @@
     <ClCompile Include="vendor\imgui\backends\imgui_impl_glfw.cpp">
       <Filter>Sources\3rd\backends</Filter>
     </ClCompile>
+    <ClCompile Include="Miniaudio.cpp">
+      <Filter>Sources\3rd</Filter>
+    </ClCompile>
     <ClCompile Include="api.cpp">
       <Filter>Sources\Api</Filter>
     </ClCompile>
@@ -75,6 +78,9 @@
       <Filter>Sources\formats</Filter>
     </ClCompile>
     <ClCompile Include="Texture.cpp">
+      <Filter>Sources\formats</Filter>
+    </ClCompile>
+    <ClCompile Include="WavGS.cpp">
       <Filter>Sources\formats</Filter>
     </ClCompile>
     <ClCompile Include="FileSystem.cpp">
@@ -107,6 +113,9 @@
     <ClCompile Include="FrameTiming.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
+    <ClCompile Include="Sound.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="main.cpp">
       <Filter>Sources\Platform\Win32</Filter>
     </ClCompile>
@@ -128,6 +137,9 @@
       <Filter>Sources\formats</Filter>
     </ClInclude>
     <ClInclude Include="Texture.h">
+      <Filter>Sources\formats</Filter>
+    </ClInclude>
+    <ClInclude Include="WavGS.h">
       <Filter>Sources\formats</Filter>
     </ClInclude>
     <ClInclude Include="..\shared\api.h">
@@ -165,6 +177,18 @@
     </ClInclude>
     <ClInclude Include="FileSystem.h">
       <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Sound.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="SoundSpatial.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="MiniaudioConfig.h">
+      <Filter>Sources\3rd</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\miniaudio\miniaudio.h">
+      <Filter>Sources\3rd</Filter>
     </ClInclude>
     <ClInclude Include="Input.h">
       <Filter>Sources\Platform\GLFW</Filter>

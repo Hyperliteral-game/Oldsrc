@@ -2,6 +2,7 @@
 #include "Cvar.h"
 #include "Log.h"
 #include "Render2D.h"
+#include "Sound.h"
 
 #include <cstring>
 #include <fstream>
@@ -312,6 +313,10 @@ namespace
 		if (const u32 leaked = Render2D_FreeAll())
 		{
 			Log_Printf(LogLevel::Warning, "Game left %u textures/sprites allocated; freed them", leaked);
+		}
+		if (const u32 playing = Sound_StopGameChannels())
+		{
+			Log_Printf(LogLevel::Warning, "Game left %u sounds playing; stopped them", playing);
 		}
 		UnloadModule(g_game);
 	}

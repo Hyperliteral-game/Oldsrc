@@ -8,6 +8,7 @@
 #include "Render2D.h"
 #include "FrameTiming.h"
 #include "Screenshot.h"
+#include "Sound.h"
 #include "WadManager.h"
 #include <defines.h>
 #include <windows.h>
@@ -235,6 +236,12 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		Wad_RegisterCommands(*app.console);
 	}
 
+	Sound_Init(lpCmdLine);
+	if (app.console)
+	{
+		Sound_RegisterCommands(*app.console);
+	}
+
 	if (!Render2D_Init(app))
 	{
 		LogError("Failed to initialize the 2D renderer!");
@@ -348,6 +355,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			tickAccumulator = fmod(tickAccumulator, kGameTickSeconds);
 		}
 
+		// After the game ran, so sounds it started or moved this frame are spatialised already
+		Sound_Update();
+
 		if (minimised)
 		{
 			// Game logic and the console keep running; just don't spin the CPU with no vsync.
@@ -383,6 +393,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		{
 			DrawFpsOverlay(deltaTime);
 		}
+		Sound_DrawOverlay();
 
 		ImGui::Render();
 		if (app.context && ImGui::GetDrawData())
@@ -405,6 +416,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	Screenshot_Shutdown();
 	GameHost_Stop();
+	Sound_Shutdown();
 	Render2D_Shutdown();
 	FrameTiming_Shutdown();
 	Wad_Shutdown();
