@@ -2,7 +2,8 @@ Hello, welcome to the oldsrc repo.
 
 oldsrc is a small hobby engine in the spirit of GoldSrc, written in C++ for Windows with
 Direct3D 11, GLFW and Dear ImGui. It reads GoldSrc file formats (WAD3 textures, `.spr`
-sprites and BSP v30 maps, which it draws with their lightmaps and visibility data), has a
+sprites, BSP v30 maps, which it draws with their lightmaps and visibility data, and animated
+MDL v10 studio models), has a
 GoldSrc-style developer console, and runs the game code from a
 separate `Game.dll` that can be rebuilt and reloaded while the engine is running.
 
@@ -160,20 +161,77 @@ frames, plus a green `A` alternate frame), the floor uses two random tiling vari
 and dark tiles), a second `func_wall` with the `{fence` texture stands across the room, the
 ceiling is sky and light entities set styles 32 (flickering) and 33 (off). Every sky side has
 its own colour and its name written on it, with a white bar along the image's top edge, so
-the orientation of each side can be checked. It also writes `oldsrc_test.wad`, the WAD the
-map names, the sky images and a manifest that `BspParseTest` compares the parser with:
+the orientation of each side can be checked. Between the player start and the fence stand
+two `cycler`s with the test studio model (see [Studio models](#studio-models)), the second
+with skin 1, body 1 and half the frame rate, and a `monster_scientist` without a `model` key,
+which must not show. It also writes `oldsrc_test.wad`, the WAD the map names, the sky images,
+the cyclers' model files in `models/` and a manifest that `BspParseTest` compares the parser
+with:
 
 ```
 python tools/make_test_bsp.py test_assets
 copy test_assets\test_box.bsp oldsrc\x64\Release\valve\maps\
 copy test_assets\oldsrc_test.wad oldsrc\x64\Release\valve\
 xcopy /s /i test_assets\gfx oldsrc\x64\Release\valve\gfx
+xcopy /s /i test_assets\models oldsrc\x64\Release\valve\models
 Launcher.exe +map test_box +r_speeds 1
 ```
 
 `--wall-rendermode`, `--wall-renderamt`, `--wall-texture` (for example `{grate`, which is in
 the WAD, or `+0lava`), `--wall-frame` (1 shows the alternate frames) and `--name` write
 variants of the map for testing the brush entity render modes.
+
+## Studio models
+
+GoldSrc studio models (`.mdl`, version 10) are drawn in the 3D view. A model is loaded once
+through the search paths, together with the files GoldSrc keeps next to it: `<name>T.mdl` when
+the model has no textures of its own, and `<name>01.mdl`, `<name>02.mdl` ... for its sequence
+groups (or the file name the group stores). Each placed copy (an instance) has its own
+sequence, frame, skin and body.
+
+- **Map entities**: every entity whose `model` key ends in `.mdl` (`cycler`, `env_model`,
+  monsters ...) is drawn at its `origin` and `angles`, with the keys `sequence`, `frame`,
+  `framerate` (1 = the sequence's own speed), `skin`, `body` and `scale` (0 = 1). Entities
+  without a model key draw nothing; the game code that would give monsters their models does
+  not exist yet.
+- **Animation**: a sequence advances at its frames per second times the instance's framerate.
+  Looping sequences wrap at their last frame (which `studiomdl` writes as a copy of the
+  first), the others stop on it. Bone positions and rotations are blended between the two
+  frames around the current time, so slow sequences stay smooth.
+- **Textures**: uploaded from their own palettes, with mipmaps unless flagged `nomips`.
+  Masked textures cut out palette index 255, additive ones are added to what is behind them
+  (drawn after everything opaque, without writing depth), chrome textures take their
+  coordinates from the normals as seen from the camera (GoldSrc's spherical chrome mapping),
+  flat-shaded ones skip the directional shading and fullbright ones ignore the light. A
+  missing texture file shows as a magenta checker.
+- **Skinning** runs on the GPU: each instance sends its bone matrices (up to 128, GoldSrc's
+  limit) in a constant buffer and the vertex shader moves every vertex and normal with its
+  bone, so a model costs one constant buffer update plus one draw per mesh.
+- **Lighting** follows GoldSrc's studio lighting: the light comes from the lightmap of the
+  first surface below the model's origin (all its light styles, animated), which gives an
+  ambient part (at most 128) and a shading part (the two together at most 255) and the light's
+  colour. The light falls straight down; faces turned away lose the shading part with
+  GoldSrc's lambert wrap of 1.5, so they darken gradually. Lit this way the top of a model
+  shows the same brightness as the floor it stands on, until the floor saturates. Approximations: the sky direction
+  (`sv_skyvec`) and dynamic lights are not used yet. Without a map models get a fixed grey
+  light.
+- Models are drawn after the opaque brushes and before translucent brush entities. `r_lightmap
+  1` shows them in white, lit as usual.
+
+Console commands: `mdl_spawn <path> [sequence]` puts a model 64 units in front of the camera,
+one eye height below it and facing it (a name without a folder is also looked for in
+`models/`), also without a map; `mdl_list` lists every instance with its owner, sequence and
+frame; `mdl_clear` removes the ones `mdl_spawn` made. The game uses models through the
+`EngineAPI` (see below).
+
+`tools/make_test_mdl.py` writes the parser test models and, in `models/`, `oldsrc_test.mdl`
+with `oldsrc_testT.mdl` and `oldsrc_test01.mdl`: a mast whose top bone turns a full circle in 4
+seconds in sequence 1 (`rotate`, stored in the group file), a masked grid panel, a chrome cube,
+an additive glow plate, a second skin and a second body.
+
+```
+Launcher.exe +map test_box +mdl_spawn oldsrc_test.mdl 1
+```
 
 ## Console
 
@@ -184,7 +242,8 @@ variants of the map for testing the brush entity render modes.
   `cvarlist` are saved to `config.cfg`. Some useful ones: `fps_max` (0 = no cap, vsync),
   `r_drawfps 1` (frame rate overlay), `sensitivity`, `vid_fullscreen` (borderless; Alt+Enter
   toggles it), `con_maxlines`. The demo game adds `game_sprite`, `game_sprite_scale`,
-  `game_background` and `game_wadtexture`.
+  `game_background`, `game_wadtexture` and `game_model`, `game_model_origin` and
+  `game_model_sequence` (a studio model the game places and turns, through the EngineAPI).
 - `vid_size <width> <height>` resizes the window; the window can also be dragged to any size.
 - **Commands**: several on one line are separated with `;`, arguments with spaces go in
   double quotes, and `//` starts a comment.
@@ -199,6 +258,7 @@ variants of the map for testing the brush entity render modes.
   `<game folder>/screenshots/<name>.bmp` (`shotNNNN.bmp` without a name).
 - `wad_add <file.wad>` mounts a WAD for texture lookups, `wadlist` lists the mounted ones.
 - `map`, `maps`, `disconnect`, `setpos`, `setang` and `getpos`: see [Maps](#maps).
+- `mdl_spawn`, `mdl_list` and `mdl_clear`: see [Studio models](#studio-models).
 - `wait [frames]` pauses the command buffer, `quit` exits (and saves `config.cfg`).
 
 ### Command line
@@ -221,8 +281,8 @@ folder), so the original stays unlocked. Leave the engine running, rebuild the `
 and about a second after the new `Game.dll` is written the engine loads it, calls
 `Game_Shutdown` on the old one and `Game_Init` on the new one. If the new DLL cannot be
 loaded, the old game keeps running and the engine retries on the next change. Game cvars and
-callbacks are re-registered by the new DLL; textures and sprites it forgot to free are
-released by the engine.
+callbacks are re-registered by the new DLL; textures, sprites, models and model instances it
+forgot to free are released by the engine.
 
 A game DLL exports `GetGameInfo`, `Game_Init`, `Game_Update`, `Game_Render` and
 `Game_Shutdown` (see `shared/api.h`). `Game_Update(dt)` runs at a fixed 60 ticks per second,
@@ -232,8 +292,8 @@ fraction of a tick since the last update, for interpolation.
 ### EngineAPI version check
 
 Everything the game calls in the engine goes through the `EngineAPI` table of function
-pointers in `shared/api.h`. It only uses plain C types and opaque texture/sprite handles, so
-no STL containers or D3D11 objects cross the DLL boundary.
+pointers in `shared/api.h`. It only uses plain C types and opaque texture, sprite and model
+handles, so no STL containers or D3D11 objects cross the DLL boundary.
 
 Before calling anything else the engine calls the game's `GetGameInfo`, which reports the
 `ENGINE_API_VERSION` and `sizeof(EngineAPI)` the game was compiled with. If either differs

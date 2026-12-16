@@ -31,8 +31,8 @@
 //   - That colour gives ambientlight and shadelight: both start at its brightest channel; the
 //     ambient part is capped at 128 and the sum at 255, and the colour itself (divided by its
 //     brightest channel) tints the result. With the cap at 255 the side of a model that faces the
-//     light is exactly as bright as the lightmap it stands on is on the floor (the world doubles
-//     its lightmaps), so the model looks lit by the room around it.
+//     light gets the brightness the floor under it shows (the world doubles its lightmaps), up to
+//     where the floor saturates, so the model looks lit by the room around it.
 //   - The light comes straight down. GoldSrc can also take the direction from sv_skyvec when the
 //     sky is above the model, and adds dynamic lights; neither exists here yet.
 //   - Per vertex: illum = ambient + shade - shade * max(0, (cos + lambert - 1) / lambert) with
