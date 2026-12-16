@@ -107,6 +107,8 @@ private:
 
 	std::string m_commandBuffer;
 	int m_waitFrames = 0;
+	int m_execDepth = 0; // exec'd files whose commands are still in the buffer
+	bool m_reportedBufferOverflow = false;
 
 	// Key code (see KeyNames.h) -> command text
 	std::map<int, std::string> m_binds;

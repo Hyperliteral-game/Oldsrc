@@ -14,6 +14,12 @@
 
 namespace
 {
+	// Queued after the contents of an exec'd file; reaching it means that file is done. It
+	// starts with a control character, so no typed or cfg command can look like it.
+	const char* const kExecEndMarker = "\x01" "exec_end";
+	// A cfg that execs itself stops here instead of growing the buffer forever
+	constexpr int kMaxExecDepth = 32;
+
 	// The command a key release runs: "-x" for every "+x" in the bind, so "+attack; +jump"
 	// releases as "-attack; -jump". Other commands in the bind only run on press. Empty if the
 	// bind has no "+" command.
@@ -380,7 +386,10 @@ void Console::AddText(const std::string& text)
 
 void Console::ExecuteBuffer()
 {
-	// A cfg that execs itself would otherwise never empty the buffer and hang the frame
+	// Self-exec is stopped by kMaxExecDepth, but a cfg can still queue a huge number of commands
+	// (one that execs itself twice doubles at every level). Running at most this many per frame
+	// keeps the frame from hanging; the rest, including commands queued after it such as
+	// command line "+quit", runs on the next frames instead of being thrown away.
 	constexpr int kMaxCommandsPerRun = 10000;
 	int executed = 0;
 
@@ -388,9 +397,12 @@ void Console::ExecuteBuffer()
 	{
 		if (++executed > kMaxCommandsPerRun)
 		{
-			LogError("Command buffer overflow (a cfg exec'ing itself?), discarding the rest");
-			m_commandBuffer.clear();
-			break;
+			if (!m_reportedBufferOverflow)
+			{
+				LogWarning("More than " + std::to_string(kMaxCommandsPerRun) + " commands queued, running the rest over the next frames");
+				m_reportedBufferOverflow = true;
+			}
+			return;
 		}
 
 		// Find the end of the first command: newline, or ';' / "//" outside quotes
@@ -431,12 +443,25 @@ void Console::ExecuteBuffer()
 		// Remove it before running it, so an exec can insert its file at the front
 		const std::string line = m_commandBuffer.substr(0, commandEnd);
 		m_commandBuffer.erase(0, resume);
+		if (line == kExecEndMarker)
+		{
+			if (m_execDepth > 0)
+				--m_execDepth;
+			continue;
+		}
 		ExecuteLine(line);
 	}
+	m_reportedBufferOverflow = false;
 }
 
 bool Console::ExecFile(const std::string& path)
 {
+	if (m_execDepth >= kMaxExecDepth)
+	{
+		LogError("Couldn't exec " + path + ": more than " + std::to_string(kMaxExecDepth) + " nested execs (a cfg exec'ing itself?)");
+		return false;
+	}
+
 	// Through the file system, so a mod's cfg files override the base game's
 	std::vector<uint8_t> data;
 	if (!FS_ReadFile(path.c_str(), data))
@@ -447,7 +472,8 @@ bool Console::ExecFile(const std::string& path)
 
 	std::string contents(data.begin(), data.end());
 	Log("Executing " + path);
-	m_commandBuffer.insert(0, contents + "\n");
+	m_commandBuffer.insert(0, contents + "\n" + kExecEndMarker + "\n");
+	++m_execDepth;
 	return true;
 }
 
