@@ -478,7 +478,11 @@ bool Console::ExecFile(const std::string& path)
 		return false;
 	}
 
-	std::string contents(data.begin(), data.end());
+	// Editors that save "UTF-8 with BOM" put EF BB BF in front of the first command
+	size_t start = 0;
+	if (data.size() >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF)
+		start = 3;
+	std::string contents(data.begin() + start, data.end());
 	Log("Executing " + path);
 	m_commandBuffer.insert(0, contents + "\n" + kExecEndMarker + "\n");
 	++m_execDepth;
