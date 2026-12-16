@@ -244,7 +244,7 @@ namespace
 
 	void CheckEntities(const BspFile& bsp)
 	{
-		if (bsp.entities.size() != 4)
+		if (bsp.entities.size() != 7)
 		{
 			Check(false, "entity count");
 			return;
@@ -257,12 +257,14 @@ namespace
 			};
 		Check(equals(world, "classname", "worldspawn"), "worldspawn classname");
 		Check(equals(world, "wad", "\\oldsrc\\test\\oldsrc_test.wad"), "worldspawn wad");
-		Check(equals(world, "skyname", "desert"), "worldspawn skyname");
+		Check(equals(world, "skyname", "oldsrc_testsky"), "worldspawn skyname");
 		Check(equals(world, "message", "Box room {test}"), "braces inside quotes");
 		Check(world.Find("missing") == nullptr, "missing key");
 		Check(equals(bsp.entities[1], "classname", "info_player_start") && equals(bsp.entities[1], "origin", "-320 0 37"), "player start");
 		Check(equals(bsp.entities[2], "classname", "light") && equals(bsp.entities[2], "_light", "255 240 200 300"), "light");
 		Check(equals(bsp.entities[3], "classname", "func_wall") && equals(bsp.entities[3], "model", "*1"), "func_wall");
+		Check(equals(bsp.entities[4], "classname", "func_wall") && equals(bsp.entities[4], "model", "*2"), "fence func_wall");
+		Check(equals(bsp.entities[5], "style", "32") && equals(bsp.entities[6], "spawnflags", "1"), "styled lights");
 
 		// Tokenizer edge cases that the map does not contain.
 		std::vector<BspEntity> entities;

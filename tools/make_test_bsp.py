@@ -9,16 +9,30 @@ Besides the .bsp, a plain-text manifest with the values the parser must
 reproduce (counts, face lightmap layouts, decompressed PVS rows, point
 queries) is written next to it, so the C++ test does not trust its own math.
 It also writes oldsrc_test.wad, the WAD named in the map's worldspawn, with the
-two textures the map does not embed (-0tile, -1tile), so the engine can draw it,
-plus a see-through '{grate' texture for testing alpha-tested brushes.
+textures the map does not embed (-0tile, -1tile and {fence), so the engine can
+draw it, plus a see-through '{grate' texture for testing alpha-tested brushes,
+and the six sides of the map's sky as gfx/env/oldsrc_testsky<side>.tga.
+
+What the map shows, for checking the renderer:
+  - +0lava, +1lava, +2lava: an animated texture (red, yellow, magenta frames with
+    the frame number drawn on them) on the end walls; +alava (green) is its
+    alternate frame set, shown by brush entities with a non-zero "frame".
+  - -0tile, -1tile: random tiling variants (light and dark) on the floor.
+  - a func_wall with the alpha-tested {fence texture across the room.
+  - a sky ceiling; each sky side has its own colour and its name (RT, BK, LF,
+    FT, UP, DN) written on it, with a white bar along the top edge of the image,
+    so the orientation of every side can be read from a screenshot.
+  - light entities with styles: style 32 flickers ("pattern") on the end walls,
+    style 33 starts switched off (spawnflags 1) on the north wall.
 
 Usage: python make_test_bsp.py [output_dir] [--wall-rendermode N] [--wall-renderamt N]
-                               [--wall-texture NAME] [--name NAME]
+                               [--wall-texture NAME] [--wall-frame N] [--name NAME]
     output_dir          default: tools/out
     --wall-rendermode   func_wall "rendermode" (0 normal, 2 texture, 4 solid, 5 additive), default 0
     --wall-renderamt    func_wall "renderamt" (0..255), only written with --wall-rendermode
     --wall-texture      texture of the func_wall instead of brick, looked up in the WAD
-                        (for example {grate)
+                        (for example {grate, or +0lava to see its animation)
+    --wall-frame        func_wall "frame"; non-zero shows the alternate (+a..+j) frames
     --name              file name of the map and manifest without extension, default test_box
 """
 
@@ -52,6 +66,11 @@ VIS_RANGE = 3
 # func_wall brush (model 1), in world coordinates.
 WALL_MIN = (100, -32, 0)
 WALL_MAX = (164, 32, 96)
+# Second func_wall (model 2): a thin fence across most of the room, with holes to see through.
+FENCE_MIN = (-160, -96, 0)
+FENCE_MAX = (-156, 96, 112)
+
+SKY_NAME = "oldsrc_testsky"
 
 # Engine hull sizes for hulls 1..3 (standing, large, crouching).
 HULL_SIZES = {
@@ -70,7 +89,14 @@ TEXTURES = [
     ("-1tile", 64, 64, False),
     ("sky", 128, 128, False),
     None,
+    # No face uses these two: a texture animation includes every frame in the BSP's texture
+    # list, as compilers store them.
+    ("+2lava", 32, 32, True),
+    ("+alava", 32, 32, True),
+    ("{fence", 64, 64, False),
 ]
+# Colour of each lava frame (and of the alternate frame)
+LAVA_COLORS = {"+0lava": (230, 40, 20), "+1lava": (240, 220, 30), "+2lava": (220, 40, 220), "+alava": (40, 210, 60)}
 TEX_INDEX = {t[0]: i for i, t in enumerate(TEXTURES) if t}
 
 
@@ -247,8 +273,11 @@ def build(wall_keys="", wall_texture="brick"):
         return "brick"
 
     def room_styles(name):
-        # The end walls carry a second, switchable light style to test style offsets.
-        return [0, 32] if name in ("west", "east") else [0]
+        # The end walls carry a second, switchable light style to test style offsets; the
+        # north wall's second style starts switched off.
+        if name in ("west", "east"):
+            return [0, 32]
+        return [0, 33] if name == "north" else [0]
 
     world_groups = box_faces(b, ROOM_MIN, ROOM_MAX, True, room_tex, room_styles, slab_x)
     world_face_count = len(b.faces)
@@ -321,36 +350,42 @@ def build(wall_keys="", wall_texture="brick"):
         hi = tuple(ROOM_MAX[i] - hmaxs[i] for i in range(3))
         world_hulls[hull] = clip_box(b, lo, hi, inside=CONTENTS_EMPTY, outside=CONTENTS_SOLID)
 
-    # func_wall: its own faces, nodes and two private leaves (solid inside, empty outside).
-    wall_first_face = len(b.faces)
-    wall_groups = box_faces(b, WALL_MIN, WALL_MAX, False, lambda n, c: wall_texture, lambda n: [0])
-    wall_face_count = len(b.faces) - wall_first_face
-    wall_solid_leaf = len(b.leafs)
-    b.leafs.append(dict(contents=CONTENTS_SOLID, visofs=-1, mins=WALL_MIN, maxs=WALL_MAX, marks=[]))
-    wall_empty_leaf = len(b.leafs)
-    b.leafs.append(dict(contents=CONTENTS_EMPTY, visofs=-1, mins=WALL_MIN, maxs=WALL_MAX, marks=[]))
-    wall_chain = []
-    for axis in range(3):
-        for dist, inside_front in ((WALL_MIN[axis], True), (WALL_MAX[axis], False)):
-            wall_chain.append((bounds_node(b.plane(axis, dist), [0, 0], faces_range(wall_groups[(axis, dist)]), WALL_MIN, WALL_MAX), inside_front))
-    for k, (node, inside_front) in enumerate(wall_chain):
-        inside = wall_chain[k + 1][0] if k + 1 < len(wall_chain) else -(wall_solid_leaf + 1)
-        outside = -(wall_empty_leaf + 1)
-        b.nodes[node]["children"] = [inside, outside] if inside_front else [outside, inside]
+    # func_walls: their own faces, nodes and two private leaves (solid inside, empty outside).
+    def brush_model(mins, maxs, texture):
+        first_face = len(b.faces)
+        groups = box_faces(b, mins, maxs, False, lambda n, c: texture, lambda n: [0])
+        face_count = len(b.faces) - first_face
+        solid_leaf = len(b.leafs)
+        b.leafs.append(dict(contents=CONTENTS_SOLID, visofs=-1, mins=mins, maxs=maxs, marks=[]))
+        empty_leaf = len(b.leafs)
+        b.leafs.append(dict(contents=CONTENTS_EMPTY, visofs=-1, mins=mins, maxs=maxs, marks=[]))
+        chain_list = []
+        for axis in range(3):
+            for dist, inside_front in ((mins[axis], True), (maxs[axis], False)):
+                chain_list.append((bounds_node(b.plane(axis, dist), [0, 0], faces_range(groups[(axis, dist)]), mins, maxs), inside_front))
+        for k, (node, inside_front) in enumerate(chain_list):
+            inside = chain_list[k + 1][0] if k + 1 < len(chain_list) else -(solid_leaf + 1)
+            outside = -(empty_leaf + 1)
+            b.nodes[node]["children"] = [inside, outside] if inside_front else [outside, inside]
+        hulls = {}
+        for hull, (hmins, hmaxs) in HULL_SIZES.items():
+            lo = tuple(mins[i] + hmins[i] for i in range(3))
+            hi = tuple(maxs[i] + hmaxs[i] for i in range(3))
+            hulls[hull] = clip_box(b, lo, hi, inside=CONTENTS_SOLID, outside=CONTENTS_EMPTY)
+        model = dict(mins=mins, maxs=maxs, origin=(0, 0, 0),
+                     heads=[chain_list[0][0], hulls[1], hulls[2], hulls[3]],
+                     visleafs=0, firstface=first_face, numfaces=face_count)
+        return model, (solid_leaf, empty_leaf)
 
-    wall_hulls = {}
-    for hull, (hmins, hmaxs) in HULL_SIZES.items():
-        lo = tuple(WALL_MIN[i] + hmins[i] for i in range(3))
-        hi = tuple(WALL_MAX[i] + hmaxs[i] for i in range(3))
-        wall_hulls[hull] = clip_box(b, lo, hi, inside=CONTENTS_SOLID, outside=CONTENTS_EMPTY)
+    wall_model, wall_leaves = brush_model(WALL_MIN, WALL_MAX, wall_texture)
+    fence_model, _ = brush_model(FENCE_MIN, FENCE_MAX, "{fence")
 
     models = [
         dict(mins=ROOM_MIN, maxs=ROOM_MAX, origin=(0, 0, 0),
              heads=[chain_nodes[0], world_hulls[1], world_hulls[2], world_hulls[3]],
              visleafs=NUM_SLABS, firstface=0, numfaces=world_face_count),
-        dict(mins=WALL_MIN, maxs=WALL_MAX, origin=(0, 0, 0),
-             heads=[wall_chain[0][0], wall_hulls[1], wall_hulls[2], wall_hulls[3]],
-             visleafs=0, firstface=wall_first_face, numfaces=wall_face_count),
+        wall_model,
+        fence_model,
     ]
 
     for leaf in b.leafs:
@@ -358,15 +393,20 @@ def build(wall_keys="", wall_texture="brick"):
         b.marksurfaces += leaf["marks"]
 
     entities = (
-        '{\n"classname" "worldspawn"\n"wad" "\\oldsrc\\test\\oldsrc_test.wad"\n"skyname" "desert"\n'
+        '{\n"classname" "worldspawn"\n"wad" "\\oldsrc\\test\\oldsrc_test.wad"\n"skyname" "' + SKY_NAME + '"\n'
         '"message" "Box room {test}"\n"mapversion" "220"\n}\n'
         '{\n"classname" "info_player_start"\n"origin" "-320 0 37"\n"angle" "0"\n}\n'
         '{\n"classname" "light"\n"origin" "0 0 100"\n"_light" "255 240 200 300"\n}\n'
         '{\n"classname" "func_wall"\n"model" "*1"\n' + (wall_keys or '"rendermode" "0"\n') + '}\n'
+        '{\n"classname" "func_wall"\n"model" "*2"\n"rendermode" "4"\n"renderamt" "255"\n}\n'
+        '{\n"classname" "light"\n"origin" "560 0 64"\n"_light" "255 128 64 200"\n"style" "32"\n'
+        '"pattern" "mmamammmmammamamaaamammma"\n}\n'
+        '{\n"classname" "light"\n"origin" "0 100 64"\n"_light" "128 160 255 200"\n"style" "33"\n'
+        '"spawnflags" "1"\n}\n'
     )
 
     return b, dict(entities=entities, visibility=bytes(visibility), models=models, pvs_rows=pvs_rows,
-                   wall_leaves=(wall_solid_leaf, wall_empty_leaf))
+                   wall_leaves=wall_leaves)
 
 
 def face_vertex_indices(b, f):
@@ -416,6 +456,61 @@ def palette_bytes(texture_index):
     return bytes(((i * 3 + c * 85 + texture_index * 17) & 0xFF) for i in range(256) for c in range(3))
 
 
+# 5x7 glyphs for the frame numbers on the lava textures and the side names on the sky.
+GLYPHS = {
+    "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+    "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+    "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+    "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+    "D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+    "F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+    "K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+    "L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+    "N": ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+    "P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    "T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+    "U": ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+}
+
+
+def text_mask(text, scale):
+    """Set of (x, y) pixels covered by text drawn with GLYPHS at scale, and its size."""
+    pixels = set()
+    for i, ch in enumerate(text):
+        for gy, row in enumerate(GLYPHS[ch]):
+            for gx, bit in enumerate(row):
+                if bit == "1":
+                    for dy in range(scale):
+                        for dx in range(scale):
+                            pixels.add(((i * 6 + gx) * scale + dx, gy * scale + dy))
+    return pixels, ((len(text) * 6 - 1) * scale, 7 * scale)
+
+
+def lava_texture(name, w, h):
+    """Wavy lava in the frame's own colour with the frame character (0, 1, 2, A) drawn in white,
+    so a screenshot shows which frame is up. Index 255 is white."""
+    color = LAVA_COLORS[name]
+    palette = bytearray(256 * 3)
+    for i in range(255):
+        k = 0.35 + 0.65 * i / 254
+        palette[i * 3:i * 3 + 3] = bytes(int(c * k) for c in color)
+    palette[255 * 3:255 * 3 + 3] = b"\xff\xff\xff"
+    glyph, (gw, gh) = text_mask(name[1].upper(), 3)
+    ox, oy = (w - gw) // 2, (h - gh) // 2
+    mip0 = bytearray(w * h)
+    for y in range(h):
+        for x in range(w):
+            wave = 0.5 + 0.5 * math.sin((x + 4 * math.sin(y * 0.4)) * 0.45)
+            mip0[y * w + x] = 255 if (x - ox, y - oy) in glyph else int(60 + 150 * wave)
+    mips = [bytes(mip0)]
+    for level in range(1, 4):
+        step = 1 << level
+        mips.append(bytes(mip0[(y * step) * w + x * step] for y in range(h >> level) for x in range(w >> level)))
+    return mips, bytes(palette)
+
+
 def textures_lump():
     count = len(TEXTURES)
     header = bytearray(struct.pack("<i", count))
@@ -433,7 +528,10 @@ def textures_lump():
         if not embedded:
             body += name_bytes + struct.pack("<II4I", w, h, 0, 0, 0, 0)
             continue
-        mips = [mip_pixels(i, w, h, level) for level in range(4)]
+        if name in LAVA_COLORS:
+            mips, palette = lava_texture(name, w, h)
+        else:
+            mips, palette = [mip_pixels(i, w, h, level) for level in range(4)], palette_bytes(i)
         mip_offsets = []
         cursor = 40
         for m in mips:
@@ -442,8 +540,8 @@ def textures_lump():
         body += name_bytes + struct.pack("<II4I", w, h, *mip_offsets)
         for m in mips:
             body += m
-        body += struct.pack("<H", 256) + palette_bytes(i) + b"\0\0"
-        checksums[i] = [sum(m) for m in mips] + [sum(palette_bytes(i))]
+        body += struct.pack("<H", 256) + palette + b"\0\0"
+        checksums[i] = [sum(m) for m in mips] + [sum(palette)]
         # Keep each miptex 4-byte aligned like the compilers do.
         while len(body) % 4:
             body += b"\0"
@@ -494,14 +592,51 @@ def grate_texture():
 def write_test_wad(out_dir):
     # The WAD writer is shared with make_test_assets.py, next to this file
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from make_test_assets import write_wad3
+    from make_test_assets import write_wad3, fence_texture
     light, light_pal = tile_texture((200, 196, 180), (40, 38, 34))
     dark, dark_pal = tile_texture((120, 140, 170), (30, 34, 44))
     path = os.path.join(out_dir, "oldsrc_test.wad")
     grate, grate_pal = grate_texture()
+    fence, fence_pal = fence_texture()
     write_wad3(path, [("-0tile", 64, 64, light, light_pal), ("-1tile", 64, 64, dark, dark_pal),
-                      ("{grate", 64, 64, grate, grate_pal)])
+                      ("{grate", 64, 64, grate, grate_pal), ("{fence", 64, 64, bytes(fence), bytes(fence_pal))])
     return path
+
+
+# Sky sides in GoldSrc's file order, each with its own colour
+SKY_SIDES = [("rt", (200, 60, 60)), ("bk", (60, 170, 60)), ("lf", (60, 90, 220)),
+             ("ft", (220, 200, 50)), ("up", (60, 200, 210)), ("dn", (200, 70, 200))]
+
+
+def write_sky(out_dir):
+    """The six sides of the test sky as gfx/env/<SKY_NAME><side>.tga: 128x128, the side's colour
+    with a checker so motion shows, its name in black in the middle and a white bar along the
+    top edge of the image. The first three are 24-bit uncompressed bottom-up, the others
+    32-bit run-length encoded top-down, so both TGA layouts the loader reads are used."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from make_test_assets import write_tga
+    size = 128
+    env = os.path.join(out_dir, "gfx", "env")
+    os.makedirs(env, exist_ok=True)
+    paths = []
+    for index, (side, color) in enumerate(SKY_SIDES):
+        label, (lw, lh) = text_mask(side.upper(), 6)
+        ox, oy = (size - lw) // 2, (size - lh) // 2
+        rgba = bytearray()
+        for y in range(size):
+            for x in range(size):
+                if y < 10:
+                    pixel = (255, 255, 255)
+                elif (x - ox, y - oy) in label:
+                    pixel = (0, 0, 0)
+                else:
+                    k = 1.0 if ((x // 16) + (y // 16)) % 2 else 0.8
+                    pixel = tuple(int(c * k) for c in color)
+                rgba += bytes(pixel) + b"\xff"
+        path = os.path.join(env, SKY_NAME + side + ".tga")
+        write_tga(path, size, size, bytes(rgba), bits=24 if index < 3 else 32, rle=index >= 3, top_down=index >= 3)
+        paths.append(path)
+    return paths
 
 
 def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick"):
@@ -554,7 +689,7 @@ def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick"):
                   visibility=len(extra["visibility"]), nodes=len(b.nodes), texinfo=len(b.texinfos),
                   faces=len(b.faces), lighting=len(b.lighting), clipnodes=len(b.clipnodes), leafs=len(b.leafs),
                   marksurfaces=len(b.marksurfaces), edges=len(b.edges), surfedges=len(b.surfedges),
-                  models=len(extra["models"]), entities=4)
+                  models=len(extra["models"]), entities=extra["entities"].count('"classname"'))
     for k, v in counts.items():
         lines.append(f"count {k} {v}")
     for i, tex in enumerate(TEXTURES):
@@ -614,7 +749,9 @@ def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick"):
     with open(manifest_path, "w", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     wad_path = write_test_wad(out_dir)
-    print(f"wrote {bsp_path} ({len(data)} bytes), {manifest_path} and {wad_path}")
+    sky_paths = write_sky(out_dir)
+    print(f"wrote {bsp_path} ({len(data)} bytes), {manifest_path}, {wad_path} and {len(sky_paths)} sky sides in "
+          f"{os.path.dirname(sky_paths[0])}")
 
 
 if __name__ == "__main__":
@@ -623,9 +760,12 @@ if __name__ == "__main__":
     parser.add_argument("--wall-rendermode", type=int, default=None)
     parser.add_argument("--wall-renderamt", type=int, default=255)
     parser.add_argument("--wall-texture", default="brick")
+    parser.add_argument("--wall-frame", type=int, default=0)
     parser.add_argument("--name", default="test_box")
     args = parser.parse_args()
     keys = ""
     if args.wall_rendermode is not None:
         keys = f'"rendermode" "{args.wall_rendermode}"\n"renderamt" "{args.wall_renderamt}"\n'
+    if args.wall_frame:
+        keys = (keys or '"rendermode" "0"\n') + f'"frame" "{args.wall_frame}"\n'
     write(args.output_dir, args.name, keys, args.wall_texture)
