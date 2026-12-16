@@ -69,7 +69,7 @@ typedef void (*FreeSpriteFunc_a)(SpriteHandle);
 enum CvarFlags : u32
 {
     CVAR_NONE = 0,
-    CVAR_ARCHIVE = 1 << 0,  // saved to config.cfg on quit
+    CVAR_ARCHIVE = 1 << 0,  // saved to config.cfg on quit (ignored with CHEAT or READONLY)
     CVAR_CHEAT = 1 << 1,    // console can only change it while sv_cheats is 1
     CVAR_READONLY = 1 << 2, // console cannot change it, code still can
 };

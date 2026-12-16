@@ -46,7 +46,8 @@ int Cvar_GetInt(const char* name, int fallback = 0);
 // Visits every cvar in name order
 void Cvar_ForEach(const std::function<void(const Cvar&)>& visit);
 
-// Writes 'name "value"' for every CVAR_ARCHIVE cvar, for config.cfg
+// Writes 'name "value"' for every CVAR_ARCHIVE cvar that the console may set (not CHEAT or
+// READONLY), for config.cfg
 void Cvar_WriteArchived(FILE* file);
 
 // Forgets callbacks into game.dll before it is unloaded, so none points into a freed module

@@ -140,7 +140,9 @@ void Cvar_WriteArchived(FILE* file)
 {
 	for (const auto& [key, cvar] : Registry())
 	{
-		if (cvar->flags & CVAR_ARCHIVE)
+		// config.cfg is run like typed commands, which may not set CHEAT (sv_cheats is not saved)
+		// or READONLY cvars: saving them would only print a refusal on every start
+		if ((cvar->flags & CVAR_ARCHIVE) && !(cvar->flags & (CVAR_CHEAT | CVAR_READONLY)))
 		{
 			fprintf(file, "%s \"%s\"\n", cvar->name.c_str(), cvar->value.c_str());
 		}
