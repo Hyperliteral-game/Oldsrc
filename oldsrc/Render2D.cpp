@@ -1,5 +1,6 @@
 #include "Render2D.h"
 #include "AppContext.h"
+#include "FileSystem.h"
 #include "Log.h"
 #include "SprGS.h"
 #include "Texture.h"
@@ -545,8 +546,9 @@ SpriteHandle Render2D_LoadSprite(const char* sprPath)
 		return INVALID_HANDLE;
 	}
 
+	std::vector<uint8_t> fileData;
 	SpriteGS sprite;
-	if (!LoadSprGSFromFile(sprPath, sprite) || sprite.frames.empty())
+	if (!FS_ReadFile(sprPath, fileData) || !ParseSprGS(fileData.data(), fileData.size(), sprite) || sprite.frames.empty())
 	{
 		Log_Printf(LogLevel::Warning, "Sprite %s could not be loaded", sprPath ? sprPath : "(null)");
 		return INVALID_HANDLE;

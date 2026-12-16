@@ -1,5 +1,6 @@
 #include "Console.h"
 #include "Cvar.h"
+#include "FileSystem.h"
 #include "Input.h"
 #include "KeyNames.h"
 #include "Log.h"
@@ -10,8 +11,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
-#include <fstream>
-#include <iterator>
 
 void Console::Init(Input* input)
 {
@@ -407,14 +406,15 @@ void Console::ExecuteBuffer()
 
 bool Console::ExecFile(const std::string& path)
 {
-	std::ifstream file(path, std::ios::binary);
-	if (!file)
+	// Through the file system, so a mod's cfg files override the base game's
+	std::vector<uint8_t> data;
+	if (!FS_ReadFile(path.c_str(), data))
 	{
 		LogError("Couldn't exec " + path);
 		return false;
 	}
 
-	std::string contents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	std::string contents(data.begin(), data.end());
 	Log("Executing " + path);
 	m_commandBuffer.insert(0, contents + "\n");
 	return true;
@@ -426,7 +426,7 @@ void Console::RunStartupConfigs()
 	// file and runs second so it can override it. Neither has to exist.
 	for (const char* name : { "config.cfg", "autoexec.cfg" })
 	{
-		if (std::ifstream(name).good())
+		if (FS_Exists(name))
 		{
 			AddText(std::string("exec ") + name);
 		}
@@ -436,8 +436,9 @@ void Console::RunStartupConfigs()
 
 bool Console::WriteConfig()
 {
-	FILE* file = nullptr;
-	if (fopen_s(&file, "config.cfg", "w") != 0 || !file)
+	// Written to the game folder (the mod's with -game), where it is found first on the next start
+	FILE* file = FS_Open("config.cfg", "w");
+	if (!file)
 	{
 		LogError("Couldn't write config.cfg");
 		return false;

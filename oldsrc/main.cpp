@@ -2,6 +2,7 @@
 #include "Input.h"
 #include "Console.h"
 #include "Cvar.h"
+#include "FileSystem.h"
 #include "Log.h"
 #include "GameModule.h"
 #include "Render2D.h"
@@ -204,6 +205,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		return 1;
 	}
 
+	// Before anything loads a file: -game picks the folders config.cfg and assets come from
+	FS_Init(lpCmdLine);
+
 	AppContext& app = GetAppContext();
 	ParseVideoOptions(lpCmdLine, app);
 	if (!InitApp(app))
@@ -223,6 +227,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	if (app.console)
 	{
 		RegisterEngineCommands(app);
+		FS_RegisterCommands(*app.console);
 	}
 
 	if (!Render2D_Init(app))
@@ -371,6 +376,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	GameHost_Stop();
 	Render2D_Shutdown();
 	FrameTiming_Shutdown();
+	FS_Shutdown();
 	ShutdownApp(app);
 	Log_Write(LogLevel::Info, "Shutdown complete");
 	Log_Shutdown();

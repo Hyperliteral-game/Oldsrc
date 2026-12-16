@@ -71,6 +71,9 @@
     <ClCompile Include="Texture.cpp">
       <Filter>Sources\formats</Filter>
     </ClCompile>
+    <ClCompile Include="FileSystem.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="Render2D.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
@@ -146,6 +149,9 @@
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Screenshot.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="FileSystem.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Input.h">

@@ -158,6 +158,7 @@
     <ClCompile Include="api.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Cvar.cpp" />
+    <ClCompile Include="FileSystem.cpp" />
     <ClCompile Include="Init.cpp" />
     <ClCompile Include="Input.cpp" />
     <ClCompile Include="KeyNames.cpp" />
@@ -185,6 +186,7 @@
     <ClInclude Include="Console.h" />
     <ClInclude Include="Cvar.h" />
     <ClInclude Include="exports_log.h" />
+    <ClInclude Include="FileSystem.h" />
     <ClInclude Include="FrameTiming.h" />
     <ClInclude Include="GameModule.h" />
     <ClInclude Include="Input.h" />

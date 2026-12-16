@@ -1,7 +1,6 @@
 #include "SprGS.h"
 
 #include <cstring>
-#include <fstream>
 
 namespace
 {
@@ -33,28 +32,31 @@ namespace
 	};
 #pragma pack(pop)
 
-	bool ReadExact(std::ifstream& file, void* dst, size_t bytes, size_t fileSize)
+	// Sequential reads from the file's bytes; every read is bounds checked
+	struct ByteReader
+	{
+		const uint8_t* data;
+		size_t size;
+		size_t pos;
+	};
+
+	bool ReadExact(ByteReader& reader, void* dst, size_t bytes)
 	{
 		if (bytes == 0)
 		{
 			return true;
 		}
-		const std::streampos cur = file.tellg();
-		if (cur < 0)
+		if (reader.pos > reader.size || bytes > reader.size - reader.pos)
 		{
 			return false;
 		}
-		const size_t pos = static_cast<size_t>(cur);
-		if (pos > fileSize || bytes > fileSize - pos)
-		{
-			return false;
-		}
-		return static_cast<bool>(file.read(reinterpret_cast<char*>(dst), static_cast<std::streamsize>(bytes)));
+		std::memcpy(dst, reader.data + reader.pos, bytes);
+		reader.pos += bytes;
+		return true;
 	}
 
 	bool ParseSingleFrame(
-		std::ifstream& file,
-		size_t fileSize,
+		ByteReader& reader,
 		const uint8_t palette[256 * 3],
 		bool useAlphaTestMask,
 		bool useIndexAlpha,
@@ -62,7 +64,7 @@ namespace
 		SpriteFrameGS& outFrame)
 	{
 		SprFrameHeader fh = {};
-		if (!ReadExact(file, &fh, sizeof(fh), fileSize))
+		if (!ReadExact(reader, &fh, sizeof(fh)))
 		{
 			return false;
 		}
@@ -73,7 +75,7 @@ namespace
 
 		const size_t pixelCount = static_cast<size_t>(fh.width) * static_cast<size_t>(fh.height);
 		std::vector<uint8_t> indices(pixelCount);
-		if (!ReadExact(file, indices.data(), pixelCount, fileSize))
+		if (!ReadExact(reader, indices.data(), pixelCount))
 		{
 			return false;
 		}
@@ -92,29 +94,16 @@ namespace
 	}
 }
 
-bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
+bool ParseSprGS(const uint8_t* data, size_t size, SpriteGS& outSprite)
 {
-	if (!sprPath || sprPath[0] == '\0')
+	if (!data || size < sizeof(SprHeader) + sizeof(uint16_t))
 	{
 		return false;
 	}
 
-	std::ifstream file(sprPath, std::ios::binary | std::ios::ate);
-	if (!file)
-	{
-		return false;
-	}
-
-	const std::streamsize fileSizeSigned = file.tellg();
-	if (fileSizeSigned < static_cast<std::streamsize>(sizeof(SprHeader) + sizeof(uint16_t)))
-	{
-		return false;
-	}
-	const size_t fileSize = static_cast<size_t>(fileSizeSigned);
-
-	file.seekg(0, std::ios::beg);
+	ByteReader reader = { data, size, 0 };
 	SprHeader header = {};
-	if (!ReadExact(file, &header, sizeof(header), fileSize))
+	if (!ReadExact(reader, &header, sizeof(header)))
 	{
 		return false;
 	}
@@ -125,7 +114,7 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 	}
 
 	uint16_t paletteSize = 0;
-	if (!ReadExact(file, &paletteSize, sizeof(paletteSize), fileSize))
+	if (!ReadExact(reader, &paletteSize, sizeof(paletteSize)))
 	{
 		return false;
 	}
@@ -136,7 +125,7 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 
 	uint8_t palette[256 * 3] = {};
 	const size_t paletteBytes = static_cast<size_t>(paletteSize) * 3u;
-	if (!ReadExact(file, palette, paletteBytes, fileSize))
+	if (!ReadExact(reader, palette, paletteBytes))
 	{
 		return false;
 	}
@@ -157,7 +146,7 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 	for (uint32_t i = 0; i < header.numFrames; ++i)
 	{
 		uint32_t frameType = 0;
-		if (!ReadExact(file, &frameType, sizeof(frameType), fileSize))
+		if (!ReadExact(reader, &frameType, sizeof(frameType)))
 		{
 			return false;
 		}
@@ -165,7 +154,7 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 		if (frameType == 0u) // Single frame
 		{
 			SpriteFrameGS frame;
-			if (!ParseSingleFrame(file, fileSize, palette, useAlphaTestMask, useIndexAlpha, 0.1f, frame))
+			if (!ParseSingleFrame(reader, palette, useAlphaTestMask, useIndexAlpha, 0.1f, frame))
 			{
 				return false;
 			}
@@ -174,13 +163,13 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 		else if (frameType == 1u) // Frame group
 		{
 			SprGroupHeader group = {};
-			if (!ReadExact(file, &group, sizeof(group), fileSize) || group.numFrames == 0)
+			if (!ReadExact(reader, &group, sizeof(group)) || group.numFrames == 0)
 			{
 				return false;
 			}
 
 			std::vector<float> intervals(group.numFrames, 0.1f);
-			if (!ReadExact(file, intervals.data(), sizeof(float) * group.numFrames, fileSize))
+			if (!ReadExact(reader, intervals.data(), sizeof(float) * group.numFrames))
 			{
 				return false;
 			}
@@ -188,7 +177,7 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 			for (uint32_t g = 0; g < group.numFrames; ++g)
 			{
 				SpriteFrameGS frame;
-				if (!ParseSingleFrame(file, fileSize, palette, useAlphaTestMask, useIndexAlpha, intervals[g], frame))
+				if (!ParseSingleFrame(reader, palette, useAlphaTestMask, useIndexAlpha, intervals[g], frame))
 				{
 					return false;
 				}
@@ -203,11 +192,6 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 
 	outSprite = std::move(result);
 	return true;
-}
-
-bool LoadSprGSFromFile(const std::string& sprPath, SpriteGS& outSprite)
-{
-	return LoadSprGSFromFile(sprPath.c_str(), outSprite);
 }
 
 bool CreateSprGSBlendState(

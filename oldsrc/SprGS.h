@@ -3,7 +3,6 @@
 #include "Texture.h"
 
 #include <cstdint>
-#include <string>
 #include <vector>
 
 enum class SprType : uint32_t
@@ -49,8 +48,9 @@ struct SpriteGS
 	std::vector<SpriteFrameGS> frames;
 };
 
-bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite);
-bool LoadSprGSFromFile(const std::string& sprPath, SpriteGS& outSprite);
+// Parses a whole .spr file held in memory (FS_ReadFile hands over the bytes). Every read is
+// bounds checked, so a truncated or corrupt file returns false instead of reading past the end.
+bool ParseSprGS(const uint8_t* data, size_t size, SpriteGS& outSprite);
 
 bool CreateSprGSBlendState(
 	ID3D11Device* device,

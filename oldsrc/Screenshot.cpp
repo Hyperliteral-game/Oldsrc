@@ -1,5 +1,6 @@
 #include "Screenshot.h"
 #include "AppContext.h"
+#include "FileSystem.h"
 #include "Log.h"
 
 #include <cstdio>
@@ -10,14 +11,11 @@ namespace
 	bool g_requested = false;
 	std::string g_requestedName;
 
+	// Inside the game's write folder, so each mod keeps its own screenshots
 	const char* kFolder = "screenshots";
 
-	bool FileExists(const std::string& path)
-	{
-		return GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-	}
-
-	// Keeps the file inside the screenshots folder whatever the name contains
+	// Keeps the file inside the screenshots folder whatever the name contains.
+	// Returns the path relative to the write folder.
 	std::string MakePath(const std::string& requestedName)
 	{
 		std::string name;
@@ -35,7 +33,9 @@ namespace
 				char numbered[32];
 				snprintf(numbered, sizeof(numbered), "shot%04d", i);
 				name = numbered;
-				if (!FileExists(std::string(kFolder) + "\\" + name + ".bmp"))
+				const std::filesystem::path numberedPath = FS_GetWritePath((std::string(kFolder) + "\\" + name + ".bmp").c_str());
+				std::error_code ec;
+				if (numberedPath.empty() || !std::filesystem::exists(numberedPath, ec))
 					break;
 			}
 		}
@@ -47,7 +47,7 @@ namespace
 		return std::string(kFolder) + "\\" + name;
 	}
 
-	bool WriteBmp(const std::string& path, const D3D11_MAPPED_SUBRESOURCE& mapped, UINT width, UINT height, bool sourceIsBgra)
+	bool WriteBmp(const std::filesystem::path& path, const D3D11_MAPPED_SUBRESOURCE& mapped, UINT width, UINT height, bool sourceIsBgra)
 	{
 		// Rows are padded to 4 bytes and stored bottom-up
 		const UINT rowSize = (width * 3u + 3u) & ~3u;
@@ -68,7 +68,7 @@ namespace
 		infoHeader.biSizeImage = imageSize;
 
 		FILE* file = nullptr;
-		if (fopen_s(&file, path.c_str(), "wb") != 0 || !file)
+		if (path.empty() || _wfopen_s(&file, path.c_str(), L"wb") != 0 || !file)
 		{
 			return false;
 		}
@@ -154,16 +154,17 @@ void Screenshot_CaptureIfRequested(AppContext& app)
 	app.context->CopyResource(staging, backBuffer);
 	backBuffer->Release();
 
-	CreateDirectoryA(kFolder, nullptr);
-	const std::string path = MakePath(g_requestedName);
+	// FS_GetWritePath creates the screenshots folder when needed
+	const std::filesystem::path path = FS_GetWritePath(MakePath(g_requestedName).c_str());
+	const std::string shownPath = FS_DisplayPath(path);
 
 	D3D11_MAPPED_SUBRESOURCE mapped = {};
 	if (SUCCEEDED(app.context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped)))
 	{
 		if (WriteBmp(path, mapped, desc.Width, desc.Height, isBgra))
-			Log_Printf(LogLevel::Info, "Wrote %s (%ux%u)", path.c_str(), desc.Width, desc.Height);
+			Log_Printf(LogLevel::Info, "Wrote %s (%ux%u)", shownPath.c_str(), desc.Width, desc.Height);
 		else
-			Log_Printf(LogLevel::Error, "screenshot: could not write %s", path.c_str());
+			Log_Printf(LogLevel::Error, "screenshot: could not write %s", shownPath.c_str());
 		app.context->Unmap(staging, 0);
 	}
 	else

@@ -1,4 +1,5 @@
 #include "WadGS.h"
+#include "FileSystem.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -62,7 +63,14 @@ bool LoadWad3TextureByName(
 		return false;
 	}
 
-	std::ifstream file(wadPath, std::ios::binary | std::ios::ate);
+	// Relative paths are looked up in the game folders, see FileSystem.h
+	const std::filesystem::path fullPath = FS_FindFile(wadPath);
+	if (fullPath.empty())
+	{
+		return false;
+	}
+
+	std::ifstream file(fullPath, std::ios::binary | std::ios::ate);
 	if (!file)
 	{
 		return false;
