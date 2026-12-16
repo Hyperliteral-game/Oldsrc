@@ -156,6 +156,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="api.cpp" />
+    <ClCompile Include="BspGS.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Cvar.cpp" />
     <ClCompile Include="FileSystem.cpp" />
@@ -185,6 +186,7 @@
   <ItemGroup>
     <ClInclude Include="..\shared\api.h" />
     <ClInclude Include="AppContext.h" />
+    <ClInclude Include="BspGS.h" />
     <ClInclude Include="Console.h" />
     <ClInclude Include="Cvar.h" />
     <ClInclude Include="exports_log.h" />
