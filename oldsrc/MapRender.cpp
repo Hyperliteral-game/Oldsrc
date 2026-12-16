@@ -766,7 +766,7 @@ namespace
 	// GoldSrc's gamma tables (BuildGammaTable), evaluated in the pixel shaders instead of baked
 	// into the textures and lightmaps at load time, so changing a cvar shows on the next frame:
 	//   texture  = texel ^ (texgamma / gamma)
-	//   light    = sum of the styles' lightmap ^ lightgamma * style brightness (linear light),
+	//   light    = (sum of the styles' lightmap * style brightness) ^ lightgamma (linear light),
 	//              lifted by the brightness curve, then ^ (1 / gamma)
 	// gamma is clamped to 1.8..3 as in GoldSrc; with the defaults and brightness 0 the lighting
 	// is exactly the lightmap value, and textures come out brighter by texgamma / gamma = 0.8.

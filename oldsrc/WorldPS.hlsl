@@ -51,18 +51,19 @@ float4 main(PSInput input) : SV_TARGET
         clip(texel.a - gAlphaTestRef);
     }
 
-    // The styles of a face add up in linear light, each lightmap scaled by its style's
-    // current brightness
+    // As GoldSrc's R_BuildLightMap, the raw lightmaps of a face are scaled by their style's
+    // current brightness and summed before lightgamma, so a style at half brightness shows half
+    // the light on screen (and matches the studio models' R_LightPoint, which sums raw values)
     float3 light = 0.0f;
     [unroll]
     for (uint i = 0; i < 4; ++i)
     {
         if (input.styleScales[i] > 0.0f)
         {
-            light += pow(max(gLightmap.Sample(gLightmapSampler, float3(input.lightmapUv, i)).rgb, 0.0f), gLightGamma) * input.styleScales[i];
+            light += gLightmap.Sample(gLightmapSampler, float3(input.lightmapUv, i)).rgb * input.styleScales[i];
         }
     }
-    light = LinearLightToScreen(light);
+    light = LinearLightToScreen(pow(max(light, 0.0f), gLightGamma));
     // Overbright as in GoldSrc: a lightmap value of 128 already shows the texture at full
     // brightness and brighter light saturates, so the lighting is doubled and clamped
     light = saturate(light * 2.0f);
