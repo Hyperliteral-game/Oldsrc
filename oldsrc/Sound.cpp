@@ -27,6 +27,14 @@ namespace
 	// thread holds pointers to each channel's sound and data source while it plays.
 	constexpr int kMaxChannels = 64;
 
+	// A channel handle is the channel's index + 1 in the low bits (0 is never valid) and its
+	// generation above. 24 generation bits let a handle the game kept after its sound ended
+	// match a later sound only after 16 million reuses of that channel, not 65536.
+	constexpr u32 kChannelIndexBits = 8;
+	constexpr u32 kChannelIndexMask = (1u << kChannelIndexBits) - 1u;
+	constexpr u32 kGenerationMask = 0xFFFFFFFFu >> kChannelIndexBits;
+	static_assert(kMaxChannels <= static_cast<int>(kChannelIndexMask), "channel index + 1 must fit the handle's index bits");
+
 	struct SoundSample
 	{
 		std::string name; // as cached: lower case, '/' separators, with extension
@@ -36,7 +44,7 @@ namespace
 	struct Channel
 	{
 		bool active = false;
-		u16 generation = 1;
+		u32 generation = 1; // kGenerationMask bits
 		u32 sample = 0;
 		bool gameOwned = false;
 		bool looping = false;
@@ -146,20 +154,20 @@ namespace
 		return static_cast<int>(index);
 	}
 
-	u32 MakeChannelHandle(int index, u16 generation)
+	u32 MakeChannelHandle(int index, u32 generation)
 	{
-		return (static_cast<u32>(generation) << 16) | static_cast<u32>(index + 1);
+		return (generation << kChannelIndexBits) | static_cast<u32>(index + 1);
 	}
 
 	Channel* LookupChannel(SoundChannelHandle handle)
 	{
-		const u32 index = handle & 0xFFFFu;
+		const u32 index = handle & kChannelIndexMask;
 		if (index == 0u || index > static_cast<u32>(kMaxChannels))
 		{
 			return nullptr;
 		}
 		Channel& channel = g_channels[index - 1u];
-		if (!channel.active || channel.generation != static_cast<u16>(handle >> 16))
+		if (!channel.active || channel.generation != (handle >> kChannelIndexBits))
 		{
 			return nullptr;
 		}
@@ -216,7 +224,7 @@ namespace
 		ma_audio_buffer_ref_uninit(&channel.source);
 		channel.active = false;
 		// Every handle to this use of the channel goes stale
-		++channel.generation;
+		channel.generation = (channel.generation + 1u) & kGenerationMask;
 	}
 
 	void ApplyGains(Channel& channel)
