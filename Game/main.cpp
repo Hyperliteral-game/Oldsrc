@@ -5,7 +5,8 @@ EngineAPI* api = nullptr;
 
 // The sprite demo in triangle.cpp is the current game content.
 bool InitTriangle();
-void RenderTriangle(float dt);
+void UpdateTriangle(float dt);
+void RenderTriangle(float alpha);
 void ShutdownTriangle();
 
 extern "C" DLL_EXPORT void GetGameInfo(GameInfo* outInfo)
@@ -24,9 +25,17 @@ extern "C" DLL_EXPORT bool Game_Init(EngineAPI* engineApi)
 	return InitTriangle();
 }
 
-extern "C" DLL_EXPORT void Game_Frame(float dt)
+// Game logic: called at a fixed rate (dt is always the same), possibly several times per frame
+extern "C" DLL_EXPORT void Game_Update(float dt)
 {
-	RenderTriangle(dt);
+	UpdateTriangle(dt);
+}
+
+// Drawing: once per rendered frame. alpha (0..1) is how far real time is past the last update,
+// for interpolating moving things between their previous and current state.
+extern "C" DLL_EXPORT void Game_Render(float alpha)
+{
+	RenderTriangle(alpha);
 }
 
 extern "C" DLL_EXPORT void Game_Shutdown()

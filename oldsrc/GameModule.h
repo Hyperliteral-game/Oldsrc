@@ -19,7 +19,9 @@ bool GameHost_Start(EngineAPI* engineApi);
 // Checks Game.dll for changes at most every half second and reloads it when needed.
 void GameHost_Poll(double now);
 
-void GameHost_Frame(float dt);
+// Run Game_Update / Game_Render when a game is loaded (none can be after a failed reload).
+void GameHost_Update(float fixedDt);
+void GameHost_Render(float alpha);
 
 // Shuts down and unloads the game and deletes its copy.
 void GameHost_Stop();

@@ -4,9 +4,11 @@
 #include "Log.h"
 #include "GameModule.h"
 #include "Render2D.h"
+#include "FrameTiming.h"
 #include <defines.h>
 #include <windows.h>
 #include <api.h>
+#include <cmath>
 #include <cstdio>
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
@@ -74,6 +76,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	Log_Write(LogLevel::Info, "Game initialized");
 
 	double lastTime = glfwGetTime();
+	double tickAccumulator = 0.0;
 
 	while (!glfwWindowShouldClose(app.g_window))
 	{
@@ -106,8 +109,23 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 		GameHost_Poll(now);
 
+		// Fixed timestep: run as many whole game ticks as real time allows, carry the rest over
+		tickAccumulator += deltaTime;
+		int ticks = 0;
+		while (tickAccumulator >= kGameTickSeconds && ticks < kMaxGameTicksPerFrame)
+		{
+			GameHost_Update(static_cast<float>(kGameTickSeconds));
+			tickAccumulator -= kGameTickSeconds;
+			++ticks;
+		}
+		if (tickAccumulator >= kGameTickSeconds)
+		{
+			// Too far behind: drop the backlog (keeping the phase) instead of spiralling
+			tickAccumulator = fmod(tickAccumulator, kGameTickSeconds);
+		}
+
 		Render2D_BeginFrame();
-		GameHost_Frame(deltaTime);
+		GameHost_Render(static_cast<float>(tickAccumulator / kGameTickSeconds));
 
 		if (app.context && app.renderTargetView)
 		{
@@ -133,12 +151,14 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 		if (app.swapChain)
 		{
-			app.swapChain->Present(1, 0);
+			app.swapChain->Present(FrameTiming_GetSyncInterval(), 0);
 		}
+		FrameTiming_LimitFrameRate();
 	}
 
 	GameHost_Stop();
 	Render2D_Shutdown();
+	FrameTiming_Shutdown();
 	ShutdownApp(app);
 	Log_Write(LogLevel::Info, "Shutdown complete");
 	Log_Shutdown();

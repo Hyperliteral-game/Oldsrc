@@ -84,7 +84,7 @@ struct EngineAPI
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
 // game.dll built against another version instead of calling through a stale layout.
-constexpr u32 ENGINE_API_VERSION = 2;
+constexpr u32 ENGINE_API_VERSION = 3;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 struct GameInfo
@@ -96,7 +96,8 @@ struct GameInfo
 // Exports every game.dll must provide (extern "C", looked up by name).
 typedef void (*GetGameInfoFunc)(GameInfo*);   // "GetGameInfo"
 typedef bool (*GameInitFunc)(EngineAPI*);     // "Game_Init": once after load, false aborts
-typedef void (*GameFrameFunc)(float);         // "Game_Frame": once per frame, dt in seconds
+typedef void (*GameUpdateFunc)(float);        // "Game_Update": game logic, 0..N times per frame at a fixed dt
+typedef void (*GameRenderFunc)(float);        // "Game_Render": once per frame, alpha = fraction of a tick since the last update
 typedef void (*GameShutdownFunc)();           // "Game_Shutdown": before the dll is unloaded
 
 extern EngineAPI* api;

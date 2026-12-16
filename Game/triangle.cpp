@@ -83,8 +83,8 @@ bool InitTriangle()
 	return true;
 }
 
-// dt comes from the engine, already clamped after stalls
-void RenderTriangle(float dt)
+// Fixed-rate game tick from the engine
+void UpdateTriangle(float dt)
 {
 	if (g_sprite != INVALID_HANDLE && g_frameCount > 1u)
 	{
@@ -97,6 +97,11 @@ void RenderTriangle(float dt)
 			interval = api->GetSpriteFrameInterval_a(g_sprite, g_currentFrame);
 		}
 	}
+}
+
+void RenderTriangle(float alpha)
+{
+	(void)alpha; // Sprite frames switch discretely, nothing to interpolate
 
 	// Centered, half the screen tall, keeping the image's aspect ratio
 	i32 screenWidth = 0;

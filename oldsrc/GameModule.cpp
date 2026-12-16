@@ -12,7 +12,8 @@ namespace
 		HMODULE dll = nullptr;
 		std::wstring path; // The copy that is actually loaded
 		GameInitFunc init = nullptr;
-		GameFrameFunc frame = nullptr;
+		GameUpdateFunc update = nullptr;
+		GameRenderFunc render = nullptr;
 		GameShutdownFunc shutdown = nullptr;
 	};
 
@@ -131,13 +132,14 @@ namespace
 		}
 
 		module.init = reinterpret_cast<GameInitFunc>(GetProcAddress(dll, "Game_Init"));
-		module.frame = reinterpret_cast<GameFrameFunc>(GetProcAddress(dll, "Game_Frame"));
+		module.update = reinterpret_cast<GameUpdateFunc>(GetProcAddress(dll, "Game_Update"));
+		module.render = reinterpret_cast<GameRenderFunc>(GetProcAddress(dll, "Game_Render"));
 		module.shutdown = reinterpret_cast<GameShutdownFunc>(GetProcAddress(dll, "Game_Shutdown"));
-		if (!module.init || !module.frame || !module.shutdown)
+		if (!module.init || !module.update || !module.render || !module.shutdown)
 		{
 			if (reportErrors)
 			{
-				Log_Write(LogLevel::Error, "Game.dll is missing Game_Init, Game_Frame or Game_Shutdown");
+				Log_Write(LogLevel::Error, "Game.dll is missing Game_Init, Game_Update, Game_Render or Game_Shutdown");
 			}
 			FreeLibrary(dll);
 			module = GameModule{};
@@ -290,11 +292,19 @@ void GameHost_Poll(double now)
 	Reload(writeTime);
 }
 
-void GameHost_Frame(float dt)
+void GameHost_Update(float fixedDt)
 {
 	if (g_game.dll)
 	{
-		g_game.frame(dt);
+		g_game.update(fixedDt);
+	}
+}
+
+void GameHost_Render(float alpha)
+{
+	if (g_game.dll)
+	{
+		g_game.render(alpha);
 	}
 }
 
