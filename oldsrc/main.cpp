@@ -123,11 +123,15 @@ namespace
 				command.clear();
 			};
 
-		for (const std::string& token : Console::Tokenize(commandLine ? commandLine : ""))
+		std::vector<bool> quoted;
+		const std::vector<std::string> tokens = Console::Tokenize(commandLine ? commandLine : "", &quoted);
+		for (size_t i = 0; i < tokens.size(); ++i)
 		{
-			const bool isCommand = token.size() > 1 && token[0] == '+';
+			const std::string& token = tokens[i];
+			// A quoted token is always an argument, so +bind mouse1 "+attack" keeps its "+attack"
+			const bool isCommand = !quoted[i] && token.size() > 1 && token[0] == '+';
 			// "-name" ends a command, "-1" is a negative number argument
-			const bool isOption = token.size() > 1 && token[0] == '-' && !(std::isdigit(static_cast<unsigned char>(token[1])) || token[1] == '.');
+			const bool isOption = !quoted[i] && token.size() > 1 && token[0] == '-' && !(std::isdigit(static_cast<unsigned char>(token[1])) || token[1] == '.');
 			if (isCommand)
 			{
 				flush();
@@ -141,9 +145,8 @@ namespace
 			}
 			else if (!command.empty())
 			{
-				// Re-quote arguments that the command buffer would otherwise split
-				const bool needsQuotes = token.empty() || token.find_first_of(" \t;") != std::string::npos;
-				command += needsQuotes ? " \"" + token + "\"" : " " + token;
+				// Re-quote arguments that the command buffer would otherwise split or cut at "//"
+				command += " " + Console::QuoteArgument(token);
 			}
 		}
 		flush();

@@ -449,7 +449,11 @@ bool Console::WriteConfig()
 	fputs("unbindall\n", file);
 	for (const auto& [key, command] : m_binds)
 	{
-		fprintf(file, "bind \"%s\" \"%s\"\n", KeyNames_ToName(key).c_str(), command.c_str());
+		// Quotes cannot nest, so a command that holds quoted arguments is written unquoted; bind
+		// joins its tokens back up with the same quotes. (Such a command must not also contain
+		// a ';' outside its quotes: that has no written form a cfg line can carry.)
+		const bool hasQuotes = command.find('"') != std::string::npos;
+		fprintf(file, hasQuotes ? "bind \"%s\" %s\n" : "bind \"%s\" \"%s\"\n", KeyNames_ToName(key).c_str(), command.c_str());
 	}
 	Cvar_WriteArchived(file);
 	fclose(file);
@@ -483,10 +487,15 @@ void Console::RegisterBindCommands()
 					: "\"" + KeyNames_ToName(key) + "\" is not bound");
 				return;
 			}
-			// bind k "a; b" arrives as one token; bind k echo hi as several, joined back up
+			// bind k "a; b" arrives as one token and is stored as is; bind k echo "a b" arrives
+			// as several, joined back up with the quotes they need so it still runs as typed
 			std::string command = args[2];
-			for (size_t i = 3; i < args.size(); ++i)
-				command += " " + args[i];
+			if (args.size() > 3)
+			{
+				command = QuoteArgument(args[2]);
+				for (size_t i = 3; i < args.size(); ++i)
+					command += " " + QuoteArgument(args[i]);
+			}
 			m_binds[key] = command;
 		}, "Bind a key to a command: bind <key> <command>");
 
@@ -622,9 +631,11 @@ bool Console::HandleCvarCommand(const std::vector<std::string>& tokens)
 	return true;
 }
 
-std::vector<std::string> Console::Tokenize(const std::string& input)
+std::vector<std::string> Console::Tokenize(const std::string& input, std::vector<bool>* outQuoted)
 {
 	std::vector<std::string> tokens;
+	if (outQuoted)
+		outQuoted->clear();
 	const size_t size = input.size();
 	size_t i = 0;
 	while (i < size)
@@ -642,6 +653,8 @@ std::vector<std::string> Console::Tokenize(const std::string& input)
 				close = size;
 			tokens.push_back(input.substr(i + 1, close - i - 1));
 			i = close + 1;
+			if (outQuoted)
+				outQuoted->push_back(true);
 		}
 		else
 		{
@@ -649,9 +662,18 @@ std::vector<std::string> Console::Tokenize(const std::string& input)
 			while (i < size && !std::isspace(static_cast<unsigned char>(input[i])) && input[i] != '"')
 				++i;
 			tokens.push_back(input.substr(start, i - start));
+			if (outQuoted)
+				outQuoted->push_back(false);
 		}
 	}
 	return tokens;
+}
+
+std::string Console::QuoteArgument(const std::string& argument)
+{
+	const bool needsQuotes = argument.empty() || argument.find_first_of(" \t;") != std::string::npos ||
+		argument.find("//") != std::string::npos;
+	return needsQuotes ? "\"" + argument + "\"" : argument;
 }
 
 int Console::InputCallbackStub(ImGuiInputTextCallbackData* data)

@@ -56,8 +56,13 @@ public:
 	bool IsOpen() const { return m_isOpen; }
 	void SetOpen(bool open);
 
-	// Splits on whitespace; "double quoted text" is one argument (quotes removed)
-	static std::vector<std::string> Tokenize(const std::string& input);
+	// Splits on whitespace; "double quoted text" is one argument (quotes removed).
+	// outQuoted, if given, receives for each token whether it was written in quotes.
+	static std::vector<std::string> Tokenize(const std::string& input, std::vector<bool>* outQuoted = nullptr);
+
+	// Puts quotes around an argument that the command buffer would otherwise split or cut
+	// (empty, whitespace, ';' or "//"), for rebuilding a command line from Tokenize's output
+	static std::string QuoteArgument(const std::string& argument);
 
 private:
 	struct LogEntry
