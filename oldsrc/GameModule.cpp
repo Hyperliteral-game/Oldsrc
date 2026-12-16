@@ -3,7 +3,11 @@
 #include "Log.h"
 #include "Render2D.h"
 
+#include <cstring>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -52,6 +56,132 @@ namespace
 		return true;
 	}
 
+	// File offset of an RVA, or 0 if no section holds rva + size bytes
+	size_t RvaToFileOffset(const std::vector<uint8_t>& image, const IMAGE_NT_HEADERS64& nt, size_t sectionsOffset, DWORD rva, DWORD size)
+	{
+		for (WORD i = 0; i < nt.FileHeader.NumberOfSections; ++i)
+		{
+			const size_t at = sectionsOffset + i * sizeof(IMAGE_SECTION_HEADER);
+			if (at + sizeof(IMAGE_SECTION_HEADER) > image.size())
+			{
+				return 0;
+			}
+			IMAGE_SECTION_HEADER section;
+			std::memcpy(&section, image.data() + at, sizeof(section));
+			if (rva >= section.VirtualAddress && rva - section.VirtualAddress + size <= section.SizeOfRawData)
+			{
+				const size_t offset = section.PointerToRawData + static_cast<size_t>(rva - section.VirtualAddress);
+				return offset + size <= image.size() ? offset : 0;
+			}
+		}
+		return 0;
+	}
+
+	// A debugger attached to the engine opens the PDB that the loaded dll names, and keeps it
+	// open. If that were Game.pdb, the next link of Game would fail to write it (LNK1201) and hot
+	// reload would stop working exactly while debugging. So each copy gets its own copy of the
+	// PDB, and the copy's CodeView record is pointed at it. Only the file name is written: it
+	// always fits in place of the original full path, and debuggers look for it next to the dll.
+	void GiveCopyItsOwnPdb(const std::wstring& dllCopyPath, const std::wstring& pdbCopyPath)
+	{
+		std::vector<uint8_t> image;
+		{
+			std::ifstream file(dllCopyPath, std::ios::binary);
+			if (!file)
+			{
+				return;
+			}
+			image.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+		}
+
+		IMAGE_DOS_HEADER dos;
+		IMAGE_NT_HEADERS64 nt;
+		if (image.size() < sizeof(dos))
+		{
+			return;
+		}
+		std::memcpy(&dos, image.data(), sizeof(dos));
+		const size_t ntOffset = static_cast<size_t>(dos.e_lfanew);
+		if (dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew < 0 || ntOffset + sizeof(nt) > image.size())
+		{
+			return;
+		}
+		std::memcpy(&nt, image.data() + ntOffset, sizeof(nt));
+		if (nt.Signature != IMAGE_NT_SIGNATURE || nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+			nt.OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_DEBUG)
+		{
+			return;
+		}
+		const size_t sectionsOffset = ntOffset + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader;
+		const IMAGE_DATA_DIRECTORY debugDir = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG];
+		const size_t dirOffset = RvaToFileOffset(image, nt, sectionsOffset, debugDir.VirtualAddress, debugDir.Size);
+		if (debugDir.Size == 0 || dirOffset == 0)
+		{
+			return;
+		}
+
+		// RSDS record: signature, GUID, age, then the null-terminated UTF-8 PDB path
+		constexpr size_t kPathOffset = 4 + 16 + 4;
+		for (size_t i = 0; i < debugDir.Size / sizeof(IMAGE_DEBUG_DIRECTORY); ++i)
+		{
+			IMAGE_DEBUG_DIRECTORY entry;
+			std::memcpy(&entry, image.data() + dirOffset + i * sizeof(entry), sizeof(entry));
+			const size_t record = entry.PointerToRawData;
+			if (entry.Type != IMAGE_DEBUG_TYPE_CODEVIEW || entry.SizeOfData <= kPathOffset ||
+				record + entry.SizeOfData > image.size() || std::memcmp(image.data() + record, "RSDS", 4) != 0)
+			{
+				continue;
+			}
+
+			char* path = reinterpret_cast<char*>(image.data() + record + kPathOffset);
+			const size_t capacity = entry.SizeOfData - kPathOffset;
+			const std::string originalPdb(path, strnlen(path, capacity));
+			const std::wstring copyName = pdbCopyPath.substr(pdbCopyPath.find_last_of(L"\\/") + 1u);
+			std::string newName; // Game_loaded_<n>.pdb is plain ASCII
+			for (const wchar_t c : copyName)
+			{
+				newName += static_cast<char>(c);
+			}
+			if (originalPdb.empty() || newName.size() >= capacity)
+			{
+				return;
+			}
+
+			// The original path is where the linker wrote it; fall back to the dll's folder
+			std::wstring source;
+			const int length = MultiByteToWideChar(CP_UTF8, 0, originalPdb.c_str(), -1, nullptr, 0);
+			if (length > 0)
+			{
+				source.resize(static_cast<size_t>(length));
+				MultiByteToWideChar(CP_UTF8, 0, originalPdb.c_str(), -1, source.data(), length);
+				source.resize(static_cast<size_t>(length - 1));
+			}
+			if (source.empty() || GetFileAttributesW(source.c_str()) == INVALID_FILE_ATTRIBUTES)
+			{
+				source = g_binDir + source.substr(source.find_last_of(L"\\/") + 1u);
+			}
+			if (!CopyFileW(source.c_str(), pdbCopyPath.c_str(), FALSE))
+			{
+				return; // No symbols for this copy, nothing worse
+			}
+
+			std::memset(path, 0, capacity);
+			std::memcpy(path, newName.c_str(), newName.size());
+			std::ofstream out(dllCopyPath, std::ios::binary | std::ios::trunc);
+			out.write(reinterpret_cast<const char*>(image.data()), static_cast<std::streamsize>(image.size()));
+			if (!out)
+			{
+				DeleteFileW(pdbCopyPath.c_str());
+			}
+			return;
+		}
+	}
+
+	std::wstring PdbPathOf(const std::wstring& dllPath)
+	{
+		return dllPath.substr(0, dllPath.size() - 4) + L".pdb";
+	}
+
 	// Copies Game.dll to the first free Game_loaded_<n>.dll. A slot can be taken by another
 	// running engine instance, whose copy is locked, so keep looking.
 	bool CopyGameDll(std::wstring& outPath)
@@ -66,6 +196,7 @@ namespace
 			}
 			if (CopyFileW(g_sourcePath.c_str(), path.c_str(), FALSE))
 			{
+				GiveCopyItsOwnPdb(path, PdbPathOf(path));
 				g_nextCopyIndex = (index + 1u) % kMaxCopySlots;
 				outPath = path;
 				return true;
@@ -75,20 +206,23 @@ namespace
 	}
 
 	// Removes copies left behind by a previous run that did not shut down cleanly.
-	// Copies still loaded by another engine instance are locked and stay.
+	// Copies still loaded by another engine instance (or PDBs a debugger holds) are locked and stay.
 	void DeleteStaleCopies()
 	{
-		WIN32_FIND_DATAW found = {};
-		HANDLE find = FindFirstFileW((g_binDir + L"Game_loaded_*.dll").c_str(), &found);
-		if (find == INVALID_HANDLE_VALUE)
+		for (const wchar_t* pattern : { L"Game_loaded_*.dll", L"Game_loaded_*.pdb" })
 		{
-			return;
+			WIN32_FIND_DATAW found = {};
+			HANDLE find = FindFirstFileW((g_binDir + pattern).c_str(), &found);
+			if (find == INVALID_HANDLE_VALUE)
+			{
+				continue;
+			}
+			do
+			{
+				DeleteFileW((g_binDir + found.cFileName).c_str());
+			} while (FindNextFileW(find, &found));
+			FindClose(find);
 		}
-		do
-		{
-			DeleteFileW((g_binDir + found.cFileName).c_str());
-		} while (FindNextFileW(find, &found));
-		FindClose(find);
 	}
 
 	// Loads the dll, resolves every export and compares its GameInfo with this engine.
@@ -161,6 +295,8 @@ namespace
 		{
 			FreeLibrary(module.dll);
 			DeleteFileW(module.path.c_str());
+			// Fails while a debugger still holds it; DeleteStaleCopies gets it on the next start
+			DeleteFileW(PdbPathOf(module.path).c_str());
 		}
 		module = GameModule{};
 	}
@@ -202,6 +338,7 @@ namespace
 		if (!LoadModule(outModule, copyPath, reportErrors))
 		{
 			DeleteFileW(copyPath.c_str());
+			DeleteFileW(PdbPathOf(copyPath).c_str());
 			return LoadResult::Rejected;
 		}
 		return LoadResult::Loaded;
