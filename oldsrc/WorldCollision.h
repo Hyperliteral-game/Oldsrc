@@ -4,7 +4,7 @@
 // movement and the game's traces (EngineAPI TraceLine_a, TraceHull_a, TraceBox_a and
 // PointContents_a).
 //
-// Hook points for the entity system:
+// Hook point for the entity system:
 //
 //   World_SetSolidsProvider: which brush models besides the world (model 0) block movement and
 //     traces, each with its model index, origin, angles and owner. The entity system gives its
@@ -13,12 +13,8 @@
 //     the world's owner to worldspawn's handle. It is asked again for every trace, so it can
 //     change at any time. Without a provider only the world blocks.
 //
-//   World_SetTouchTriggers: called after every player movement command with the player's box
-//     in world space (absolute mins and maxs), to touch the triggers it overlaps. Default:
-//     none, as there are no trigger entities yet.
-//
 // Results name what was hit by its index in that list: 0 is the world, n the n-th solid the
-// provider returned (1-based), so the entity system can map it back to its entity.
+// provider returned (1-based); World_SolidOwner maps it back to its owner.
 
 #include "Collision.h"
 
@@ -29,14 +25,9 @@
 
 // world arrives as model 0 at the origin with owner 0; outSolids arrives empty
 using WorldSolidsProvider = std::function<void(CollisionSolid& world, std::vector<CollisionSolid>& outSolids)>;
-using WorldTouchTriggersFunc = std::function<void(const float absMins[3], const float absMaxs[3])>;
 
 // An empty function restores the default
 void World_SetSolidsProvider(WorldSolidsProvider provider);
-void World_SetTouchTriggers(WorldTouchTriggersFunc touchTriggers);
-
-// Calls the touch triggers hook, if there is one
-void World_TouchTriggers(const float absMins[3], const float absMaxs[3]);
 
 // Traces a hull (COLLISION_HULL_*) through the world and the solids. Without a map nothing is
 // hit: fraction 1 at end, and false is returned.

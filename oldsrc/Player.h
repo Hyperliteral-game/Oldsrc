@@ -9,6 +9,11 @@
 // client running at 100 frames per second sends them; the eye is interpolated between commands,
 // so it moves smoothly at any frame rate.
 //
+// The player is entity 1 of the entity system: after every command that entity takes the
+// player's position, velocity and box and touches the triggers the box is in, and the solid
+// entities the move ran into or stands on are touched (EntityWorld_MovePlayer and
+// EntityWorld_PlayerImpact).
+//
 // Cvars: sv_gravity, sv_stopspeed, sv_maxspeed, sv_accelerate, sv_airaccelerate, sv_friction,
 // edgefriction, sv_stepsize, sv_maxvelocity (movement), cl_forwardspeed, cl_backspeed,
 // cl_sidespeed, cl_upspeed, cl_movespeedkey (how fast the buttons ask to move).

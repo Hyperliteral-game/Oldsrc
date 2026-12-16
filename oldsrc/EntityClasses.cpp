@@ -86,12 +86,12 @@ namespace
 		}
 	}
 
-	// The camera stands in for it until player movement exists (see EntityWorld.cpp)
+	// Moved by the player module (Player.cpp through EntityWorld_MovePlayer), not by the entity tick
 	void SpawnPlayer(Entity& self)
 	{
 		self.flags |= FL_CLIENT;
 		self.solid = SOLID_SLIDEBOX;
-		self.movetype = MOVETYPE_NOCLIP;
+		self.movetype = MOVETYPE_WALK;
 		self.health = 100.0f;
 		self.effects |= EF_NODRAW;
 		Entity_SetSize(self, kPlayerMins, kPlayerMaxs);

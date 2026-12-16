@@ -31,7 +31,6 @@ namespace
 
 	MapData* g_mapData = nullptr;
 	FgdDatabase g_fgd;
-	bool g_cameraDrivesPlayer = true;
 	// Frames of each sprite asked for, so env_sprites sharing one file read it once
 	std::map<std::string, int> g_spriteFrameCounts;
 
@@ -440,9 +439,30 @@ bool EntityWorld_GetSpawnPoint(float outOrigin[3], float outAngles[3])
 	return true;
 }
 
-void EntityWorld_SetCameraDrivesPlayer(bool drives)
+void EntityWorld_MovePlayer(const float origin[3], const float angles[3], const float velocity[3],
+	const float mins[3], const float maxs[3], bool noclip)
 {
-	g_cameraDrivesPlayer = drives;
+	Entity* player = g_mapData ? Entity_ByIndex(ENTITY_PLAYER) : nullptr;
+	if (!player)
+	{
+		return;
+	}
+	std::memcpy(player->angles, angles, sizeof(player->angles));
+	std::memcpy(player->velocity, velocity, sizeof(player->velocity));
+	player->movetype = noclip ? MOVETYPE_NOCLIP : MOVETYPE_WALK;
+	Entity_SetSize(*player, mins, maxs);
+	Entity_SetOrigin(*player, origin);
+	Entity_TouchTriggers(*player);
+}
+
+void EntityWorld_PlayerImpact(EntityHandle solid)
+{
+	Entity* player = g_mapData ? Entity_ByIndex(ENTITY_PLAYER) : nullptr;
+	Entity* other = Entity_FromHandle(solid);
+	if (player && other && other != player)
+	{
+		Entity_Impact(*player, *other);
+	}
 }
 
 void EntityWorld_Tick(float dt)
@@ -450,15 +470,6 @@ void EntityWorld_Tick(float dt)
 	if (!g_mapData)
 	{
 		return;
-	}
-	if (Entity* player = Entity_ByIndex(ENTITY_PLAYER); player && g_cameraDrivesPlayer)
-	{
-		// Until there is player movement the camera is the player: its position with the
-		// player's box around it walks into triggers
-		const CameraState& camera = Camera_Get();
-		std::memcpy(player->angles, camera.angles, sizeof(player->angles));
-		Entity_SetOrigin(*player, camera.origin);
-		Entity_TouchTriggers(*player);
 	}
 	Entity_RunFrame(dt);
 }

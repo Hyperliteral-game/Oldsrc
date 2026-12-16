@@ -7,7 +7,6 @@
 namespace
 {
 	WorldSolidsProvider g_solidsProvider;
-	WorldTouchTriggersFunc g_touchTriggers;
 	// Reused between traces so a trace does not allocate
 	std::vector<CollisionSolid> g_solids;
 	std::vector<CollisionSolid> g_provided;
@@ -64,17 +63,6 @@ namespace
 void World_SetSolidsProvider(WorldSolidsProvider provider)
 {
 	g_solidsProvider = std::move(provider);
-}
-
-void World_SetTouchTriggers(WorldTouchTriggersFunc touchTriggers)
-{
-	g_touchTriggers = std::move(touchTriggers);
-}
-
-void World_TouchTriggers(const float absMins[3], const float absMaxs[3])
-{
-	if (g_touchTriggers)
-		g_touchTriggers(absMins, absMaxs);
 }
 
 bool World_Trace(int hull, const float start[3], const float end[3], CollisionTrace& out)

@@ -2,12 +2,15 @@
 #include "Camera.h"
 #include "Console.h"
 #include "Cvar.h"
+#include "EntityWorld.h"
 #include "Log.h"
 #include "Map.h"
 #include "PlayerMove.h"
 #include "WorldCollision.h"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace
 {
@@ -44,6 +47,9 @@ namespace
 	// Where the last command started, for interpolating the eye between commands
 	float g_previousOrigin[3] = {};
 	float g_previousViewHeight = PLAYER_VIEW_HEIGHT;
+	// Entities the last command ran into or stood on (owners from WorldCollision), touched
+	// after the move as GoldSrc's touch list is, so a touch cannot change the world mid-move
+	std::vector<uint32_t> g_touchedSolids;
 
 	float Value(const Cvar* cvar, float fallback)
 	{
@@ -91,6 +97,14 @@ namespace
 		return cmd;
 	}
 
+	// The player entity follows the player, and touches the triggers its box is in
+	void SyncEntity()
+	{
+		const CameraState& camera = Camera_Get();
+		EntityWorld_MovePlayer(g_player.origin, camera.angles, g_player.velocity,
+			kCollisionHullMins[g_player.hull], kCollisionHullMaxs[g_player.hull], false);
+	}
+
 	// Puts the player under the camera's eye, standing if it fits there, else crouching (setpos
 	// into a low space), else at the nearest free spot
 	void PlaceAtCamera()
@@ -119,6 +133,7 @@ namespace
 		g_accumulator = 0.0;
 		g_placed = true;
 		g_seenTeleports = Camera_GetTeleportCount();
+		SyncEntity();
 	}
 
 	void RunCommand()
@@ -127,15 +142,12 @@ namespace
 			g_previousOrigin[i] = g_player.origin[i];
 		g_previousViewHeight = g_player.viewHeight;
 
+		g_touchedSolids.clear();
 		PlayerMove_Run(g_player, BuildCommand(), CurrentVars(), g_world);
 
-		float absMins[3], absMaxs[3];
-		for (int i = 0; i < 3; ++i)
-		{
-			absMins[i] = g_player.origin[i] + kCollisionHullMins[g_player.hull][i];
-			absMaxs[i] = g_player.origin[i] + kCollisionHullMaxs[g_player.hull][i];
-		}
-		World_TouchTriggers(absMins, absMaxs);
+		SyncEntity();
+		for (const uint32_t solid : g_touchedSolids)
+			EntityWorld_PlayerImpact(solid);
 	}
 }
 
@@ -161,6 +173,13 @@ void Player_RegisterCommands(Console& console)
 		{
 			World_Trace(hull, start, end, out);
 		};
+	g_world.touched = [](const CollisionTrace& trace)
+		{
+			// Owners are only valid right after the trace that hit them
+			const uint32_t owner = World_SolidOwner(trace.hitSolid);
+			if (owner != 0 && std::find(g_touchedSolids.begin(), g_touchedSolids.end(), owner) == g_touchedSolids.end())
+				g_touchedSolids.push_back(owner);
+		};
 
 	console.RegisterCommand("noclip", [](const std::vector<std::string>&)
 		{
@@ -183,6 +202,12 @@ void Player_Update(float deltaTime)
 	}
 	if (g_noclip)
 	{
+		// The flying camera is the player: its entity follows the eye and still touches triggers
+		const CameraState& camera = Camera_Get();
+		const float origin[3] = { camera.origin[0], camera.origin[1], camera.origin[2] - PLAYER_VIEW_HEIGHT };
+		const float stopped[3] = {};
+		EntityWorld_MovePlayer(origin, camera.angles, stopped,
+			kCollisionHullMins[COLLISION_HULL_STANDING], kCollisionHullMaxs[COLLISION_HULL_STANDING], true);
 		return;
 	}
 	if (!g_placed || Camera_GetTeleportCount() != g_seenTeleports)

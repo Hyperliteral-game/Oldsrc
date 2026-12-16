@@ -210,7 +210,7 @@ which can be pasted back to return to the same view, for example for comparable 
 ### Entities
 
 Every entity of the map's entity lump is spawned when the map loads: worldspawn is entity 0,
-the player (the camera) entity 1, then the map's entities in file order. Each keeps all its
+the player entity 1 (class `player`), then the map's entities in file order. Each keeps all its
 keys in order, and the common ones (`origin`, `angles`/`angle`, `model`, `targetname`,
 `target`, `rendermode`, `renderamt`, `rendercolor`, `scale`, `sequence`, `frame`,
 `framerate`, `skin`, `body`, `spawnflags` ...) are also read into fields. A class name the
@@ -221,7 +221,10 @@ when the map loads. Models: `*N` is brush model N of the map, `.mdl` a studio mo
 `rendercolor` and `scale` apply).
 
 Entities run on the engine's fixed 60 Hz tick: `think` at `nextthink`, `touch` when the
-camera's box (-16 -16 -36, 16 16 36 around the eye) enters a trigger, and `use` from targets.
+player's box enters a trigger or the player runs into a solid entity, and `use` from targets.
+The player entity is where the walking player is (its origin the centre of the standing or
+crouching box, its angles the view), moved after every movement command; in `noclip` it
+follows the flying camera and still touches triggers.
 Firing a target (`target`, with `delay` and `killtarget`) uses every entity of that
 `targetname`, as GoldSrc's game DLL does. Movers (`func_door`) run on their own clock, which
 only advances while they move. The engine's classes:
@@ -232,7 +235,7 @@ only advances while they move. The engine's classes:
 | `light`, `light_spot`, `light_environment` | switchable light styles (32 and up); `light_environment` sets `sv_skycolor_*` and `sv_skyvec_*` |
 | `func_wall`, `func_illusionary`, `func_wall_toggle` | brush entities; a use switches a `func_wall`'s texture frame, hides or shows a `func_wall_toggle` |
 | `func_door` | slides along `angle` at `speed` by its size less `lip`, waits `wait` seconds (-1 stays open), fires its targets when open; touch opens it unless it has a name |
-| `trigger_once`, `trigger_multiple` | invisible brush or `mins`/`maxs` box that fires its targets when the camera enters it |
+| `trigger_once`, `trigger_multiple` | invisible brush or `mins`/`maxs` box that fires its targets when the player enters it |
 | `trigger_relay`, `multi_manager` | pass a use on (`triggerstate`); fire every key as a target after its value in seconds (`name#2` fires a name twice) |
 | `env_sprite`, `cycler_sprite` | animated sprite at `framerate`; a named `env_sprite` starts off unless spawnflag 1, and a use switches it |
 | `cycler`, `env_model` | studio model playing `sequence`; a use stops/starts a `cycler`, hides/shows an `env_model` |

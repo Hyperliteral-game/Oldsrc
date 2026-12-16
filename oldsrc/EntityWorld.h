@@ -9,8 +9,9 @@ struct MapData;
 
 // The entity system (Entity.h) inside the engine: spawns a map's entities, gives them the
 // renderer (brush, studio and sprite models), the file system (FGD files, sprites), light
-// styles and the camera as the player until player movement exists, and implements the
-// entity part of the EngineAPI and the console commands.
+// styles and collision (the solid brush entities), keeps the player entity where player
+// movement (Player.cpp) put the player, and implements the entity part of the EngineAPI and
+// the console commands.
 
 // After FS_Init: hooks the entity system up and loads every .fgd in the game folders
 void EntityWorld_Init();
@@ -28,16 +29,21 @@ void EntityWorld_UnloadMap();
 // Where info_player_start (or else the first info_player_deathmatch) stands; false if neither exists
 bool EntityWorld_GetSpawnPoint(float outOrigin[3], float outAngles[3]);
 
-// One fixed game tick: the player entity follows the camera and touches the triggers it is
-// in, then every entity moves and thinks
+// One fixed game tick: every entity moves and thinks
 void EntityWorld_Tick(float dt);
 
 // Before drawing: the map's brush entity and sprite lists, and the studio model instances,
 // from where the entities are now
 void EntityWorld_SyncRender();
 
-// Off: the player entity no longer follows the camera (for player movement that moves it itself)
-void EntityWorld_SetCameraDrivesPlayer(bool drives);
+// The player entity (entity 1) takes the player's box centre, view angles, velocity and box,
+// and moves as MOVETYPE_NOCLIP while noclip flies the camera, else MOVETYPE_WALK. Then it
+// touches every trigger its box overlaps, as GoldSrc does after each move. Nothing without a map.
+void EntityWorld_MovePlayer(const float origin[3], const float angles[3], const float velocity[3],
+	const float mins[3], const float maxs[3], bool noclip);
+// The player ran into or stands on the entity solid (a WorldCollision owner): both are touched,
+// so a func_door without a name opens
+void EntityWorld_PlayerImpact(EntityHandle solid);
 
 // EngineAPI implementations (see api.h)
 bool EntityApi_RegisterClass(const char* classname, EntitySpawnFunc_a spawn);
