@@ -179,24 +179,36 @@ namespace
 		return static_cast<float>(frames) / static_cast<float>(g_samples[channel.sample]->wav.sampleRate);
 	}
 
-	// Adds the frames played since the last call (counting loop wraps) to the channel's totals
+	// Updates the channel's playback position, frames played and loop count
 	void TrackProgress(Channel& channel)
 	{
 		ma_uint64 cursor = 0;
-		if (ma_sound_get_cursor_in_pcm_frames(&channel.sound, &cursor) != MA_SUCCESS)
+		if (ma_sound_get_cursor_in_pcm_frames(&channel.sound, &cursor) == MA_SUCCESS)
 		{
-			return;
+			channel.lastCursor = cursor;
 		}
-		if (cursor >= channel.lastCursor)
+
+		// The cursor cannot tell how many times a short loop wrapped between two frames, so the
+		// total comes from the frames the sound has mixed (at the engine rate), converted back to
+		// the WAV's rate. The loop count follows from it: the first pass plays up to the loop end,
+		// every later one from the loop start to the loop end.
+		const WavSound& wav = g_samples[channel.sample]->wav;
+		const u64 engineRate = ma_engine_get_sample_rate(&g_engine);
+		u64 played = engineRate != 0 ? ma_sound_get_time_in_pcm_frames(&channel.sound) * wav.sampleRate / engineRate : 0u;
+		if (!channel.looping)
 		{
-			channel.framesPlayed += cursor - channel.lastCursor;
+			played = (std::min)(played, static_cast<u64>(wav.frameCount));
 		}
-		else if (channel.looping)
+		channel.framesPlayed = played;
+
+		u32 loops = 0;
+		if (channel.looping && channel.loopEnd > channel.loopStart && played >= channel.loopEnd)
 		{
-			// The cursor jumped back from the loop end to the loop start. Loops are far longer
-			// than a frame, so it cannot have wrapped twice since the last check.
-			channel.framesPlayed += (channel.loopEnd - channel.lastCursor) + (cursor - channel.loopStart);
-			++channel.loops;
+			loops = static_cast<u32>(1u + (played - channel.loopEnd) / (channel.loopEnd - channel.loopStart));
+		}
+		if (loops != channel.loops)
+		{
+			channel.loops = loops;
 			if (ShowEvents())
 			{
 				Log_Printf(LogLevel::Info, "snd: channel %d %s looped (%u), %.2f s played",
@@ -204,7 +216,6 @@ namespace
 					channel.loops, SampleSeconds(channel, channel.framesPlayed));
 			}
 		}
-		channel.lastCursor = cursor;
 	}
 
 	void FreeChannel(Channel& channel, const char* reason)
