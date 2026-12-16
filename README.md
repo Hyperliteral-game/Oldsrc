@@ -310,8 +310,9 @@ over the channel of the quietest one, or is dropped if every playing sound is lo
 game started are never taken over, even when out of earshot. Volume
 fades with distance the GoldSrc way: `1 - distance * attenuation / 1000`, so a normal sound
 (`ATTN_NORM`, 0.8) is silent at 1250 units; it is panned towards the ear on its side. Sounds are
-heard from one listener, which the camera sets every frame through `Sound_SetListener` (the game
-can call `SetListener_a`); until there is a camera, `snd_listener <x> <y> <z> [yaw]` moves it.
+heard from one listener. While a map is loaded the camera sets it every frame (position and
+forward/right/up vectors), before the game's tick, so a game calling `SetListener_a` in its tick
+still decides; without a map, `snd_listener <x> <y> <z> [yaw]` or the game moves it.
 
 - `volume` (saved) is the master volume. `snd_show 1` lists the playing channels in the
   top-left corner (level of each ear, playback position, time played); `snd_show 2` also logs every

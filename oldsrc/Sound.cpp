@@ -72,6 +72,8 @@ namespace
 		Vec3f origin = { 0.0f, 0.0f, 0.0f };
 		Vec3f forward = { 1.0f, 0.0f, 0.0f };
 		Vec3f right = { 0.0f, -1.0f, 0.0f };
+		// Kept with the others like GoldSrc's listener, though panning (as in GoldSrc) only uses right
+		Vec3f up = { 0.0f, 0.0f, 1.0f };
 	};
 
 	ma_context g_context;
@@ -672,10 +674,11 @@ void Sound_RegisterCommands(Console& console)
 				g_outputIsNull ? " (nothing is heard)" : "", ma_engine_get_sample_rate(&g_engine),
 				ma_engine_get_channels(&g_engine), ma_engine_get_volume(&g_engine),
 				ma_engine_get_time_in_pcm_frames(&g_engine));
-			Log_Printf(LogLevel::Info, "Listener at (%.0f %.0f %.0f), forward (%.2f %.2f %.2f), right (%.2f %.2f %.2f)",
+			Log_Printf(LogLevel::Info, "Listener at (%.0f %.0f %.0f), forward (%.2f %.2f %.2f), right (%.2f %.2f %.2f), up (%.2f %.2f %.2f)",
 				g_listener.origin.x, g_listener.origin.y, g_listener.origin.z,
 				g_listener.forward.x, g_listener.forward.y, g_listener.forward.z,
-				g_listener.right.x, g_listener.right.y, g_listener.right.z);
+				g_listener.right.x, g_listener.right.y, g_listener.right.z,
+				g_listener.up.x, g_listener.up.y, g_listener.up.z);
 			PrintChannels();
 		}, "Print the sound output, the listener and every playing channel");
 
@@ -690,7 +693,7 @@ void Sound_RegisterCommands(Console& console)
 			const Vec3f origin = { static_cast<f32>(atof(args[1].c_str())), static_cast<f32>(atof(args[2].c_str())),
 				static_cast<f32>(atof(args[3].c_str())) };
 			const float yaw = args.size() > 4 ? static_cast<float>(atof(args[4].c_str())) : 0.0f;
-			Sound_SetListener(origin, YawToForward(yaw), YawToRight(yaw));
+			Sound_SetListener(origin, YawToForward(yaw), YawToRight(yaw), { 0.0f, 0.0f, 1.0f });
 		}, "Move the listener until the camera sets it: snd_listener <x> <y> <z> [yaw degrees, 0 = facing +x]");
 }
 
@@ -749,12 +752,23 @@ void Sound_DrawOverlay()
 	}
 }
 
-void Sound_SetListener(Vec3f origin, Vec3f forward, Vec3f right)
+void Sound_SetListener(Vec3f origin, Vec3f forward, Vec3f right, Vec3f up)
 {
 	// Applied to every channel on the next Sound_Update, once per frame
 	g_listener.origin = origin;
 	g_listener.forward = forward;
 	g_listener.right = right;
+	g_listener.up = up;
+}
+
+void Sound_SetListenerForGame(Vec3f origin, Vec3f forward, Vec3f right)
+{
+	// EngineAPI has no up vector; for GoldSrc's right-handed axes it is right x forward
+	const Vec3f up = {
+		right.y * forward.z - right.z * forward.y,
+		right.z * forward.x - right.x * forward.z,
+		right.x * forward.y - right.y * forward.x };
+	Sound_SetListener(origin, forward, right, up);
 }
 
 u32 Sound_StopGameChannels()

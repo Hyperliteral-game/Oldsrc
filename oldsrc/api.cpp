@@ -93,5 +93,5 @@ void InitializeEngineAPI()
 	eng.PrecacheSound_a = Sound_PrecacheForGame;
 	eng.EmitSound_a = Sound_EmitForGame;
 	eng.StopSound_a = Sound_StopForGame;
-	eng.SetListener_a = Sound_SetListener;
+	eng.SetListener_a = Sound_SetListenerForGame;
 }

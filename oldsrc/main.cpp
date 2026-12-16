@@ -371,6 +371,16 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		// Models are drawn without a map too (mdl_spawn, the game's models), and need a camera
 		// that can be moved to look at them
 		Camera_Update(app, deltaTime, Map_GetCurrent() != nullptr || Studio_HasVisibleInstances());
+		if (Map_GetCurrent())
+		{
+			// Hear the map from where it is seen. Before the game's tick, so a game that places
+			// the listener itself (SetListener_a) still has the last word this frame.
+			const CameraState& camera = Camera_Get();
+			float forward[3], right[3], up[3];
+			Camera_AngleVectors(camera.angles, forward, right, up);
+			Sound_SetListener({ camera.origin[0], camera.origin[1], camera.origin[2] },
+				{ forward[0], forward[1], forward[2] }, { right[0], right[1], right[2] }, { up[0], up[1], up[2] });
+		}
 
 		GameHost_Poll(now);
 

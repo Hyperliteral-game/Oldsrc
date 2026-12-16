@@ -23,8 +23,9 @@ void Sound_Update();
 // The snd_show overlay; call inside the ImGui frame
 void Sound_DrawOverlay();
 
-// Where sounds are heard from (normally the camera): position and unit forward/right vectors.
-void Sound_SetListener(Vec3f origin, Vec3f forward, Vec3f right);
+// Where sounds are heard from (normally the camera): position and unit forward/right/up vectors.
+// While a map is loaded the engine sets it from the camera every frame, before the game's tick.
+void Sound_SetListener(Vec3f origin, Vec3f forward, Vec3f right, Vec3f up);
 
 // Stops the channels started through EngineAPI, before game.dll is unloaded: a looping sound
 // would otherwise play forever with nobody left to stop it. Returns how many were playing.
@@ -37,3 +38,4 @@ void Sound_Shutdown();
 SoundHandle Sound_PrecacheForGame(const char* name);
 SoundChannelHandle Sound_EmitForGame(SoundHandle sound, Vec3f origin, f32 volume, f32 attenuation, u32 flags);
 void Sound_StopForGame(SoundChannelHandle channel);
+void Sound_SetListenerForGame(Vec3f origin, Vec3f forward, Vec3f right);
