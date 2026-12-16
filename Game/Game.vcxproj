@@ -136,7 +136,7 @@ fxc.exe /nologo /T ps_5_0 /E main /Vn g_TrianglePS /Fh "$(ProjectDir)ShadersH\Tr
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\oldsrc\triangle.cpp" />
+    <ClCompile Include="triangle.cpp" />
     <ClCompile Include="main.cpp" />
   </ItemGroup>
   <ItemGroup>

@@ -1,6 +1,6 @@
 #include "api.h"
 #include "AppContext.h"
-#include "SprGS.h"
+#include "../oldsrc/SprGS.h"
 #include "TriangleVS.h"
 #include "TrianglePS.h"
 
