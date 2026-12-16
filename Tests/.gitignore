@@ -1,0 +1,3 @@
+# Build output of the test projects.
+x64/
+*.vcxproj.user
