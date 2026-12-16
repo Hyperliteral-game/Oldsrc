@@ -119,6 +119,31 @@ namespace
 		}
 	}
 
+	// The angles a brush entity is drawn with. The game DLL's movers (doors, buttons, plats,
+	// conveyors) read "angle" as their move direction and then zero pev->angles, walls and
+	// illusionaries zero them, and breakables clear the yaw they keep for their gibs. Rotating
+	// these would turn their world space vertices about the map origin.
+	void BrushEntityAngles(const std::string& classname, float angles[3])
+	{
+		static const char* const kAnglesCleared[] = {
+			"func_door", "func_water", "momentary_door", "func_button", "func_conveyor",
+			"func_plat", "func_platrot", "func_trackchange", "func_trackautochange",
+			"func_wall", "func_wall_toggle", "func_illusionary",
+		};
+		for (const char* name : kAnglesCleared)
+		{
+			if (classname == name)
+			{
+				angles[0] = angles[1] = angles[2] = 0.0f;
+				return;
+			}
+		}
+		if (classname == "func_breakable")
+		{
+			angles[1] = 0.0f;
+		}
+	}
+
 	int IntValue(const BspEntity& entity, const char* key, int fallback)
 	{
 		const std::string* value = entity.Find(key);
@@ -283,6 +308,7 @@ namespace
 			brush.model = static_cast<size_t>(modelIndex);
 			ParseVector(entity.Find("origin"), brush.origin);
 			ParseAngles(entity, brush.angles);
+			BrushEntityAngles(classname, brush.angles);
 			brush.renderMode = IntValue(entity, "rendermode", kRenderNormal);
 			if (brush.renderMode < kRenderNormal || brush.renderMode > kRenderTransAdd)
 			{
