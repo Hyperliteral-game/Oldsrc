@@ -232,7 +232,15 @@ void Player_Update(float deltaTime)
 	{
 		g_accumulator = std::fmod(g_accumulator, kCommandSeconds);
 	}
+	Player_UpdateEye();
+}
 
+void Player_UpdateEye()
+{
+	if (!Map_GetCurrent() || g_noclip || !g_placed)
+	{
+		return;
+	}
 	// The eye between the last two commands, so movement looks smooth above 100 frames per second
 	const float alpha = static_cast<float>(g_accumulator / kCommandSeconds);
 	float eye[3];

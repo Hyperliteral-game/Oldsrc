@@ -408,6 +408,11 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			// Too far behind: drop the backlog (keeping the phase) instead of spiralling
 			tickAccumulator = fmod(tickAccumulator, kGameTickSeconds);
 		}
+		if (ticks > 0)
+		{
+			// Lifts and doors may have pushed the player during the ticks
+			Player_UpdateEye();
+		}
 
 		// After the game ran, so sounds it started or moved this frame are spatialised already
 		Sound_Update();

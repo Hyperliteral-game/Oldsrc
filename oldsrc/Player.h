@@ -28,6 +28,9 @@ void Player_RegisterCommands(Console& console);
 // Call once per frame after Camera_Update. Runs the commands due, then moves the camera to the
 // player's eye. Does nothing without a map or in noclip.
 void Player_Update(float deltaTime);
+// Moves the camera to the player's eye again: after the entity ticks, so a mover that pushed or
+// carried the player this frame shows in this frame's view rather than the next one's
+void Player_UpdateEye();
 
 // True while a map is loaded and noclip is off: the camera then belongs to the player
 bool Player_IsWalking();
