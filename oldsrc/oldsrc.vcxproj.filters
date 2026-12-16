@@ -77,6 +77,9 @@
     <ClCompile Include="Console.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
+    <ClCompile Include="KeyNames.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="Cvar.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
@@ -122,6 +125,9 @@
       <Filter>Sources\Api</Filter>
     </ClInclude>
     <ClInclude Include="Console.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="KeyNames.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Cvar.h">

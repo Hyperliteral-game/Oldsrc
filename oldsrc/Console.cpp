@@ -1,6 +1,7 @@
 #include "Console.h"
 #include "Cvar.h"
 #include "Input.h"
+#include "KeyNames.h"
 #include "Log.h"
 
 #include "imgui.h"
@@ -90,11 +91,13 @@ void Console::Init(Input* input)
 			ExecFile(args[1]);
 		}, "Run the commands in a cfg file: exec <file.cfg>");
 
+	RegisterBindCommands();
+
 	RegisterCommand("host_writeconfig", [this](const std::vector<std::string>&)
 		{
 			if (WriteConfig())
 				Log("Wrote config.cfg");
-		}, "Save archived cvars to config.cfg (also done on quit)");
+		}, "Save binds and archived cvars to config.cfg (also done on quit)");
 
 	Log("Developer console initialized. Press ~ to toggle.");
 }
@@ -119,6 +122,8 @@ void Console::Update(float deltaTime)
 		{
 			SetOpen(false);
 		}
+
+		ProcessBinds(wasBlocked);
 
 		// Keep gameplay input blocked while the console is open
 		m_input->SetInputBlocked(wasBlocked || m_isOpen);
@@ -459,9 +464,138 @@ bool Console::WriteConfig()
 	}
 
 	fputs("// Written by the engine on quit, changes here are overwritten. Use autoexec.cfg for your own settings.\n", file);
+	// unbindall first so a key unbound in this session stays unbound after a restart
+	fputs("unbindall\n", file);
+	for (const auto& [key, command] : m_binds)
+	{
+		fprintf(file, "bind \"%s\" \"%s\"\n", KeyNames_ToName(key).c_str(), command.c_str());
+	}
 	Cvar_WriteArchived(file);
 	fclose(file);
 	return true;
+}
+
+void Console::RegisterBindCommands()
+{
+	RegisterCommand("bind", [this](const std::vector<std::string>& args)
+		{
+			if (args.size() < 2)
+			{
+				Log("Usage: bind <key> [command]");
+				return;
+			}
+			const int key = KeyNames_FromName(args[1]);
+			if (key < 0)
+			{
+				LogError("Unknown key name: " + args[1]);
+				return;
+			}
+			if (key == GLFW_KEY_ESCAPE)
+			{
+				LogError("ESCAPE is reserved (closes the console)");
+				return;
+			}
+			if (args.size() == 2)
+			{
+				auto it = m_binds.find(key);
+				Log(it != m_binds.end() ? "\"" + KeyNames_ToName(key) + "\" = \"" + it->second + "\""
+					: "\"" + KeyNames_ToName(key) + "\" is not bound");
+				return;
+			}
+			// bind k "a; b" arrives as one token; bind k echo hi as several, joined back up
+			std::string command = args[2];
+			for (size_t i = 3; i < args.size(); ++i)
+				command += " " + args[i];
+			m_binds[key] = command;
+		}, "Bind a key to a command: bind <key> <command>");
+
+	RegisterCommand("unbind", [this](const std::vector<std::string>& args)
+		{
+			if (args.size() < 2)
+			{
+				Log("Usage: unbind <key>");
+				return;
+			}
+			const int key = KeyNames_FromName(args[1]);
+			if (key < 0)
+			{
+				LogError("Unknown key name: " + args[1]);
+				return;
+			}
+			m_binds.erase(key);
+		}, "Remove a key binding: unbind <key>");
+
+	RegisterCommand("unbindall", [this](const std::vector<std::string>&)
+		{
+			m_binds.clear();
+		}, "Remove every key binding");
+
+	RegisterCommand("bindlist", [this](const std::vector<std::string>&)
+		{
+			for (const auto& [key, command] : m_binds)
+			{
+				Log("  " + KeyNames_ToName(key) + " \"" + command + "\"");
+			}
+			Log(std::to_string(m_binds.size()) + " bindings");
+		}, "List key bindings");
+}
+
+bool Console::IsBindKeyPressed(int key) const
+{
+	if (key < kBindKeyMouseFirst)
+		return m_input->IsKeyPressed(key);
+	if (key < kBindKeyWheelUp)
+		return m_input->IsMousePressed(key - kBindKeyMouseFirst);
+	if (key == kBindKeyWheelUp)
+		return m_input->GetScrollY() > 0.0;
+	return m_input->GetScrollY() < 0.0;
+}
+
+bool Console::IsBindKeyReleased(int key) const
+{
+	if (key < kBindKeyMouseFirst)
+		return m_input->IsKeyReleased(key);
+	if (key < kBindKeyWheelUp)
+		return m_input->IsMouseReleased(key - kBindKeyMouseFirst);
+	// A wheel step has no hold time: it is released in the frame it happens
+	return IsBindKeyPressed(key);
+}
+
+void Console::ProcessBinds(bool gameplayBlocked)
+{
+	// Releases first, and even while the console is open: a "+command" started before the
+	// console opened still has to be stopped when its key comes up.
+	for (auto it = m_pendingReleases.begin(); it != m_pendingReleases.end();)
+	{
+		if (IsBindKeyReleased(it->first))
+		{
+			AddText(it->second);
+			it = m_pendingReleases.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
+	if (m_isOpen || gameplayBlocked)
+		return;
+
+	for (const auto& [key, command] : m_binds)
+	{
+		if (!IsBindKeyPressed(key))
+			continue;
+
+		AddText(command);
+		if (!command.empty() && command[0] == '+')
+		{
+			const std::string release = "-" + command.substr(1);
+			if (key >= kBindKeyWheelUp)
+				AddText(release);
+			else
+				m_pendingReleases[key] = release;
+		}
+	}
 }
 
 void Console::ExecuteLine(const std::string& line)

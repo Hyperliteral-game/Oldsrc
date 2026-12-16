@@ -40,7 +40,7 @@ public:
 	// Queues "exec config.cfg" and "exec autoexec.cfg" (each only if present) and runs them
 	void RunStartupConfigs();
 
-	// Saves archived cvars to config.cfg so they come back on the next start
+	// Saves binds and archived cvars to config.cfg so they come back on the next start
 	bool WriteConfig();
 
 	// Append messages to the output log
@@ -72,6 +72,11 @@ private:
 	// Queues a cfg file's contents in front of the rest of the buffer, like GoldSrc's exec
 	bool ExecFile(const std::string& path);
 	void CompleteInput(struct ImGuiInputTextCallbackData* data);
+	void RegisterBindCommands();
+	// Runs bound commands for keys pressed this frame; call while input is not blocked
+	void ProcessBinds(bool gameplayBlocked);
+	bool IsBindKeyPressed(int key) const;
+	bool IsBindKeyReleased(int key) const;
 	// Handles "name" (print) and "name value" (set) for cvars; false if no cvar has that name
 	bool HandleCvarCommand(const std::vector<std::string>& tokens);
 
@@ -96,6 +101,11 @@ private:
 	int m_historyIndex = -1; // -1 means not browsing history
 
 	std::string m_commandBuffer;
+
+	// Key code (see KeyNames.h) -> command text
+	std::map<int, std::string> m_binds;
+	// Keys whose "+command" ran: key -> "-command" to run on release
+	std::map<int, std::string> m_pendingReleases;
 
 	std::vector<LogEntry> m_logs;
 	bool m_autoScroll = true;

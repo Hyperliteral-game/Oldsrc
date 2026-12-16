@@ -160,6 +160,7 @@
     <ClCompile Include="Cvar.cpp" />
     <ClCompile Include="Init.cpp" />
     <ClCompile Include="Input.cpp" />
+    <ClCompile Include="KeyNames.cpp" />
     <ClCompile Include="Log.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Render2D.cpp" />
@@ -186,6 +187,7 @@
     <ClInclude Include="FrameTiming.h" />
     <ClInclude Include="GameModule.h" />
     <ClInclude Include="Input.h" />
+    <ClInclude Include="KeyNames.h" />
     <ClInclude Include="Log.h" />
     <ClInclude Include="Render2D.h" />
     <ClInclude Include="SprGS.h" />
