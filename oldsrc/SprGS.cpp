@@ -57,6 +57,7 @@ namespace
 		size_t fileSize,
 		const uint8_t palette[256 * 3],
 		bool useAlphaTestMask,
+		bool useIndexAlpha,
 		float interval,
 		SpriteFrameGS& outFrame)
 	{
@@ -83,6 +84,7 @@ namespace
 		outFrame.texture.width = fh.width;
 		outFrame.texture.height = fh.height;
 		outFrame.texture.transparentMask = useAlphaTestMask;
+		outFrame.texture.indexAlpha = useIndexAlpha;
 		outFrame.texture.indices = std::move(indices);
 		outFrame.texture.mipIndices.clear();
 		std::memcpy(outFrame.texture.palette, palette, sizeof(outFrame.texture.palette));
@@ -140,6 +142,7 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 	}
 
 	const bool useAlphaTestMask = (static_cast<SprTexFormat>(header.texFormat) == SprTexFormat::AlphaTest);
+	const bool useIndexAlpha = (static_cast<SprTexFormat>(header.texFormat) == SprTexFormat::IndexAlpha);
 
 	SpriteGS result;
 	result.type = static_cast<SprType>(header.type);
@@ -162,7 +165,7 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 		if (frameType == 0u) // Single frame
 		{
 			SpriteFrameGS frame;
-			if (!ParseSingleFrame(file, fileSize, palette, useAlphaTestMask, 0.1f, frame))
+			if (!ParseSingleFrame(file, fileSize, palette, useAlphaTestMask, useIndexAlpha, 0.1f, frame))
 			{
 				return false;
 			}
@@ -185,7 +188,7 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 			for (uint32_t g = 0; g < group.numFrames; ++g)
 			{
 				SpriteFrameGS frame;
-				if (!ParseSingleFrame(file, fileSize, palette, useAlphaTestMask, intervals[g], frame))
+				if (!ParseSingleFrame(file, fileSize, palette, useAlphaTestMask, useIndexAlpha, intervals[g], frame))
 				{
 					return false;
 				}
@@ -229,8 +232,9 @@ bool CreateSprGSBlendState(
 	switch (texFormat)
 	{
 	case SprTexFormat::Additive:
+		// src * 1 + dst: GoldSrc adds the full palette colour, alpha plays no part (black adds nothing)
 		rt.BlendEnable = TRUE;
-		rt.SrcBlend = D3D11_BLEND_SRC_ALPHA;
+		rt.SrcBlend = D3D11_BLEND_ONE;
 		rt.DestBlend = D3D11_BLEND_ONE;
 		rt.BlendOp = D3D11_BLEND_OP_ADD;
 		rt.SrcBlendAlpha = D3D11_BLEND_ONE;
@@ -239,7 +243,7 @@ bool CreateSprGSBlendState(
 		break;
 
 	case SprTexFormat::IndexAlpha:
-		// Uses source alpha derived from palette index / per-pixel alpha
+		// Alpha is the palette index (see ExpandIndexedMipToRGBA), blended over the background
 		rt.BlendEnable = TRUE;
 		rt.SrcBlend = D3D11_BLEND_SRC_ALPHA;
 		rt.DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
