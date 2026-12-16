@@ -108,15 +108,16 @@ SKY_NAME = "oldsrc_testsky"
 # towards +Y (angle 90: its 64 unit width less 2 and the lip of 8) and stays open.
 DOOR_KEYS = '"targetname" "door"\n"angle" "90"\n"speed" "64"\n"lip" "8"\n"wait" "-1"\n'
 
-# Entities for testing the entity system. Walking into the trigger_once (x -32..32, the whole
-# width of the room) fires the multi_manager "mm", which at once hides the fence (a
-# func_wall_toggle) and shows the "glow" env_sprite, and half a second later opens the door.
+# Entities for testing the entity system. Walking into the trigger_once (x -208..-176, the whole
+# width of the room just in front of the fence, which a walking player cannot get past) fires
+# the multi_manager "mm", which at once hides the fence (a func_wall_toggle) and shows the
+# "glow" env_sprite, and half a second later opens the door.
 # "ent_fire relay" does the same through a trigger_relay. Behind the fence stand a
 # monster_oldsrc_test without a "model" key, whose model comes from tools/oldsrc_test.fgd, a
 # game_spinner (a class of the demo game.dll) that turns its model, and an always animating
 # env_sprite with the 4-frame additive test sprite.
 TRIGGER_ENTITIES = (
-    '{\n"classname" "trigger_once"\n"origin" "0 0 64"\n"mins" "-32 -128 -64"\n"maxs" "32 128 64"\n"target" "mm"\n}\n'
+    '{\n"classname" "trigger_once"\n"origin" "-192 0 64"\n"mins" "-16 -128 -64"\n"maxs" "16 128 64"\n"target" "mm"\n}\n'
     '{\n"classname" "multi_manager"\n"targetname" "mm"\n"origin" "0 0 16"\n"fence" "0"\n"glow" "0"\n"door" "0.5"\n}\n'
     '{\n"classname" "trigger_relay"\n"targetname" "relay"\n"target" "mm"\n"origin" "0 0 24"\n}\n'
     '{\n"classname" "env_sprite"\n"targetname" "glow"\n"model" "test_indexalpha.spr"\n"origin" "40 0 64"\n'

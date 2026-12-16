@@ -277,8 +277,8 @@ its own colour and its name written on it, with a white bar along the image's to
 the orientation of each side can be checked. Between the player start and the fence stand
 two `cycler`s with the test studio model (see [Studio models](#studio-models)), the second
 with skin 1, body 1 and half the frame rate, and a `monster_scientist` without a `model` key,
-which must not show. Walking through the middle of the room enters a `trigger_once` that
-fires a `multi_manager`: the fence disappears and an `env_sprite` appears at once, and the
+which must not show. Walking up to the fence, which blocks the whole room, enters a
+`trigger_once` that fires a `multi_manager`: the fence disappears and an `env_sprite` appears at once, and the
 door slides open half a second later (`ent_fire relay` does the same). Behind the fence stand
 a `monster_oldsrc_test` without a `model` key, which shows the model `oldsrc_test.fgd` gives
 it, a `game_spinner` and an always animating additive sprite. West of the player start is
