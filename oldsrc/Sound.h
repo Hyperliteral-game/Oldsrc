@@ -28,6 +28,7 @@ void Sound_SetListener(Vec3f origin, Vec3f forward, Vec3f right);
 
 // Stops the channels started through EngineAPI, before game.dll is unloaded: a looping sound
 // would otherwise play forever with nobody left to stop it. Returns how many were playing.
+// Also forgets which sound names failed to load, so the next game.dll tries them again.
 u32 Sound_StopGameChannels();
 
 void Sound_Shutdown();

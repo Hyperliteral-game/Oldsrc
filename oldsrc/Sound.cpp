@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <imgui.h>
@@ -81,6 +82,9 @@ namespace
 	// unique_ptr: channels point into a sample's pcm while miniaudio reads it on its own thread
 	std::vector<std::unique_ptr<SoundSample>> g_samples;
 	std::unordered_map<std::string, u32> g_sampleByName; // name -> index in g_samples
+	// Names that failed to load, so a game asking for a missing sound every frame or for every
+	// entity does not read the disk and log a warning each time
+	std::unordered_set<std::string> g_failedSamples;
 
 	Channel g_channels[kMaxChannels];
 	Listener g_listener;
@@ -120,9 +124,10 @@ namespace
 		return result;
 	}
 
-	// Index of the cached sample, loading it on first use. -1 if it cannot be loaded; a failed
-	// name is not remembered, so a file added later loads on the next try.
-	int FindOrLoadSample(const char* name)
+	// Index of the cached sample, loading it on first use. -1 if it cannot be loaded. A failed
+	// name is only tried again with retryFailed (the console's play commands, typed by someone
+	// who may just have added the file) or after game.dll is unloaded.
+	int FindOrLoadSample(const char* name, bool retryFailed)
 	{
 		const std::string key = NormaliseName(name);
 		if (key == ".wav")
@@ -134,18 +139,26 @@ namespace
 		{
 			return static_cast<int>(it->second);
 		}
+		if (!retryFailed && g_failedSamples.count(key) != 0)
+		{
+			return -1;
+		}
+		// Added again below if this try fails too
+		g_failedSamples.erase(key);
 
 		const std::string path = "sound/" + key;
 		std::vector<uint8_t> bytes;
 		if (!FS_ReadFile(path.c_str(), bytes))
 		{
 			Log_Printf(LogLevel::Warning, "Sound %s not found", path.c_str());
+			g_failedSamples.insert(key);
 			return -1;
 		}
 		auto sample = std::make_unique<SoundSample>();
 		if (!ParseWavGS(bytes.data(), bytes.size(), sample->wav))
 		{
 			Log_Printf(LogLevel::Warning, "Sound %s is not an 8 or 16-bit PCM mono/stereo WAV", path.c_str());
+			g_failedSamples.insert(key);
 			return -1;
 		}
 		sample->name = key;
@@ -604,7 +617,7 @@ void Sound_RegisterCommands(Console& console)
 			}
 			for (size_t i = 1; i < args.size(); ++i)
 			{
-				StartSound(FindOrLoadSample(args[i].c_str()), g_listener.origin, 1.0f, ATTN_NONE, SOUND_NONE, false);
+				StartSound(FindOrLoadSample(args[i].c_str(), true), g_listener.origin, 1.0f, ATTN_NONE, SOUND_NONE, false);
 			}
 		}, "Play sounds at full volume: play <sound> [sound ...] (names relative to sound/)");
 
@@ -618,7 +631,7 @@ void Sound_RegisterCommands(Console& console)
 			for (size_t i = 1; i + 1 < args.size(); i += 2)
 			{
 				const float volume = static_cast<float>(atof(args[i + 1].c_str()));
-				StartSound(FindOrLoadSample(args[i].c_str()), g_listener.origin, volume, ATTN_NONE, SOUND_NONE, false);
+				StartSound(FindOrLoadSample(args[i].c_str(), true), g_listener.origin, volume, ATTN_NONE, SOUND_NONE, false);
 			}
 		}, "Play sounds at a volume (0 to 1): playvol <sound> <volume> [<sound> <volume> ...]");
 
@@ -746,6 +759,8 @@ void Sound_SetListener(Vec3f origin, Vec3f forward, Vec3f right)
 
 u32 Sound_StopGameChannels()
 {
+	// The next game.dll (often a hot reload) may come with the files this one was missing
+	g_failedSamples.clear();
 	u32 count = 0;
 	for (Channel& channel : g_channels)
 	{
@@ -762,12 +777,13 @@ void Sound_Shutdown()
 {
 	CloseOutput();
 	g_sampleByName.clear();
+	g_failedSamples.clear();
 	g_samples.clear();
 }
 
 SoundHandle Sound_PrecacheForGame(const char* name)
 {
-	const int index = FindOrLoadSample(name);
+	const int index = FindOrLoadSample(name, false);
 	return index >= 0 ? static_cast<SoundHandle>(index + 1) : INVALID_HANDLE;
 }
 
