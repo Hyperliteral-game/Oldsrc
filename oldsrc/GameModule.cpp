@@ -31,6 +31,9 @@ namespace
 	FILETIME g_pendingWriteTime = {};
 	bool g_hasPending = false;
 	FILETIME g_reportedFailureTime = {};
+	// A build that loaded but was refused (API version, missing exports) stays refused, so it is
+	// not copied and loaded again on every poll; only a new build is tried.
+	FILETIME g_rejectedWriteTime = {};
 	double g_nextPollTime = 0.0;
 
 	bool SameTime(const FILETIME& a, const FILETIME& b)
@@ -177,8 +180,15 @@ namespace
 		UnloadModule(g_game);
 	}
 
+	enum class LoadResult
+	{
+		Loaded,
+		CopyFailed, // Usually the linker still holds Game.dll: worth trying again
+		Rejected,   // The copy did not load or was refused: the same file will fail again
+	};
+
 	// Copies and loads the current Game.dll into outModule (not yet initialised).
-	bool LoadCurrentCopy(GameModule& outModule, bool reportErrors)
+	LoadResult LoadCurrentCopy(GameModule& outModule, bool reportErrors)
 	{
 		std::wstring copyPath;
 		if (!CopyGameDll(copyPath))
@@ -187,14 +197,14 @@ namespace
 			{
 				Log_Printf(LogLevel::Error, "Failed to copy %ls (error %lu)", g_sourcePath.c_str(), GetLastError());
 			}
-			return false;
+			return LoadResult::CopyFailed;
 		}
 		if (!LoadModule(outModule, copyPath, reportErrors))
 		{
 			DeleteFileW(copyPath.c_str());
-			return false;
+			return LoadResult::Rejected;
 		}
-		return true;
+		return LoadResult::Loaded;
 	}
 
 	void Reload(const FILETIME& writeTime)
@@ -203,11 +213,18 @@ namespace
 		const bool reportErrors = !SameTime(writeTime, g_reportedFailureTime);
 
 		GameModule next;
-		if (!LoadCurrentCopy(next, reportErrors))
+		const LoadResult result = LoadCurrentCopy(next, reportErrors);
+		if (result == LoadResult::Rejected)
+		{
+			Log_Write(LogLevel::Warning, "Game.dll changed but was refused; keeping the current game until Game.dll is rebuilt");
+			g_rejectedWriteTime = writeTime;
+			return;
+		}
+		if (result != LoadResult::Loaded)
 		{
 			if (reportErrors)
 			{
-				Log_Write(LogLevel::Warning, "Game.dll changed but could not be loaded; keeping the current game and retrying");
+				Log_Write(LogLevel::Warning, "Game.dll changed but could not be copied; keeping the current game and retrying");
 				g_reportedFailureTime = writeTime;
 			}
 			return;
@@ -250,7 +267,7 @@ bool GameHost_Start(EngineAPI* engineApi)
 		Log_Printf(LogLevel::Error, "%ls not found", g_sourcePath.c_str());
 		return false;
 	}
-	if (!LoadCurrentCopy(g_game, true))
+	if (LoadCurrentCopy(g_game, true) != LoadResult::Loaded)
 	{
 		return false;
 	}
@@ -276,7 +293,7 @@ void GameHost_Poll(double now)
 	{
 		return; // Missing while the linker replaces it; look again next poll
 	}
-	if (SameTime(writeTime, g_loadedWriteTime))
+	if (SameTime(writeTime, g_loadedWriteTime) || SameTime(writeTime, g_rejectedWriteTime))
 	{
 		g_hasPending = false;
 		return;
