@@ -1,5 +1,6 @@
 #include "SprGS.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace
@@ -55,6 +56,14 @@ namespace
 		return true;
 	}
 
+	size_t Remaining(const ByteReader& reader)
+	{
+		return reader.pos < reader.size ? reader.size - reader.pos : 0;
+	}
+
+	// The smallest a frame can be in the file: its header and one pixel
+	constexpr size_t kMinFrameBytes = sizeof(SprFrameHeader) + 1;
+
 	bool ParseSingleFrame(
 		ByteReader& reader,
 		const uint8_t palette[256 * 3],
@@ -74,6 +83,11 @@ namespace
 		}
 
 		const size_t pixelCount = static_cast<size_t>(fh.width) * static_cast<size_t>(fh.height);
+		// Checked before allocating: a corrupt header would otherwise cost up to 16 MB per frame
+		if (pixelCount > Remaining(reader))
+		{
+			return false;
+		}
 		std::vector<uint8_t> indices(pixelCount);
 		if (!ReadExact(reader, indices.data(), pixelCount))
 		{
@@ -141,7 +155,9 @@ bool ParseSprGS(const uint8_t* data, size_t size, SpriteGS& outSprite)
 	result.maxHeight = header.maxHeight;
 	result.beamLength = header.beamLength;
 	result.syncType = static_cast<SprSyncType>(header.syncType);
-	result.frames.reserve(header.numFrames);
+	// Counts come from the file: never reserve more frames than the remaining bytes can hold,
+	// or a corrupt count (up to 4 billion) throws bad_alloc out of the loader
+	result.frames.reserve(std::min<size_t>(header.numFrames, Remaining(reader) / (sizeof(uint32_t) + kMinFrameBytes)));
 
 	for (uint32_t i = 0; i < header.numFrames; ++i)
 	{
@@ -163,7 +179,8 @@ bool ParseSprGS(const uint8_t* data, size_t size, SpriteGS& outSprite)
 		else if (frameType == 1u) // Frame group
 		{
 			SprGroupHeader group = {};
-			if (!ReadExact(reader, &group, sizeof(group)) || group.numFrames == 0)
+			if (!ReadExact(reader, &group, sizeof(group)) || group.numFrames == 0 ||
+				group.numFrames > Remaining(reader) / (sizeof(float) + kMinFrameBytes))
 			{
 				return false;
 			}
