@@ -28,13 +28,24 @@ namespace
 				outRgba[outOffset + 1] = palette[255 * 3 + 1];
 				outRgba[outOffset + 2] = palette[255 * 3 + 2];
 				outRgba[outOffset + 3] = idx;
-				continue;
+			}
+			else
+			{
+				outRgba[outOffset + 0] = palette[palOffset + 0];
+				outRgba[outOffset + 1] = palette[palOffset + 1];
+				outRgba[outOffset + 2] = palette[palOffset + 2];
+				outRgba[outOffset + 3] = (transparentMask && idx == 255u) ? 0u : 255u;
 			}
 
-			outRgba[outOffset + 0] = palette[palOffset + 0];
-			outRgba[outOffset + 1] = palette[palOffset + 1];
-			outRgba[outOffset + 2] = palette[palOffset + 2];
-			outRgba[outOffset + 3] = (transparentMask && idx == 255u) ? 0u : 255u;
+			// Fully transparent texels become black: their palette colour (blue for '{'
+			// textures) would otherwise bleed into neighbours under linear filtering, and
+			// black is also what premultiplied-alpha blending expects
+			if (outRgba[outOffset + 3] == 0u)
+			{
+				outRgba[outOffset + 0] = 0u;
+				outRgba[outOffset + 1] = 0u;
+				outRgba[outOffset + 2] = 0u;
+			}
 		}
 	}
 }
