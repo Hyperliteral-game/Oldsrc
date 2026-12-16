@@ -8,7 +8,8 @@ every texture, lightmap and visibility row is generated here.
 Besides the .bsp, a plain-text manifest with the values the parser must
 reproduce (counts, face lightmap layouts, decompressed PVS rows, point
 queries) is written next to it, so the C++ test does not trust its own math.
-It also writes oldsrc_test.wad, the WAD named in the map's worldspawn, with the
+It also writes the cyclers' model files into models/ (copy them to valve/models/)
+and oldsrc_test.wad, the WAD named in the map's worldspawn, with the
 textures the map does not embed (-0tile, -1tile and {fence), so the engine can
 draw it, plus a see-through '{grate' texture for testing alpha-tested brushes,
 and the six sides of the map's sky as gfx/env/oldsrc_testsky<side>.tga.
@@ -24,6 +25,11 @@ What the map shows, for checking the renderer:
     so the orientation of every side can be read from a screenshot.
   - light entities with styles: style 32 flickers ("pattern") on the end walls,
     style 33 starts switched off (spawnflags 1) on the north wall.
+  - two cyclers with the studio model models/oldsrc_test.mdl (see make_test_mdl.py)
+    between the player start and the fence, playing its looping "rotate" sequence: the
+    left one with skin 0 and body 0, the right one with skin 1 (red), body 1 (an extra
+    post) and framerate 0.5. A monster_scientist without a "model" key stands between
+    them and must not be drawn.
 
 Usage: python make_test_bsp.py [output_dir] [--wall-rendermode N] [--wall-renderamt N]
                                [--wall-texture NAME] [--wall-frame N] [--name NAME]
@@ -41,6 +47,9 @@ import math
 import os
 import struct
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import make_test_mdl  # noqa: E402  (the cyclers' model)
 
 # Lump order of the version 30 header.
 LUMP_ENTITIES, LUMP_PLANES, LUMP_TEXTURES, LUMP_VERTICES, LUMP_VISIBILITY, \
@@ -403,6 +412,11 @@ def build(wall_keys="", wall_texture="brick"):
         '"pattern" "mmamammmmammamamaaamammma"\n}\n'
         '{\n"classname" "light"\n"origin" "0 100 64"\n"_light" "128 160 255 200"\n"style" "33"\n'
         '"spawnflags" "1"\n}\n'
+        '{\n"classname" "cycler"\n"model" "models/oldsrc_test.mdl"\n"origin" "-232 -48 0"\n"angles" "0 0 0"\n'
+        '"sequence" "1"\n}\n'
+        '{\n"classname" "cycler"\n"model" "models/oldsrc_test.mdl"\n"origin" "-232 48 0"\n"angles" "0 180 0"\n'
+        '"sequence" "1"\n"skin" "1"\n"body" "1"\n"framerate" "0.5"\n}\n'
+        '{\n"classname" "monster_scientist"\n"origin" "-232 0 0"\n"angles" "0 180 0"\n}\n'
     )
 
     return b, dict(entities=entities, visibility=bytes(visibility), models=models, pvs_rows=pvs_rows,
@@ -750,6 +764,7 @@ def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick"):
         f.write("\n".join(lines) + "\n")
     wad_path = write_test_wad(out_dir)
     sky_paths = write_sky(out_dir)
+    make_test_mdl.write_show_model(out_dir)
     print(f"wrote {bsp_path} ({len(data)} bytes), {manifest_path}, {wad_path} and {len(sky_paths)} sky sides in "
           f"{os.path.dirname(sky_paths[0])}")
 

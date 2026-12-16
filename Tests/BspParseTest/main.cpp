@@ -244,7 +244,7 @@ namespace
 
 	void CheckEntities(const BspFile& bsp)
 	{
-		if (bsp.entities.size() != 7)
+		if (bsp.entities.size() != 10)
 		{
 			Check(false, "entity count");
 			return;
@@ -265,6 +265,11 @@ namespace
 		Check(equals(bsp.entities[3], "classname", "func_wall") && equals(bsp.entities[3], "model", "*1"), "func_wall");
 		Check(equals(bsp.entities[4], "classname", "func_wall") && equals(bsp.entities[4], "model", "*2"), "fence func_wall");
 		Check(equals(bsp.entities[5], "style", "32") && equals(bsp.entities[6], "spawnflags", "1"), "styled lights");
+		Check(equals(bsp.entities[7], "classname", "cycler") && equals(bsp.entities[7], "model", "models/oldsrc_test.mdl") &&
+			equals(bsp.entities[7], "sequence", "1"), "cycler");
+		Check(equals(bsp.entities[8], "skin", "1") && equals(bsp.entities[8], "body", "1") && equals(bsp.entities[8], "framerate", "0.5"),
+			"second cycler");
+		Check(equals(bsp.entities[9], "classname", "monster_scientist") && bsp.entities[9].Find("model") == nullptr, "monster without a model");
 
 		// Tokenizer edge cases that the map does not contain.
 		std::vector<BspEntity> entities;
