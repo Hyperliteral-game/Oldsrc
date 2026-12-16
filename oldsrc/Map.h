@@ -26,6 +26,7 @@ struct MapBrushEntity
 	float angles[3] = {};
 	int renderMode = kRenderNormal;
 	float renderAmount = 0.0f; // "renderamt", 0..255
+	float renderColor[3] = {}; // "rendercolor", 0..255: the flat colour of kRenderTransColor
 	// "frame" not 0: animated textures show their other frame set (+a..+j instead of +0..+9,
 	// or the other way round), as GoldSrc does for buttons that are switched on
 	bool alternateFrames = false;

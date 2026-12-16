@@ -1386,14 +1386,21 @@ namespace
 			blend = entity->renderMode == kRenderTransAdd ? g_blendAdditive : g_blendAlpha;
 			depth = g_depthTestOnly;
 		}
+		// kRenderTransColor is a flat polygon in "rendercolor": GoldSrc turns texturing off for it
+		const bool flatColor = entity && entity->renderMode == kRenderTransColor;
+		if (flatColor)
+		{
+			for (int c = 0; c < 3; ++c)
+				tint[c] = entity->renderColor[c] / 255.0f;
+		}
 
 		// r_lightmap 1 swaps every texture for white, leaving only the lighting to look at
 		const bool lightmapOnly = g_lightmapOnly && g_lightmapOnly->intValue != 0;
-		const bool alphaTest = texture.alphaTest && !lightmapOnly;
+		const bool alphaTest = texture.alphaTest && !lightmapOnly && !flatColor;
 		SetDrawConstants(model, tint, alphaTest ? kAlphaTestRef : 0.0f, fullbright);
 		ctx->OMSetBlendState(blend, blendFactor, 0xFFFFFFFFu);
 		ctx->OMSetDepthStencilState(depth, 0);
-		ID3D11ShaderResourceView* views[2] = { (texture.sky || lightmapOnly) ? g_whiteSrv : texture.srv, g_lightmapSrv };
+		ID3D11ShaderResourceView* views[2] = { (texture.sky || lightmapOnly || flatColor) ? g_whiteSrv : texture.srv, g_lightmapSrv };
 		ctx->PSSetShaderResources(0, 2, views);
 		ctx->DrawIndexed(item.indexCount, item.firstIndex, 0);
 		++g_stats.drawCalls;

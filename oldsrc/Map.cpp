@@ -316,6 +316,11 @@ namespace
 			}
 			const int amount = IntValue(entity, "renderamt", 0);
 			brush.renderAmount = static_cast<float>(amount < 0 ? 0 : (amount > 255 ? 255 : amount));
+			ParseVector(entity.Find("rendercolor"), brush.renderColor);
+			for (float& channel : brush.renderColor)
+			{
+				channel = channel < 0.0f ? 0.0f : (channel > 255.0f ? 255.0f : channel);
+			}
 			const std::string* frame = entity.Find("frame");
 			brush.alternateFrames = frame && std::strtof(frame->c_str(), nullptr) != 0.0f;
 			map.brushEntities.push_back(brush);
