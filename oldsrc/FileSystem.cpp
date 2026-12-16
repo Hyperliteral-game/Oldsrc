@@ -253,7 +253,19 @@ fs::path FS_GetWritePath(const char* path)
 	{
 		return {};
 	}
-	const fs::path fullPath = IsAbsolute(relative) ? relative : g_writeDir / relative;
+	// Writes stay inside the game's write folder whatever the name holds: an absolute path or a
+	// ".." would let any command that passes on a user-typed name write anywhere on disk
+	bool escapes = IsAbsolute(relative);
+	for (const fs::path& part : relative)
+	{
+		escapes = escapes || part == "..";
+	}
+	if (escapes)
+	{
+		Log_Printf(LogLevel::Warning, "Refused to write %s: only paths inside the game folder can be written", path);
+		return {};
+	}
+	const fs::path fullPath = g_writeDir / relative;
 	if (!CreateParentFolders(fullPath))
 	{
 		return {};

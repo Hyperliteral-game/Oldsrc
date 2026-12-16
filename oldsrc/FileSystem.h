@@ -42,7 +42,8 @@ bool FS_FileTime(const char* path, uint64_t& outTime);
 FILE* FS_Open(const char* path, const char* mode);
 
 // Full path for writing path (relative to the write folder), creating missing folders.
-// Absolute paths are returned unchanged. Empty on failure.
+// Absolute paths and paths with ".." are refused (empty result), so nothing is written outside
+// the write folder. Empty on failure.
 std::filesystem::path FS_GetWritePath(const char* path);
 
 // Path as text for messages (characters the ANSI code page lacks become '?')
