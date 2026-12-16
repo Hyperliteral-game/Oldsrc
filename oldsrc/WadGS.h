@@ -4,6 +4,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 // WAD3 parsing on bytes in memory, with no file access, so the WAD manager can read only the
@@ -51,7 +54,32 @@ bool Wad3_ParseMipTex(
 	const char* textureName,
 	IndexedTexture8& outTexture);
 
-// A whole WAD file in memory: finds the first miptex named textureName (case-insensitive)
+// Lookup key of a lump name: lower case, at most the 16 characters the file stores
+std::string Wad3_LumpKey(const char* name);
+
+// Lump directory keyed by Wad3_LumpKey
+using Wad3LumpIndex = std::unordered_map<std::string, Wad3Lump>;
+
+// Reads size bytes at offset of a WAD file into out (resized to size); false if it cannot.
+// Lets the same directory and texture code run on a file on disk and on bytes in memory.
+using Wad3ReadFunc = std::function<bool(size_t offset, size_t size, std::vector<uint8_t>& out)>;
+
+// Reads the header and directory of a file of fileSize bytes and indexes its lumps by name.
+// The first lump of a name wins, except that a texture beats an earlier non-texture lump,
+// which matches a linear search for the first texture with the name. outTextureCount is the
+// number of texture lumps.
+bool Wad3_ReadDirectory(const Wad3ReadFunc& read, size_t fileSize, Wad3LumpIndex& outIndex, uint32_t& outTextureCount);
+
+// Reads and decodes textureName using an index from Wad3_ReadDirectory of the same file
+bool Wad3_ReadTexture(
+	const Wad3ReadFunc& read,
+	size_t fileSize,
+	const Wad3LumpIndex& index,
+	const char* textureName,
+	IndexedTexture8& outTexture);
+
+// A whole WAD file in memory, through the same Wad3_ReadDirectory / Wad3_ReadTexture code the
+// WAD manager uses for files on disk
 bool Wad3_LoadTextureFromMemory(
 	const uint8_t* data,
 	size_t size,

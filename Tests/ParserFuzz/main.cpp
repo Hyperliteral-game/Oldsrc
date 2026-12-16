@@ -1,4 +1,6 @@
-// Robustness test for the WAD3 and SPR parsers (oldsrc/WadGS.cpp, oldsrc/SprGS.cpp).
+// Robustness test for the WAD3 and SPR parsers (oldsrc/WadGS.cpp, oldsrc/SprGS.cpp). WADs go
+// through Wad3_ReadDirectory / Wad3_ReadTexture, the same code the engine's WAD manager runs on
+// files on disk, with every read handed an exactly sized buffer.
 //
 // Builds the same synthetic files as tools/make_test_assets.py in memory, checks that they parse
 // to the expected images, then feeds the parsers every truncation of them, random byte changes
@@ -663,6 +665,37 @@ namespace
 		std::memcpy(data.data() + offset, &value, sizeof(T));
 	}
 
+	// Two lumps with the same name: the engine's rule (shared by Wad3_LoadTextureFromMemory and
+	// the WAD manager) is the first one wins, unless only a later one is a usable texture
+	void DuplicateNames(const Image& first, const Image& second)
+	{
+		const Bytes wad = BuildWad3({ { "brick", first }, { "BRICK", second } });
+		uint32_t dirOffset = 0;
+		std::memcpy(&dirOffset, wad.data() + 8, sizeof(dirOffset));
+
+		IndexedTexture8 texture;
+		if (!Wad3_LoadTextureFromMemory(wad.data(), wad.size(), "brick", texture) || texture.indices != first.indices)
+		{
+			Fail("duplicate names: the first texture of a name should win");
+		}
+
+		// The first lump now points past the end of the file, so only the second can be read
+		Bytes broken = wad;
+		Poke<uint32_t>(broken, dirOffset, static_cast<uint32_t>(broken.size()) + 16u);
+		if (!Wad3_LoadTextureFromMemory(broken.data(), broken.size(), "Brick", texture) || texture.indices != second.indices)
+		{
+			Fail("duplicate names: a broken first lump should give way to a valid later one");
+		}
+
+		// Not a texture at all (type 0x42): the later texture of the name is used as well
+		Bytes notTexture = wad;
+		Poke<uint8_t>(notTexture, dirOffset + 12, 0x42);
+		if (!Wad3_LoadTextureFromMemory(notTexture.data(), notTexture.size(), "brick", texture) || texture.indices != second.indices)
+		{
+			Fail("duplicate names: a non-texture lump should give way to a later texture");
+		}
+	}
+
 	// Single fields set to extreme values: the cases that random changes rarely hit exactly
 	void HostileHeaders(const Bytes& wad, const Bytes& singleFrameSpr, const Bytes& groupSpr, size_t& runs, size_t& accepted)
 	{
@@ -804,6 +837,9 @@ int main(int argc, char** argv)
 	size_t hostileAccepted = 0;
 	HostileHeaders(files[0].data, files[1].data, files[2].data, hostileRuns, hostileAccepted);
 	printf("Hostile header values: %zu, %zu parsed, failures so far: %d\n", hostileRuns, hostileAccepted, g_failures);
+
+	DuplicateNames(brick, fence);
+	printf("Duplicate lump names: failures so far: %d\n", g_failures);
 
 	// The valid files must still parse after all of the above (no hidden state in the parsers)
 	CheckValidFiles(files, brick, fence, expectedSprites);

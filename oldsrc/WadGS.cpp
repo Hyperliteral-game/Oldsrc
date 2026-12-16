@@ -35,20 +35,6 @@ namespace
 	};
 #pragma pack(pop)
 
-	bool EqualsIgnoreCaseAscii(const char* a, const char* b, size_t maxLen)
-	{
-		for (size_t i = 0; i < maxLen; ++i)
-		{
-			const char ca = a[i];
-			const char cb = b[i];
-			if (ca == '\0' && cb == '\0') return true;
-			if (ca == '\0' || cb == '\0') return false;
-			const char la = (ca >= 'A' && ca <= 'Z') ? static_cast<char>(ca + ('a' - 'A')) : ca;
-			const char lb = (cb >= 'A' && cb <= 'Z') ? static_cast<char>(cb + ('a' - 'A')) : cb;
-			if (la != lb) return false;
-		}
-		return true;
-	}
 }
 
 bool Wad3_ParseHeader(
@@ -197,9 +183,61 @@ bool Wad3_ParseMipTex(
 	return true;
 }
 
-bool Wad3_LoadTextureFromMemory(
-	const uint8_t* data,
-	size_t size,
+std::string Wad3_LumpKey(const char* name)
+{
+	std::string key;
+	for (size_t i = 0; i < 16 && name[i] != '\0'; ++i)
+	{
+		const char c = name[i];
+		key += (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+	}
+	return key;
+}
+
+bool Wad3_ReadDirectory(const Wad3ReadFunc& read, size_t fileSize, Wad3LumpIndex& outIndex, uint32_t& outTextureCount)
+{
+	outIndex.clear();
+	outTextureCount = 0;
+
+	std::vector<uint8_t> header;
+	uint32_t numLumps = 0;
+	uint32_t dirOffset = 0;
+	if (fileSize < WAD3_HEADER_SIZE || !read(0, WAD3_HEADER_SIZE, header) ||
+		!Wad3_ParseHeader(header.data(), header.size(), fileSize, numLumps, dirOffset))
+	{
+		return false;
+	}
+
+	// Wad3_ParseHeader checked that the directory fits in the file
+	std::vector<uint8_t> directory;
+	std::vector<Wad3Lump> lumps;
+	if (!read(dirOffset, static_cast<size_t>(numLumps) * WAD3_LUMP_ENTRY_SIZE, directory) ||
+		!Wad3_ParseDirectory(directory.data(), directory.size(), numLumps, lumps))
+	{
+		return false;
+	}
+
+	outIndex.reserve(lumps.size());
+	for (const Wad3Lump& lump : lumps)
+	{
+		const bool isTexture = Wad3_IsTextureLump(lump, fileSize);
+		auto [it, inserted] = outIndex.emplace(Wad3_LumpKey(lump.name), lump);
+		if (!inserted && isTexture && !Wad3_IsTextureLump(it->second, fileSize))
+		{
+			it->second = lump;
+		}
+		if (isTexture)
+		{
+			++outTextureCount;
+		}
+	}
+	return true;
+}
+
+bool Wad3_ReadTexture(
+	const Wad3ReadFunc& read,
+	size_t fileSize,
+	const Wad3LumpIndex& index,
 	const char* textureName,
 	IndexedTexture8& outTexture)
 {
@@ -207,28 +245,42 @@ bool Wad3_LoadTextureFromMemory(
 	{
 		return false;
 	}
-
-	uint32_t numLumps = 0;
-	uint32_t dirOffset = 0;
-	if (!Wad3_ParseHeader(data, size, size, numLumps, dirOffset))
+	const auto it = index.find(Wad3_LumpKey(textureName));
+	if (it == index.end() || !Wad3_IsTextureLump(it->second, fileSize))
 	{
 		return false;
 	}
 
-	std::vector<Wad3Lump> lumps;
-	if (!Wad3_ParseDirectory(data + dirOffset, size - dirOffset, numLumps, lumps))
+	std::vector<uint8_t> data;
+	return read(it->second.offset, it->second.diskSize, data) &&
+		Wad3_ParseMipTex(data.data(), data.size(), textureName, outTexture);
+}
+
+bool Wad3_LoadTextureFromMemory(
+	const uint8_t* data,
+	size_t size,
+	const char* textureName,
+	IndexedTexture8& outTexture)
+{
+	if (!data)
 	{
 		return false;
 	}
 
-	for (const Wad3Lump& lump : lumps)
-	{
-		if (lump.type == WAD3_TYPE_MIPTEX && lump.compression == 0u && EqualsIgnoreCaseAscii(lump.name, textureName, 16))
+	// Each read gets a buffer of exactly the requested size, as from a file, so a parser that
+	// reads past what it asked for is caught by AddressSanitizer in the fuzz test
+	const Wad3ReadFunc read = [data, size](size_t offset, size_t count, std::vector<uint8_t>& out)
 		{
-			// Like the engine, only the first lump with the name counts
-			return Wad3_IsTextureLump(lump, size) &&
-				Wad3_ParseMipTex(data + lump.offset, lump.diskSize, textureName, outTexture);
-		}
-	}
-	return false;
+			if (offset > size || count > size - offset)
+			{
+				return false;
+			}
+			out.assign(data + offset, data + offset + count);
+			return true;
+		};
+
+	Wad3LumpIndex index;
+	uint32_t textureCount = 0;
+	return Wad3_ReadDirectory(read, size, index, textureCount) &&
+		Wad3_ReadTexture(read, size, index, textureName, outTexture);
 }

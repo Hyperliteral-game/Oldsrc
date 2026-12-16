@@ -27,23 +27,12 @@ namespace
 		fs::file_time_type writeTime{};
 		uint32_t textureCount = 0;
 		// Lower-case name -> lump
-		std::unordered_map<std::string, Wad3Lump> lumps;
+		Wad3LumpIndex lumps;
 	};
 
 	// Key: lower-case full path, so "test.wad" and "TEST.WAD" share one entry
 	std::unordered_map<std::wstring, std::unique_ptr<WadFile>> g_wads;
 	std::vector<WadFile*> g_mounted;
-
-	// WAD names are compared case-insensitively over at most the 16 characters the file stores
-	std::string LumpKey(const char* name)
-	{
-		std::string key;
-		for (size_t i = 0; i < 16 && name[i] != '\0'; ++i)
-		{
-			key += static_cast<char>(std::tolower(static_cast<unsigned char>(name[i])));
-		}
-		return key;
-	}
 
 	std::wstring PathKey(const fs::path& path)
 	{
@@ -64,50 +53,26 @@ namespace
 		return end > 0 ? static_cast<size_t>(end) : 0;
 	}
 
+	// The file's bytes for the shared WAD3 code in WadGS.cpp, which the fuzz test also runs
+	Wad3ReadFunc StreamReader(std::ifstream& file)
+	{
+		return [&file](size_t offset, size_t size, std::vector<uint8_t>& out)
+			{
+				out.resize(size);
+				file.clear(); // A short read earlier leaves eof set, which would fail this seek
+				file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+				return static_cast<bool>(file.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(size)));
+			};
+	}
+
 	// Reads the header and the lump directory; the lump data stays on disk
 	bool ReadDirectory(std::ifstream& file, WadFile& wad)
 	{
-		wad.lumps.clear();
-		wad.textureCount = 0;
 		wad.fileSize = 0;
-
 		const size_t fileSize = GetStreamSize(file);
-		uint8_t header[WAD3_HEADER_SIZE] = {};
-		uint32_t numLumps = 0;
-		uint32_t dirOffset = 0;
-		file.seekg(0, std::ios::beg);
-		if (fileSize < sizeof(header) ||
-			!file.read(reinterpret_cast<char*>(header), sizeof(header)) ||
-			!Wad3_ParseHeader(header, sizeof(header), fileSize, numLumps, dirOffset))
+		if (!Wad3_ReadDirectory(StreamReader(file), fileSize, wad.lumps, wad.textureCount))
 		{
 			return false;
-		}
-
-		// Wad3_ParseHeader checked that the directory fits in the file
-		std::vector<uint8_t> directory(static_cast<size_t>(numLumps) * WAD3_LUMP_ENTRY_SIZE);
-		file.seekg(static_cast<std::streamoff>(dirOffset), std::ios::beg);
-		std::vector<Wad3Lump> lumps;
-		if (!file.read(reinterpret_cast<char*>(directory.data()), static_cast<std::streamsize>(directory.size())) ||
-			!Wad3_ParseDirectory(directory.data(), directory.size(), numLumps, lumps))
-		{
-			return false;
-		}
-
-		wad.lumps.reserve(lumps.size());
-		for (const Wad3Lump& lump : lumps)
-		{
-			const bool isTexture = Wad3_IsTextureLump(lump, fileSize);
-			auto [it, inserted] = wad.lumps.emplace(LumpKey(lump.name), lump);
-			// The first lump of a name wins, except that a texture beats an earlier non-texture
-			// lump, matching a linear search for the first texture with the name
-			if (!inserted && isTexture && !Wad3_IsTextureLump(it->second, fileSize))
-			{
-				it->second = lump;
-			}
-			if (isTexture)
-			{
-				++wad.textureCount;
-			}
 		}
 		wad.fileSize = fileSize;
 		return true;
@@ -158,7 +123,7 @@ namespace
 		const fs::file_time_type writeTime = fs::last_write_time(wad.fullPath, timeError);
 		const bool changed = sizeError || timeError || diskSize != wad.fileSize || writeTime != wad.writeTime;
 
-		const std::string key = LumpKey(textureName);
+		const std::string key = Wad3_LumpKey(textureName);
 		if (!changed && wad.lumps.find(key) == wad.lumps.end())
 		{
 			return false;
@@ -183,19 +148,7 @@ namespace
 			Log_Printf(LogLevel::Info, "%s changed on disk, read its directory again", wad.name.c_str());
 		}
 
-		const auto it = wad.lumps.find(key);
-		if (it == wad.lumps.end() || !Wad3_IsTextureLump(it->second, wad.fileSize))
-		{
-			return false;
-		}
-
-		std::vector<uint8_t> data(it->second.diskSize);
-		file.seekg(static_cast<std::streamoff>(it->second.offset), std::ios::beg);
-		if (!file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size())))
-		{
-			return false;
-		}
-		return Wad3_ParseMipTex(data.data(), data.size(), textureName, outTexture);
+		return Wad3_ReadTexture(StreamReader(file), wad.fileSize, wad.lumps, textureName, outTexture);
 	}
 }
 
