@@ -246,7 +246,8 @@ only advances while they move. The engine's classes:
 Game classes are registered by `Game.dll` through the EngineAPI and win over the engine's of
 the same name; after a hot reload their entities are spawned again from their keys. The demo
 game registers `game_spinner`, a model that turns about its up axis at `speed` degrees per
-second (a use stops and starts it).
+second (a use stops and starts it). It first drops onto whatever is below it with
+`TraceLine_a`, as an example of the game using the collision traces.
 
 **FGD files**: every `.fgd` at the top of a game folder is read at start-up, and `fgd_load
 <file>` reads more (Valve format: `@BaseClass`, `@PointClass`, `@SolidClass`, `base()`,

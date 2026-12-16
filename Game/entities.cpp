@@ -12,10 +12,12 @@ namespace
 {
 	// game_spinner: a model that turns about its up axis. Keys: "model" (default the test model),
 	// "speed" in degrees per second (default 90, negative turns the other way). A use stops and
-	// starts it.
+	// starts it. It drops onto the floor (or whatever solid is below it) when it starts turning.
 	constexpr const char* kSpinnerDefaultModel = "models/oldsrc_test.mdl";
 	constexpr double kSpinnerThinkInterval = 0.05; // 20 steps a second, smoothed by the renderer's 60+ fps
 	constexpr float kSpinnerDefaultSpeed = 90.0f;
+	// How far down a spinner looks for something to stand on, as GoldSrc's DROP_TO_FLOOR
+	constexpr float kDropDistance = 256.0f;
 
 	float KeyFloat(EntityHandle self, const char* key, float fallback)
 	{
@@ -43,6 +45,24 @@ namespace
 		api->SetEntityThink_a(self, SpinnerThink, api->GetEntityTime_a() + kSpinnerThinkInterval);
 	}
 
+	// The map is only there to trace against once every entity has spawned, so the drop waits for
+	// the first think. Nothing below within kDropDistance (or starting inside a wall): it stays.
+	void SpinnerDropToFloor(EntityHandle self)
+	{
+		Vec3f origin = {};
+		if (!api->GetEntityOrigin_a(self, &origin))
+		{
+			return;
+		}
+		const Vec3f end = { origin.x, origin.y, origin.z - kDropDistance };
+		TraceInfo trace = {};
+		if (api->TraceLine_a(origin, end, &trace) && !trace.startSolid && trace.fraction < 1.0f)
+		{
+			api->SetEntityOrigin_a(self, trace.endPos);
+		}
+		SpinnerThink(self);
+	}
+
 	void SpinnerUse(EntityHandle self, EntityHandle, EntityHandle, i32 useType, f32)
 	{
 		// Kept as the spinner's own "spinning" key, so ent_info shows it. A game.dll reload spawns
@@ -63,7 +83,7 @@ namespace
 		}
 		api->SetEntityKeyValue_a(self, "spinning", "1");
 		api->SetEntityUse_a(self, SpinnerUse);
-		api->SetEntityThink_a(self, SpinnerThink, api->GetEntityTime_a() + kSpinnerThinkInterval);
+		api->SetEntityThink_a(self, SpinnerDropToFloor, api->GetEntityTime_a() + kSpinnerThinkInterval);
 	}
 }
 
