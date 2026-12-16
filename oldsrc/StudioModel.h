@@ -31,6 +31,9 @@ struct StudioSpawnParams
 	float scale = 1.0f;
 	int sequence = 0;
 	float frame = 0.0f; // frame the sequence starts at
+	// frame is GoldSrc's entity "frame" key instead: a position in the sequence from 0 (first
+	// frame) to 256 (last), so a cycler can start part way through whatever its length
+	bool frameIsCycle = false;
 	float framerate = 1.0f; // multiplies the sequence's own frames per second
 	int skin = 0;
 	int body = 0;

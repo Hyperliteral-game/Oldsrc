@@ -366,6 +366,7 @@ bool Map_Load(const char* name)
 		params.scale = entity.scale;
 		params.sequence = entity.sequence;
 		params.frame = entity.frame;
+		params.frameIsCycle = true;
 		params.framerate = entity.framerate;
 		params.skin = entity.skin;
 		params.body = entity.body;

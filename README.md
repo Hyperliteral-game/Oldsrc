@@ -190,7 +190,8 @@ groups (or the file name the group stores). Each placed copy (an instance) has i
 sequence, frame, skin and body.
 
 - **Map entities**: every entity whose `model` key ends in `.mdl` (`cycler`, `env_model`,
-  monsters ...) is drawn at its `origin` and `angles`, with the keys `sequence`, `frame`,
+  monsters ...) is drawn at its `origin` and `angles`, with the keys `sequence`, `frame`
+  (where the sequence starts: 0 is its first frame, 256 its last, as GoldSrc reads the key),
   `framerate` (1 = the sequence's own speed), `skin`, `body` and `scale` (0 = 1). Entities
   without a model key draw nothing; the game code that would give monsters their models does
   not exist yet.

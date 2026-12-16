@@ -571,8 +571,9 @@ namespace
 			instance.startTime = time;
 			instance.restart = false;
 		}
-		double frame = instance.params.frame + (time - instance.startTime) * sequence.fps * instance.params.framerate;
 		const double last = static_cast<double>((std::max)(sequence.numFrames - 1, 0));
+		const double start = instance.params.frameIsCycle ? instance.params.frame * last / 256.0 : instance.params.frame;
+		double frame = start + (time - instance.startTime) * sequence.fps * instance.params.framerate;
 		if (sequence.flags & StudioSeq_Looping)
 		{
 			frame = last > 0.0 ? frame - std::floor(frame / last) * last : 0.0;
@@ -1256,6 +1257,7 @@ void Studio_SetInstanceSequenceForGame(ModelInstanceHandle instance, i32 sequenc
 	}
 	found->params.sequence = sequence;
 	found->params.frame = std::isfinite(frame) ? frame : 0.0f;
+	found->params.frameIsCycle = false;
 	found->params.framerate = std::isfinite(framerate) ? framerate : 1.0f;
 	found->restart = true;
 	found->warned = false;
