@@ -95,6 +95,9 @@
     <ClCompile Include="MapRender.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
+    <ClCompile Include="Tga.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="Screenshot.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
@@ -182,6 +185,9 @@
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="MapRender.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Tga.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Screenshot.h">

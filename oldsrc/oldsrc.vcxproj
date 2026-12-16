@@ -176,6 +176,7 @@
     <ClCompile Include="SprGS.cpp" />
     <ClCompile Include="SprGSBlend.cpp" />
     <ClCompile Include="Texture.cpp" />
+    <ClCompile Include="Tga.cpp" />
     <ClCompile Include="WadGS.cpp" />
     <ClCompile Include="WadManager.cpp" />
     <ClCompile Include="Utils.cpp" />
@@ -207,6 +208,7 @@
     <ClInclude Include="Screenshot.h" />
     <ClInclude Include="SprGS.h" />
     <ClInclude Include="Texture.h" />
+    <ClInclude Include="Tga.h" />
     <ClInclude Include="WadGS.h" />
     <ClInclude Include="WadManager.h" />
   </ItemGroup>
