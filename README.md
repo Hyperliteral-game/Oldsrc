@@ -143,11 +143,12 @@ height (28 units above it).
 
 ### Free camera
 
-While a map is loaded the camera flies freely (noclip): the mouse looks around (scaled by
-`sensitivity`) while the console is closed and the window has focus, and `+forward`,
-`+back`, `+moveleft`, `+moveright`, `+moveup` and `+movedown` move it at `noclip_speed`
-units per second. While none of them is bound to a key (the first start, or a `config.cfg`
-saved before they existed) W, S, A, D, Space and Ctrl are bound to them. `getpos` prints the camera's position and angles as a `setpos x y z;setang
+While a map is loaded, or a studio model is shown without one, the camera flies freely
+(noclip): the mouse looks around (scaled by `sensitivity`) while the console is closed and the
+window has focus, and `+forward`, `+back`, `+moveleft`, `+moveright`, `+moveup` and
+`+movedown` move it at `noclip_speed` units per second. While none of them is bound to a key
+(the first start, or a `config.cfg` saved before they existed) W, S, A, D, Space and Ctrl are
+bound to them. `getpos` prints the camera's position and angles as a `setpos x y z;setang
 pitch yaw roll` line, which can be pasted back to return to the same view, for example for
 comparable screenshots.
 
@@ -220,8 +221,8 @@ sequence, frame, skin and body.
   1` shows them in white, lit as usual.
 
 Console commands: `mdl_spawn <path> [sequence]` puts a model 64 units in front of the camera,
-64 units below it (on the floor under a camera at standing height) and facing it (a name without a folder is also looked for in
-`models/`), also without a map; `mdl_list` lists every instance with its owner, sequence and
+64 units below it (on the floor under a camera at standing height) and facing it (a name
+without a folder is also looked for in `models/`), also without a map; `mdl_list` lists every instance with its owner, sequence and
 frame; `mdl_clear` removes the ones `mdl_spawn` made. The game uses models through the
 `EngineAPI` (see below).
 

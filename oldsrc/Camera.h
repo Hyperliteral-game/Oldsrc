@@ -16,7 +16,8 @@ struct CameraState
 // and the noclip_speed cvar
 void Camera_RegisterCommands(Console& console);
 
-// Call once per frame after the console. active = a map is loaded: then the cursor is captured
+// Call once per frame after the console. active = there is a 3D view (a map is loaded or a
+// studio model is shown): then the cursor is captured
 // for mouse look (while the window has focus and the console is closed) and the movement
 // buttons fly the camera. Inactive, the cursor is given back.
 void Camera_Update(AppContext& app, float deltaTime, bool active);

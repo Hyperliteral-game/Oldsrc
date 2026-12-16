@@ -356,7 +356,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		{
 			app.console->Update(deltaTime);
 		}
-		Camera_Update(app, deltaTime, Map_GetCurrent() != nullptr);
+		// Models are drawn without a map too (mdl_spawn, the game's models), and need a camera
+		// that can be moved to look at them
+		Camera_Update(app, deltaTime, Map_GetCurrent() != nullptr || Studio_HasVisibleInstances());
 
 		GameHost_Poll(now);
 
