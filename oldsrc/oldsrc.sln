@@ -19,6 +19,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "SoundTest", "..\Tests\Sound
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "EntityTest", "..\Tests\EntityTest\EntityTest.vcxproj", "{3E7B5C14-2F86-4A9D-B1C0-7D45E9A26F38}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "MovementTest", "..\Tests\MovementTest\MovementTest.vcxproj", "{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -83,6 +85,12 @@ Global
 		{3E7B5C14-2F86-4A9D-B1C0-7D45E9A26F38}.Release|x64.ActiveCfg = Release|x64
 		{3E7B5C14-2F86-4A9D-B1C0-7D45E9A26F38}.Release|x64.Build.0 = Release|x64
 		{3E7B5C14-2F86-4A9D-B1C0-7D45E9A26F38}.Release|x86.ActiveCfg = Release|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Debug|x64.ActiveCfg = Debug|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Debug|x64.Build.0 = Debug|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Debug|x86.ActiveCfg = Debug|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Release|x64.ActiveCfg = Release|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Release|x64.Build.0 = Release|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Release|x86.ActiveCfg = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -1,0 +1,218 @@
+#include "Player.h"
+#include "Camera.h"
+#include "Console.h"
+#include "Cvar.h"
+#include "Log.h"
+#include "Map.h"
+#include "PlayerMove.h"
+#include "WorldCollision.h"
+
+#include <cmath>
+
+namespace
+{
+	// One movement command per 1/100 s
+	constexpr double kCommandSeconds = 0.01;
+	// After a long stall the backlog is dropped rather than run all at once
+	constexpr int kMaxCommandsPerFrame = 25;
+
+	struct MovementCvars
+	{
+		const Cvar* gravity = nullptr;
+		const Cvar* stopSpeed = nullptr;
+		const Cvar* maxSpeed = nullptr;
+		const Cvar* accelerate = nullptr;
+		const Cvar* airAccelerate = nullptr;
+		const Cvar* friction = nullptr;
+		const Cvar* edgeFriction = nullptr;
+		const Cvar* stepSize = nullptr;
+		const Cvar* maxVelocity = nullptr;
+		const Cvar* forwardSpeed = nullptr;
+		const Cvar* backSpeed = nullptr;
+		const Cvar* sideSpeed = nullptr;
+		const Cvar* upSpeed = nullptr;
+		const Cvar* moveSpeedKey = nullptr;
+	};
+
+	MovementCvars g_cvars;
+	PlayerState g_player;
+	PlayerMoveWorld g_world;
+	bool g_noclip = false;
+	bool g_placed = false; // the player has been put into the current map
+	unsigned g_seenTeleports = 0;
+	double g_accumulator = 0.0;
+	// Where the last command started, for interpolating the eye between commands
+	float g_previousOrigin[3] = {};
+	float g_previousViewHeight = PLAYER_VIEW_HEIGHT;
+
+	float Value(const Cvar* cvar, float fallback)
+	{
+		return cvar ? cvar->floatValue : fallback;
+	}
+
+	PlayerMoveVars CurrentVars()
+	{
+		PlayerMoveVars vars;
+		vars.gravity = Value(g_cvars.gravity, vars.gravity);
+		vars.stopSpeed = Value(g_cvars.stopSpeed, vars.stopSpeed);
+		vars.maxSpeed = Value(g_cvars.maxSpeed, vars.maxSpeed);
+		vars.accelerate = Value(g_cvars.accelerate, vars.accelerate);
+		vars.airAccelerate = Value(g_cvars.airAccelerate, vars.airAccelerate);
+		vars.friction = Value(g_cvars.friction, vars.friction);
+		vars.edgeFriction = Value(g_cvars.edgeFriction, vars.edgeFriction);
+		vars.stepSize = Value(g_cvars.stepSize, vars.stepSize);
+		vars.maxVelocity = Value(g_cvars.maxVelocity, vars.maxVelocity);
+		return vars;
+	}
+
+	// The command the buttons ask for, as GoldSrc's CL_BaseMove builds it
+	PlayerCommand BuildCommand()
+	{
+		const CameraButtons buttons = Camera_GetButtons();
+		PlayerCommand cmd;
+		const CameraState& camera = Camera_Get();
+		for (int i = 0; i < 3; ++i)
+			cmd.viewAngles[i] = camera.angles[i];
+		cmd.forwardMove = (buttons.forward ? Value(g_cvars.forwardSpeed, 400.0f) : 0.0f) - (buttons.back ? Value(g_cvars.backSpeed, 400.0f) : 0.0f);
+		cmd.sideMove = (buttons.moveRight ? Value(g_cvars.sideSpeed, 400.0f) : 0.0f) - (buttons.moveLeft ? Value(g_cvars.sideSpeed, 400.0f) : 0.0f);
+		cmd.upMove = (buttons.moveUp ? Value(g_cvars.upSpeed, 320.0f) : 0.0f) - (buttons.moveDown ? Value(g_cvars.upSpeed, 320.0f) : 0.0f);
+		if (buttons.speed)
+		{
+			const float scale = Value(g_cvars.moveSpeedKey, 0.3f);
+			cmd.forwardMove *= scale;
+			cmd.sideMove *= scale;
+			cmd.upMove *= scale;
+		}
+		if (buttons.jump)
+			cmd.buttons |= PLAYER_IN_JUMP;
+		if (buttons.duck)
+			cmd.buttons |= PLAYER_IN_DUCK;
+		cmd.frameTime = static_cast<float>(kCommandSeconds);
+		return cmd;
+	}
+
+	// Puts the player under the camera's eye, standing if it fits there, else crouching (setpos
+	// into a low space), else at the nearest free spot
+	void PlaceAtCamera()
+	{
+		const CameraState& camera = Camera_Get();
+		g_player = PlayerState();
+		for (int i = 0; i < 3; ++i)
+			g_player.origin[i] = camera.origin[i];
+		g_player.origin[2] -= PLAYER_VIEW_HEIGHT;
+		if (!PlayerMove_TestPosition(g_player, g_world, g_player.origin))
+		{
+			PlayerState crouched = g_player;
+			crouched.hull = COLLISION_HULL_CROUCHING;
+			crouched.ducked = true;
+			crouched.viewHeight = PLAYER_DUCK_VIEW_HEIGHT;
+			crouched.origin[2] = camera.origin[2] - PLAYER_DUCK_VIEW_HEIGHT;
+			if (PlayerMove_TestPosition(crouched, g_world, crouched.origin))
+				g_player = crouched;
+			else if (!PlayerMove_Unstick(g_player, g_world))
+				Log_Printf(LogLevel::Warning, "The player is stuck in solid at %.1f %.1f %.1f (noclip gets it out)",
+					g_player.origin[0], g_player.origin[1], g_player.origin[2]);
+		}
+		for (int i = 0; i < 3; ++i)
+			g_previousOrigin[i] = g_player.origin[i];
+		g_previousViewHeight = g_player.viewHeight;
+		g_accumulator = 0.0;
+		g_placed = true;
+		g_seenTeleports = Camera_GetTeleportCount();
+	}
+
+	void RunCommand()
+	{
+		for (int i = 0; i < 3; ++i)
+			g_previousOrigin[i] = g_player.origin[i];
+		g_previousViewHeight = g_player.viewHeight;
+
+		PlayerMove_Run(g_player, BuildCommand(), CurrentVars(), g_world);
+
+		float absMins[3], absMaxs[3];
+		for (int i = 0; i < 3; ++i)
+		{
+			absMins[i] = g_player.origin[i] + kCollisionHullMins[g_player.hull][i];
+			absMaxs[i] = g_player.origin[i] + kCollisionHullMaxs[g_player.hull][i];
+		}
+		World_TouchTriggers(absMins, absMaxs);
+	}
+}
+
+void Player_RegisterCommands(Console& console)
+{
+	// Server-side in GoldSrc, so not saved: a map or server config sets them
+	g_cvars.gravity = Cvar_Register("sv_gravity", "800", CVAR_NONE, "Gravity, units per second squared");
+	g_cvars.stopSpeed = Cvar_Register("sv_stopspeed", "100", CVAR_NONE, "Below this speed, ground friction stops the player as if moving this fast");
+	g_cvars.maxSpeed = Cvar_Register("sv_maxspeed", "320", CVAR_NONE, "Fastest the player can walk or run, units per second");
+	g_cvars.accelerate = Cvar_Register("sv_accelerate", "10", CVAR_NONE, "Acceleration on the ground");
+	g_cvars.airAccelerate = Cvar_Register("sv_airaccelerate", "10", CVAR_NONE, "Acceleration in the air (each command adds at most 30 units/s along the wish direction)");
+	g_cvars.friction = Cvar_Register("sv_friction", "4", CVAR_NONE, "Ground friction");
+	g_cvars.edgeFriction = Cvar_Register("edgefriction", "2", CVAR_NONE, "Friction multiplier near a drop");
+	g_cvars.stepSize = Cvar_Register("sv_stepsize", "18", CVAR_NONE, "Highest step walked up without jumping");
+	g_cvars.maxVelocity = Cvar_Register("sv_maxvelocity", "2000", CVAR_NONE, "Speed limit on each axis");
+	g_cvars.forwardSpeed = Cvar_Register("cl_forwardspeed", "400", CVAR_ARCHIVE, "Speed +forward asks for (sv_maxspeed caps it)");
+	g_cvars.backSpeed = Cvar_Register("cl_backspeed", "400", CVAR_ARCHIVE, "Speed +back asks for");
+	g_cvars.sideSpeed = Cvar_Register("cl_sidespeed", "400", CVAR_ARCHIVE, "Speed +moveleft and +moveright ask for");
+	g_cvars.upSpeed = Cvar_Register("cl_upspeed", "320", CVAR_ARCHIVE, "Speed +moveup and +movedown ask for");
+	g_cvars.moveSpeedKey = Cvar_Register("cl_movespeedkey", "0.3", CVAR_ARCHIVE, "Speed scale while +speed is held (walking)");
+
+	g_world.trace = [](int hull, const float start[3], const float end[3], CollisionTrace& out)
+		{
+			World_Trace(hull, start, end, out);
+		};
+
+	console.RegisterCommand("noclip", [](const std::vector<std::string>&)
+		{
+			g_noclip = !g_noclip;
+			Log_Write(LogLevel::Info, g_noclip ? "noclip ON" : "noclip OFF");
+			if (!g_noclip && Map_GetCurrent())
+			{
+				// Walk on from where the camera flew to
+				PlaceAtCamera();
+			}
+		}, "Toggle flying through walls (the free camera) and walking");
+}
+
+void Player_Update(float deltaTime)
+{
+	if (!Map_GetCurrent())
+	{
+		g_placed = false;
+		return;
+	}
+	if (g_noclip)
+	{
+		return;
+	}
+	if (!g_placed || Camera_GetTeleportCount() != g_seenTeleports)
+	{
+		PlaceAtCamera();
+	}
+
+	g_accumulator += deltaTime;
+	int commands = 0;
+	while (g_accumulator >= kCommandSeconds && commands < kMaxCommandsPerFrame)
+	{
+		RunCommand();
+		g_accumulator -= kCommandSeconds;
+		++commands;
+	}
+	if (g_accumulator >= kCommandSeconds)
+	{
+		g_accumulator = std::fmod(g_accumulator, kCommandSeconds);
+	}
+
+	// The eye between the last two commands, so movement looks smooth above 100 frames per second
+	const float alpha = static_cast<float>(g_accumulator / kCommandSeconds);
+	float eye[3];
+	for (int i = 0; i < 3; ++i)
+		eye[i] = g_previousOrigin[i] + (g_player.origin[i] - g_previousOrigin[i]) * alpha;
+	eye[2] += g_previousViewHeight + (g_player.viewHeight - g_previousViewHeight) * alpha;
+	Camera_SetOrigin(eye);
+}
+
+bool Player_IsWalking()
+{
+	return Map_GetCurrent() != nullptr && !g_noclip;
+}

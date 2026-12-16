@@ -6,6 +6,7 @@
 #include "Render2D.h"
 #include "Sound.h"
 #include "StudioModel.h"
+#include "WorldCollision.h"
 
 namespace
 {
@@ -124,4 +125,12 @@ void InitializeEngineAPI()
 	eng.UseEntityTargets_a = EntityApi_UseTargets;
 	eng.FireTargets_a = EntityApi_FireTargets;
 	eng.GetEntityTime_a = EntityApi_GetTime;
+
+	/*
+	Collision
+	*/
+	eng.PointContents_a = World_PointContentsForGame;
+	eng.TraceLine_a = World_TraceLineForGame;
+	eng.TraceHull_a = World_TraceHullForGame;
+	eng.TraceBox_a = World_TraceBoxForGame;
 }

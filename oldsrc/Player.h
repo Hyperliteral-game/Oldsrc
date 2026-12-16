@@ -1,0 +1,25 @@
+#pragma once
+
+// The local player: walks the loaded map with GoldSrc's movement (PlayerMove.h) against the
+// world and its solid brush entities (WorldCollision.h), and carries the camera at its eye.
+//
+// It appears where the camera is put (map start at info_player_start, setpos): the eye there,
+// the player's box under it. noclip switches back to the free-flying camera and out again,
+// where the camera then is. Movement runs at a fixed 100 commands per second, as a GoldSrc
+// client running at 100 frames per second sends them; the eye is interpolated between commands,
+// so it moves smoothly at any frame rate.
+//
+// Cvars: sv_gravity, sv_stopspeed, sv_maxspeed, sv_accelerate, sv_airaccelerate, sv_friction,
+// edgefriction, sv_stepsize, sv_maxvelocity (movement), cl_forwardspeed, cl_backspeed,
+// cl_sidespeed, cl_upspeed, cl_movespeedkey (how fast the buttons ask to move).
+
+class Console;
+
+void Player_RegisterCommands(Console& console);
+
+// Call once per frame after Camera_Update. Runs the commands due, then moves the camera to the
+// player's eye. Does nothing without a map or in noclip.
+void Player_Update(float deltaTime);
+
+// True while a map is loaded and noclip is off: the camera then belongs to the player
+bool Player_IsWalking();

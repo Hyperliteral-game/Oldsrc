@@ -466,6 +466,7 @@ void EntityWorld_SyncRender()
 				if (!hidden && entity.brushModel > 0 && static_cast<size_t>(entity.brushModel) < brushModelCount)
 				{
 					MapBrushEntity brush;
+					brush.classname = entity.classname;
 					brush.model = static_cast<size_t>(entity.brushModel);
 					std::memcpy(brush.origin, entity.origin, sizeof(brush.origin));
 					std::memcpy(brush.angles, entity.angles, sizeof(brush.angles));

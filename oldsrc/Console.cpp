@@ -510,7 +510,7 @@ void Console::RunStartupConfigs()
 	static const char* const kDefaultBinds[][2] =
 	{
 		{ "w", "+forward" }, { "s", "+back" }, { "a", "+moveleft" }, { "d", "+moveright" },
-		{ "space", "+moveup" }, { "ctrl", "+movedown" },
+		{ "space", "+jump" }, { "ctrl", "+duck" }, { "shift", "+speed" },
 	};
 	const bool anyMovementBound = std::any_of(m_binds.begin(), m_binds.end(), [](const auto& bind)
 		{
@@ -526,6 +526,33 @@ void Console::RunStartupConfigs()
 			{
 				m_binds[key] = command;
 			}
+		}
+	}
+
+	// Builds without player movement bound Space and Ctrl to flying up and down. Those keys now
+	// jump and crouch (which still fly up and down in noclip), and Shift walks; a config saved by
+	// such a build gets them too, unless the player bound those keys to something else.
+	static const char* const kMovedDefaults[][3] =
+	{
+		{ "space", "+moveup", "+jump" }, { "ctrl", "+movedown", "+duck" }, { "shift", "", "+speed" },
+	};
+	for (const auto& [keyName, oldCommand, command] : kMovedDefaults)
+	{
+		const char* newCommand = command;
+		const bool bound = std::any_of(m_binds.begin(), m_binds.end(), [newCommand](const auto& bind) { return bind.second == newCommand; });
+		const int key = KeyNames_FromName(keyName);
+		if (bound || key < 0)
+		{
+			continue;
+		}
+		const auto existing = m_binds.find(key);
+		if (existing == m_binds.end())
+		{
+			m_binds[key] = command;
+		}
+		else if (existing->second == oldCommand)
+		{
+			existing->second = command;
 		}
 	}
 }
