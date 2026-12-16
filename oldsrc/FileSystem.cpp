@@ -4,7 +4,9 @@
 
 #include <windows.h>
 
+#include <cctype>
 #include <fstream>
+#include <map>
 #include <system_error>
 
 namespace fs = std::filesystem;
@@ -201,6 +203,45 @@ bool FS_ReadFile(const char* path, std::vector<uint8_t>& outData)
 		return false;
 	}
 	return true;
+}
+
+std::vector<std::string> FS_ListFiles(const char* directory, const char* extension)
+{
+	fs::path folder;
+	if (!ToPath(directory, folder) || IsAbsolute(folder) || !extension)
+	{
+		return {};
+	}
+	const std::wstring wantedExtension = fs::path(extension).native();
+
+	// Keyed by lower-case name: the same map in a mod and in valve is listed once
+	std::map<std::string, std::string> names;
+	for (const fs::path& searchPath : g_searchPaths)
+	{
+		std::error_code ec;
+		for (fs::directory_iterator it(searchPath / folder, ec), end; !ec && it != end; it.increment(ec))
+		{
+			if (!it->is_regular_file(ec) || _wcsicmp(it->path().extension().c_str(), wantedExtension.c_str()) != 0)
+			{
+				continue;
+			}
+			const std::string name = FS_DisplayPath(it->path().filename());
+			std::string key = name;
+			for (char& c : key)
+			{
+				c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+			}
+			names.emplace(key, name);
+		}
+	}
+
+	std::vector<std::string> result;
+	result.reserve(names.size());
+	for (const auto& entry : names)
+	{
+		result.push_back(entry.second);
+	}
+	return result;
 }
 
 bool FS_FileTime(const char* path, uint64_t& outTime)

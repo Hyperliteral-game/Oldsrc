@@ -170,6 +170,42 @@ bool Wad_Mount(const char* path)
 	return true;
 }
 
+namespace
+{
+	// The mounted entry for path, or g_mounted.end(). Only looks in the cache, so asking about a
+	// WAD that was never opened does not open (or warn about) it.
+	std::vector<WadFile*>::iterator FindMounted(const char* path)
+	{
+		const fs::path fullPath = (path && path[0] != '\0') ? FS_FindFile(path) : fs::path();
+		if (fullPath.empty())
+		{
+			return g_mounted.end();
+		}
+		const auto found = g_wads.find(PathKey(fullPath));
+		if (found == g_wads.end())
+		{
+			return g_mounted.end();
+		}
+		return std::find(g_mounted.begin(), g_mounted.end(), found->second.get());
+	}
+}
+
+bool Wad_Unmount(const char* path)
+{
+	const auto it = FindMounted(path);
+	if (it == g_mounted.end())
+	{
+		return false;
+	}
+	g_mounted.erase(it);
+	return true;
+}
+
+bool Wad_IsMounted(const char* path)
+{
+	return FindMounted(path) != g_mounted.end();
+}
+
 void Wad_UnmountAll()
 {
 	g_mounted.clear();
