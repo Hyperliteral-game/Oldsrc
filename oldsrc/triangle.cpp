@@ -1,15 +1,18 @@
 #include "api.h"
 #include "AppContext.h"
-#include "Texture.h"
+#include "SprGS.h"
 #include "TriangleVS.h"
 #include "TrianglePS.h"
 
-extern "C" {
-DLL_EXPORT bool InitTriangle(AppContext& app);
-DLL_EXPORT void RenderTriangle(AppContext& app);
-DLL_EXPORT void ShutdownTriangle(void);
-}
+#include <chrono>
+#include <cstdio>
+#include <vector>
 
+extern "C" {
+	DLL_EXPORT bool InitTriangle(AppContext& app);
+	DLL_EXPORT void RenderTriangle(AppContext& app);
+	DLL_EXPORT void ShutdownTriangle(void);
+}
 
 namespace
 {
@@ -30,15 +33,27 @@ namespace
 		float tint[4];
 	};
 
+	struct SpriteGpuFrame
+	{
+		ID3D11Texture2D* texture = nullptr;
+		ID3D11ShaderResourceView* srv = nullptr;
+		float interval = 0.1f;
+	};
+
 	ID3D11VertexShader* g_vertexShader = nullptr;
 	ID3D11PixelShader* g_pixelShader = nullptr;
 	ID3D11InputLayout* g_inputLayout = nullptr;
 	ID3D11Buffer* g_vertexBuffer = nullptr;
 	ID3D11Buffer* g_frameConstantBuffer = nullptr;
 	ID3D11Buffer* g_materialConstantBuffer = nullptr;
-	ID3D11Texture2D* g_texture = nullptr;
-	ID3D11ShaderResourceView* g_textureSrv = nullptr;
 	ID3D11SamplerState* g_samplerState = nullptr;
+	ID3D11BlendState* g_blendState = nullptr;
+
+	std::vector<SpriteGpuFrame> g_frames;
+	size_t g_currentFrame = 0;
+	float g_frameTimer = 0.0f;
+	bool g_hasLastTime = false;
+	std::chrono::steady_clock::time_point g_lastTime{};
 
 	IndexedTexture8 BuildTestIndexedTexture()
 	{
@@ -63,10 +78,32 @@ namespace
 
 		return tex;
 	}
+
+	bool UploadIndexedFrame(
+		ID3D11Device* device,
+		const IndexedTexture8& src,
+		float interval,
+		SpriteGpuFrame& outFrame)
+	{
+		outFrame.texture = nullptr;
+		outFrame.srv = nullptr;
+		outFrame.interval = (interval > 0.0001f) ? interval : 0.1f;
+
+		if (!api || !api->CreateTexture2DFromIndexed8_a)
+		{
+			return false;
+		}
+
+		return api->CreateTexture2DFromIndexed8_a(device, src, &outFrame.texture, &outFrame.srv);
+	}
 }
 
 extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 {
+	g_currentFrame = 0;
+	g_frameTimer = 0.0f;
+	g_hasLastTime = false;
+
 	HRESULT hr = app.device->CreateVertexShader(
 		g_TriangleVS,
 		sizeof(g_TriangleVS),
@@ -76,7 +113,7 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	if (FAILED(hr))
 	{
 		OutputDebugStringA("[OldSrc] CreateVertexShader failed\n");
-	    ShutdownTriangle();
+		ShutdownTriangle();
 		return false;
 	}
 
@@ -200,21 +237,50 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 		return false;
 	}
 
-	IndexedTexture8 texData;
+	SprTexFormat texFormat = SprTexFormat::Normal;
+	SpriteGS sprite;
 
-	if (api && api->LoadWad3TextureByName_a &&
-		api->LoadWad3TextureByName_a("halflife.wad", "C1A0_LABFLR", texData))
+	if (api && api->LoadSprGSFromFile_a &&
+		api->LoadSprGSFromFile_a("fire.spr", sprite) && !sprite.frames.empty())
 	{
-		OutputDebugStringA("[OldSrc] Loaded named texture from halflife.wad\n");
+		char msg[128];
+		std::snprintf(msg, sizeof(msg), "[OldSrc] Loaded fire.spr: %zu frames, fmt=%u\n",
+			sprite.frames.size(),
+			static_cast<unsigned>(sprite.texFormat));
+		OutputDebugStringA(msg);
+
+		texFormat = sprite.texFormat;
+		g_frames.reserve(sprite.frames.size());
+
+		for (const auto& frame : sprite.frames)
+		{
+			SpriteGpuFrame gpuFrame;
+			if (!UploadIndexedFrame(app.device, frame.texture, frame.interval, gpuFrame))
+			{
+				OutputDebugStringA("[OldSrc] Failed uploading sprite frame\n");
+				ShutdownTriangle();
+				return false;
+			}
+			g_frames.push_back(gpuFrame);
+		}
 	}
 	else
 	{
 		OutputDebugStringA("[OldSrc] Using fallback test texture\n");
-		texData = BuildTestIndexedTexture();
+		SpriteGpuFrame fallbackFrame;
+		if (!UploadIndexedFrame(app.device, BuildTestIndexedTexture(), 0.25f, fallbackFrame))
+		{
+			OutputDebugStringA("[OldSrc] Failed uploading fallback texture\n");
+			ShutdownTriangle();
+			return false;
+		}
+		g_frames.push_back(fallbackFrame);
 	}
 
-	if (!api || !api->CreateTexture2DFromIndexed8_a(app.device, texData, &g_texture, &g_textureSrv))
+	if (!api || !api->CreateSprGSBlendState_a ||
+		!api->CreateSprGSBlendState_a(app.device, texFormat, &g_blendState))
 	{
+		OutputDebugStringA("[OldSrc] CreateSprGSBlendState_a failed\n");
 		ShutdownTriangle();
 		return false;
 	}
@@ -222,16 +288,43 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	return true;
 }
 
-extern "C" extern "C" DLL_EXPORT void RenderTriangle(AppContext& app)
+extern "C" DLL_EXPORT void RenderTriangle(AppContext& app)
 {
-	const float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	const auto now = std::chrono::steady_clock::now();
+	float dt = 0.0f;
+	if (g_hasLastTime)
+	{
+		dt = std::chrono::duration<float>(now - g_lastTime).count();
+		if (dt > 0.25f)
+		{
+			dt = 0.25f; // Clamp delta after breakpoint/stall
+		}
+	}
+	g_lastTime = now;
+	g_hasLastTime = true;
+
+	if (g_frames.size() > 1u)
+	{
+		g_frameTimer += dt;
+		while (g_frameTimer >= g_frames[g_currentFrame].interval)
+		{
+			g_frameTimer -= g_frames[g_currentFrame].interval;
+			g_currentFrame = (g_currentFrame + 1u) % g_frames.size();
+		}
+	}
+
+	ID3D11ShaderResourceView* activeSrv = g_frames.empty() ? nullptr : g_frames[g_currentFrame].srv;
+
+	const float clearColor[4] = { 0.12f, 0.12f, 0.14f, 1.0f };
+	const float blendFactor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	const UINT stride = sizeof(Vertex);
 	const UINT offset = 0;
 
 	app.context->OMSetRenderTargets(1, &app.renderTargetView, nullptr);
 	app.context->RSSetViewports(1, &app.viewport);
-	app.context->ClearRenderTargetView(app.renderTargetView, white);
+	app.context->ClearRenderTargetView(app.renderTargetView, clearColor);
 
+	app.context->OMSetBlendState(g_blendState, blendFactor, 0xFFFFFFFFu);
 	app.context->IASetInputLayout(g_inputLayout);
 	app.context->IASetVertexBuffers(0, 1, &g_vertexBuffer, &stride, &offset);
 	app.context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -241,17 +334,26 @@ extern "C" extern "C" DLL_EXPORT void RenderTriangle(AppContext& app)
 
 	app.context->PSSetShader(g_pixelShader, nullptr, 0);
 	app.context->PSSetConstantBuffers(1, 1, &g_materialConstantBuffer);
-	app.context->PSSetShaderResources(0, 1, &g_textureSrv);
+	app.context->PSSetShaderResources(0, 1, &activeSrv);
 	app.context->PSSetSamplers(0, 1, &g_samplerState);
 
 	app.context->Draw(3, 0);
 }
 
-extern "C" extern "C" DLL_EXPORT void ShutdownTriangle(void)
+extern "C" DLL_EXPORT void ShutdownTriangle(void)
 {
+	for (auto& frame : g_frames)
+	{
+		if (frame.srv) { frame.srv->Release(); frame.srv = nullptr; }
+		if (frame.texture) { frame.texture->Release(); frame.texture = nullptr; }
+	}
+	g_frames.clear();
+	g_currentFrame = 0;
+	g_frameTimer = 0.0f;
+	g_hasLastTime = false;
+
+	if (g_blendState) { g_blendState->Release(); g_blendState = nullptr; }
 	if (g_samplerState) { g_samplerState->Release(); g_samplerState = nullptr; }
-	if (g_textureSrv) { g_textureSrv->Release(); g_textureSrv = nullptr; }
-	if (g_texture) { g_texture->Release(); g_texture = nullptr; }
 	if (g_materialConstantBuffer) { g_materialConstantBuffer->Release(); g_materialConstantBuffer = nullptr; }
 	if (g_frameConstantBuffer) { g_frameConstantBuffer->Release(); g_frameConstantBuffer = nullptr; }
 	if (g_vertexBuffer) { g_vertexBuffer->Release(); g_vertexBuffer = nullptr; }

@@ -1,0 +1,58 @@
+#pragma once
+
+#include "Texture.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+enum class SprType : uint32_t
+{
+	VpParallelUpright = 0,
+	FacingUpright = 1,
+	VpParallel = 2,
+	Oriented = 3,
+	VpParallelOriented = 4
+};
+
+enum class SprTexFormat : uint32_t
+{
+	Normal = 0,
+	Additive = 1,
+	IndexAlpha = 2,
+	AlphaTest = 3
+};
+
+enum class SprSyncType : uint32_t
+{
+	Synchron = 0,
+	Random = 1
+};
+
+struct SpriteFrameGS
+{
+	int32_t originX = 0;
+	int32_t originY = 0;
+	float interval = 0.1f; // Used for animated frame groups
+	IndexedTexture8 texture;
+};
+
+struct SpriteGS
+{
+	SprType type = SprType::VpParallel;
+	SprTexFormat texFormat = SprTexFormat::Normal;
+	float boundingRadius = 0.0f;
+	uint32_t maxWidth = 0;
+	uint32_t maxHeight = 0;
+	float beamLength = 0.0f;
+	SprSyncType syncType = SprSyncType::Synchron;
+	std::vector<SpriteFrameGS> frames;
+};
+
+bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite);
+bool LoadSprGSFromFile(const std::string& sprPath, SpriteGS& outSprite);
+
+bool CreateSprGSBlendState(
+	ID3D11Device* device,
+	SprTexFormat texFormat,
+	ID3D11BlendState** outBlendState);

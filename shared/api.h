@@ -3,7 +3,8 @@
 
 #include "defines.h"
 #include <utilities.h>
-#include "../oldsrc/Texture.h"
+#include "../oldsrc/WadGS.h"
+#include "../oldsrc/SprGS.h"
 #include "../oldsrc/exports_log.h"
 
 struct AppContext;
@@ -13,6 +14,8 @@ typedef void(*PrintIntFunc_a)(i32);
 typedef void* (*GetWindowFunc_a)();
 typedef bool (*LoadWad3TextureByNameFunc_a)(const char*, const char*, IndexedTexture8&);
 typedef void (*ShutdownAppFunc_a)(AppContext&);
+typedef bool (*CreateSprGSBlendStateFunc_a)(ID3D11Device*, SprTexFormat, ID3D11BlendState**);
+typedef bool (*LoadSprGSFromFileFunc_a)(const char*, SpriteGS&);
 typedef bool (*CreateTexture2DFromIndexed8Func_a)(
     ID3D11Device*,
     const IndexedTexture8&,
@@ -28,6 +31,8 @@ struct EngineAPI
     CreateTexture2DFromIndexed8Func_a CreateTexture2DFromIndexed8_a;
     ShutdownAppFunc_a ShutdownApp_a;
     AppContext* appcontext_s;
+    LoadSprGSFromFileFunc_a LoadSprGSFromFile_a;
+    CreateSprGSBlendStateFunc_a CreateSprGSBlendState_a;
 };
 
 extern EngineAPI* api;

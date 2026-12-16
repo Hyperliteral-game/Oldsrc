@@ -1,81 +1,92 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <Filter Include="Source Files">
-      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
-      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
-    </Filter>
-    <Filter Include="Header Files">
-      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
-      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
-    </Filter>
     <Filter Include="Resource Files">
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
     </Filter>
-    <Filter Include="Source Files\3rd">
+    <Filter Include="Sources">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="Sources\3rd">
       <UniqueIdentifier>{641b8cfe-7fa6-4fa3-98ff-e095bb5c115e}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Source Files\3rd\backends">
+    <Filter Include="Sources\3rd\backends">
       <UniqueIdentifier>{9a7adb94-8663-41e3-be6c-5473de705937}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Source Files\Api">
+    <Filter Include="Sources\Api">
       <UniqueIdentifier>{7ec0cd43-58f3-4056-b0e9-6c50a9c7e86c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Sources\formats">
+      <UniqueIdentifier>{70b853f5-6159-422c-846f-c0c1f8dbce13}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>Sources</Filter>
     </ClCompile>
     <ClCompile Include="Init.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="Texture.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>Sources</Filter>
     </ClCompile>
     <ClCompile Include="vendor\imgui\imgui.cpp">
-      <Filter>Source Files\3rd</Filter>
+      <Filter>Sources\3rd</Filter>
     </ClCompile>
     <ClCompile Include="vendor\imgui\imgui_draw.cpp">
-      <Filter>Source Files\3rd</Filter>
+      <Filter>Sources\3rd</Filter>
     </ClCompile>
     <ClCompile Include="vendor\imgui\imgui_tables.cpp">
-      <Filter>Source Files\3rd</Filter>
+      <Filter>Sources\3rd</Filter>
     </ClCompile>
     <ClCompile Include="vendor\imgui\imgui_widgets.cpp">
-      <Filter>Source Files\3rd</Filter>
+      <Filter>Sources\3rd</Filter>
     </ClCompile>
     <ClCompile Include="vendor\imgui\backends\imgui_impl_dx11.cpp">
-      <Filter>Source Files\3rd\backends</Filter>
+      <Filter>Sources\3rd\backends</Filter>
     </ClCompile>
     <ClCompile Include="vendor\imgui\backends\imgui_impl_glfw.cpp">
-      <Filter>Source Files\3rd\backends</Filter>
+      <Filter>Sources\3rd\backends</Filter>
     </ClCompile>
     <ClCompile Include="Console.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>Sources</Filter>
     </ClCompile>
     <ClCompile Include="api.cpp">
-      <Filter>Source Files\Api</Filter>
+      <Filter>Sources\Api</Filter>
     </ClCompile>
     <ClCompile Include="exports_log.cpp">
-      <Filter>Source Files\Api</Filter>
+      <Filter>Sources\Api</Filter>
     </ClCompile>
     <ClCompile Include="Utils.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>Sources</Filter>
+    </ClCompile>
+    <ClCompile Include="WadGS.cpp">
+      <Filter>Sources\formats</Filter>
+    </ClCompile>
+    <ClCompile Include="SprGS.cpp">
+      <Filter>Sources\formats</Filter>
+    </ClCompile>
+    <ClCompile Include="Texture.cpp">
+      <Filter>Sources\formats</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="AppContext.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="Texture.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="..\shared\api.h">
-      <Filter>Header Files</Filter>
+      <Filter>Sources</Filter>
+    </ClInclude>
+    <ClInclude Include="AppContext.h">
+      <Filter>Sources</Filter>
     </ClInclude>
     <ClInclude Include="exports_log.h">
-      <Filter>Header Files</Filter>
+      <Filter>Sources</Filter>
+    </ClInclude>
+    <ClInclude Include="WadGS.h">
+      <Filter>Sources\formats</Filter>
+    </ClInclude>
+    <ClInclude Include="SprGS.h">
+      <Filter>Sources\formats</Filter>
+    </ClInclude>
+    <ClInclude Include="Texture.h">
+      <Filter>Sources\formats</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

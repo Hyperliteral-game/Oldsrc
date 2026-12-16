@@ -146,7 +146,9 @@
     <ClCompile Include="Init.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="exports_log.cpp" />
+    <ClCompile Include="SprGS.cpp" />
     <ClCompile Include="Texture.cpp" />
+    <ClCompile Include="WadGS.cpp" />
     <ClCompile Include="Utils.cpp" />
     <ClCompile Include="vendor\imgui\backends\imgui_impl_dx11.cpp" />
     <ClCompile Include="vendor\imgui\backends\imgui_impl_glfw.cpp" />
@@ -159,7 +161,9 @@
     <ClInclude Include="..\shared\api.h" />
     <ClInclude Include="AppContext.h" />
     <ClInclude Include="exports_log.h" />
+    <ClInclude Include="SprGS.h" />
     <ClInclude Include="Texture.h" />
+    <ClInclude Include="WadGS.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
