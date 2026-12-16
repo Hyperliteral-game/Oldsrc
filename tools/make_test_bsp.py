@@ -1,0 +1,553 @@
+#!/usr/bin/env python3
+"""Write a small synthetic GoldSrc BSP v30 map for parser tests.
+
+The map is a closed box room split into slab leaves along X, plus a func_wall
+brush model. It uses only the standard library and contains no game assets:
+every texture, lightmap and visibility row is generated here.
+
+Besides the .bsp, a plain-text manifest with the values the parser must
+reproduce (counts, face lightmap layouts, decompressed PVS rows, point
+queries) is written next to it, so the C++ test does not trust its own math.
+
+Usage: python make_test_bsp.py [output_dir]   (default: tools/out)
+"""
+
+import math
+import os
+import struct
+import sys
+
+# Lump order of the version 30 header.
+LUMP_ENTITIES, LUMP_PLANES, LUMP_TEXTURES, LUMP_VERTICES, LUMP_VISIBILITY, \
+    LUMP_NODES, LUMP_TEXINFO, LUMP_FACES, LUMP_LIGHTING, LUMP_CLIPNODES, \
+    LUMP_LEAFS, LUMP_MARKSURFACES, LUMP_EDGES, LUMP_SURFEDGES, LUMP_MODELS = range(15)
+
+CONTENTS_EMPTY = -1
+CONTENTS_SOLID = -2
+
+TEX_SPECIAL = 1
+
+# Room interior. Slab width 32 over 1280 units gives 40 leaves, so PVS rows
+# are 5 bytes long and contain zero runs worth compressing.
+ROOM_MIN = (-640, -128, 0)
+ROOM_MAX = (640, 128, 128)
+SLAB_WIDTH = 32
+NUM_SLABS = (ROOM_MAX[0] - ROOM_MIN[0]) // SLAB_WIDTH
+# Synthetic visibility: a slab sees the slabs within this distance. Not what a
+# vis compiler would compute for an open room, but a valid row the engine can
+# use, and it produces both literal bytes and zero runs.
+VIS_RANGE = 3
+
+# func_wall brush (model 1), in world coordinates.
+WALL_MIN = (100, -32, 0)
+WALL_MAX = (164, 32, 96)
+
+# Engine hull sizes for hulls 1..3 (standing, large, crouching).
+HULL_SIZES = {
+    1: ((-16, -16, -36), (16, 16, 36)),
+    2: ((-32, -32, -32), (32, 32, 32)),
+    3: ((-16, -16, -18), (16, 16, 18)),
+}
+
+# Texture table. Names follow the WAD conventions: +N animated frames,
+# -N random tiling, sky special. A trailing None is a missing texture (-1).
+TEXTURES = [
+    ("brick", 64, 64, True),
+    ("+0lava", 32, 32, True),
+    ("+1lava", 32, 32, True),
+    ("-0tile", 64, 64, False),
+    ("-1tile", 64, 64, False),
+    ("sky", 128, 128, False),
+    None,
+]
+TEX_INDEX = {t[0]: i for i, t in enumerate(TEXTURES) if t}
+
+
+def dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+class Builder:
+    def __init__(self):
+        self.planes = []
+        self.plane_lookup = {}
+        self.vertices = []
+        self.vertex_lookup = {}
+        # Edge 0 is reserved: surfedge 0 could not be negated to reverse it.
+        self.edges = [(0, 0)]
+        self.edge_lookup = {}
+        self.surfedges = []
+        self.texinfos = []
+        self.texinfo_lookup = {}
+        self.faces = []
+        self.face_info = []  # per face: dict used for the manifest
+        self.lighting = bytearray()
+        self.nodes = []
+        self.clipnodes = []
+        self.leafs = []
+        self.marksurfaces = []
+
+    def plane(self, axis, dist):
+        """Axial plane with a positive normal, as compilers store them."""
+        key = (axis, dist)
+        if key not in self.plane_lookup:
+            normal = [0.0, 0.0, 0.0]
+            normal[axis] = 1.0
+            self.plane_lookup[key] = len(self.planes)
+            self.planes.append((tuple(normal), float(dist), axis))
+        return self.plane_lookup[key]
+
+    def vertex(self, v):
+        if v not in self.vertex_lookup:
+            self.vertex_lookup[v] = len(self.vertices)
+            self.vertices.append(v)
+        return self.vertex_lookup[v]
+
+    def edge(self, a, b):
+        if (b, a) in self.edge_lookup:
+            return -self.edge_lookup[(b, a)]
+        if (a, b) not in self.edge_lookup:
+            self.edge_lookup[(a, b)] = len(self.edges)
+            self.edges.append((a, b))
+        return self.edge_lookup[(a, b)]
+
+    def texinfo(self, normal_axis, tex_name):
+        """Axis-aligned projection like the classic map editors use."""
+        if normal_axis == 2:
+            s, t = (1, 0, 0), (0, -1, 0)
+        elif normal_axis == 0:
+            s, t = (0, 1, 0), (0, 0, -1)
+        else:
+            s, t = (1, 0, 0), (0, 0, -1)
+        flags = TEX_SPECIAL if tex_name == "sky" else 0
+        key = (s, t, tex_name)
+        if key not in self.texinfo_lookup:
+            self.texinfo_lookup[key] = len(self.texinfos)
+            self.texinfos.append((s + (0.0,), t + (0.0,), TEX_INDEX[tex_name], flags))
+        return self.texinfo_lookup[key]
+
+    def face(self, corners, plane_axis, plane_dist, inward_normal, tex_name, styles):
+        """Add a quad. corners are ordered so that (v0-v1)x(v2-v1) == inward_normal."""
+        n = cross(sub(corners[0], corners[1]), sub(corners[2], corners[1]))
+        assert all((n[i] > 0) == (inward_normal[i] > 0) and (n[i] < 0) == (inward_normal[i] < 0) for i in range(3))
+        plane_num = self.plane(plane_axis, plane_dist)
+        side = 0 if inward_normal[plane_axis] > 0 else 1
+        first_edge = len(self.surfedges)
+        indices = [self.vertex(c) for c in corners]
+        for i in range(len(indices)):
+            self.surfedges.append(self.edge(indices[i], indices[(i + 1) % len(indices)]))
+        tex_info = self.texinfo(plane_axis, tex_name)
+        s_vec, t_vec, _, flags = self.texinfos[tex_info]
+
+        # Lightmap layout with the engine's rules: 16-unit luxels on floored/ceiled bounds.
+        ss = [dot(c, s_vec[:3]) + s_vec[3] for c in corners]
+        ts = [dot(c, t_vec[:3]) + t_vec[3] for c in corners]
+        bmin_s, bmax_s = math.floor(min(ss) / 16), math.ceil(max(ss) / 16)
+        bmin_t, bmax_t = math.floor(min(ts) / 16), math.ceil(max(ts) / 16)
+        w = bmax_s - bmin_s + 1
+        h = bmax_t - bmin_t + 1
+        assert (bmax_s - bmin_s) * 16 <= 256 and (bmax_t - bmin_t) * 16 <= 256, "engine rejects extents above 256"
+
+        info = {
+            "texmins": (bmin_s * 16, bmin_t * 16),
+            "extents": ((bmax_s - bmin_s) * 16, (bmax_t - bmin_t) * 16),
+            "size": (w, h),
+            "offsets": [],
+        }
+        if flags & TEX_SPECIAL:
+            styles = []
+            light_ofs = -1
+        else:
+            light_ofs = len(self.lighting)
+            for si, style in enumerate(styles):
+                info["offsets"].append(len(self.lighting))
+                # Gradient across the face; each style gets its own blue level.
+                for y in range(h):
+                    for x in range(w):
+                        r = (x * 255) // max(w - 1, 1)
+                        g = (y * 255) // max(h - 1, 1)
+                        b = (64 + 96 * si) & 0xFF
+                        self.lighting += bytes((r, g, b))
+        style_bytes = list(styles) + [255] * (4 - len(styles))
+        self.faces.append((plane_num, side, first_edge, len(corners), tex_info, style_bytes, light_ofs))
+        self.face_info.append(info)
+        return len(self.faces) - 1
+
+
+def box_faces(b, mins, maxs, inward, tex_for, styles_for, x_splits=None):
+    """Faces of an axis-aligned box. inward=True faces into the box (room),
+    False faces out (solid brush). X-spanning faces are split at x_splits.
+    Returns {plane key: [face indices]} so nodes can reference them."""
+    x0, y0, z0 = mins
+    x1, y1, z1 = maxs
+    sign = 1 if inward else -1
+    xs = x_splits if x_splits else [x0, x1]
+    groups = {}
+
+    def add(key, corners_list, axis, dist, normal, name):
+        for corners in corners_list:
+            f = b.face(corners, axis, dist, normal, tex_for(name, corners), styles_for(name))
+            groups.setdefault(key, []).append(f)
+
+    def orient(corners, normal):
+        # Reverse the quad when its winding normal disagrees with the wanted one.
+        n = cross(sub(corners[0], corners[1]), sub(corners[2], corners[1]))
+        return corners if dot(n, normal) > 0 else corners[::-1]
+
+    def strip(make):
+        return [make(xs[i], xs[i + 1]) for i in range(len(xs) - 1)]
+
+    for name, axis, dist, normal, corners_list in (
+        ("floor", 2, z0, (0, 0, sign), strip(lambda a, c: [(a, y0, z0), (c, y0, z0), (c, y1, z0), (a, y1, z0)])),
+        ("ceiling", 2, z1, (0, 0, -sign), strip(lambda a, c: [(a, y0, z1), (c, y0, z1), (c, y1, z1), (a, y1, z1)])),
+        ("south", 1, y0, (0, sign, 0), strip(lambda a, c: [(a, y0, z0), (c, y0, z0), (c, y0, z1), (a, y0, z1)])),
+        ("north", 1, y1, (0, -sign, 0), strip(lambda a, c: [(a, y1, z0), (c, y1, z0), (c, y1, z1), (a, y1, z1)])),
+        ("west", 0, x0, (sign, 0, 0), [[(x0, y0, z0), (x0, y1, z0), (x0, y1, z1), (x0, y0, z1)]]),
+        ("east", 0, x1, (-sign, 0, 0), [[(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)]]),
+    ):
+        add((axis, dist), [orient(c, normal) for c in corners_list], axis, dist, normal, name)
+    return groups
+
+
+def build():
+    b = Builder()
+
+    # World faces, slab-split so every face stays inside one leaf and under 256 texels.
+    slab_x = [ROOM_MIN[0] + i * SLAB_WIDTH for i in range(NUM_SLABS + 1)]
+
+    def room_tex(name, corners):
+        if name == "ceiling":
+            return "sky"
+        if name == "floor":
+            # Alternate tiling variants per slab like a mapper would.
+            return "-0tile" if (int(corners[0][0]) // SLAB_WIDTH) % 2 == 0 else "-1tile"
+        if name == "west":
+            return "+0lava"
+        if name == "east":
+            return "+1lava"
+        return "brick"
+
+    def room_styles(name):
+        # The end walls carry a second, switchable light style to test style offsets.
+        return [0, 32] if name in ("west", "east") else [0]
+
+    world_groups = box_faces(b, ROOM_MIN, ROOM_MAX, True, room_tex, room_styles, slab_x)
+    world_face_count = len(b.faces)
+
+    # Leaf 0 is the shared solid leaf; slab i is leaf i + 1.
+    b.leafs.append(dict(contents=CONTENTS_SOLID, visofs=-1, mins=(0, 0, 0), maxs=(0, 0, 0), marks=[]))
+    for i in range(NUM_SLABS):
+        x0, x1 = slab_x[i], slab_x[i + 1]
+        marks = []
+        for key, faces in world_groups.items():
+            for f in faces:
+                xs = [b.vertices[v][0] for v in face_vertex_indices(b, f)]
+                if (key[0] != 0 and min(xs) >= x0 and max(xs) <= x1) or (key[0] == 0 and key[1] in (x0, x1)):
+                    marks.append(f)
+        b.leafs.append(dict(contents=CONTENTS_EMPTY, visofs=0,
+                            mins=(x0, ROOM_MIN[1], ROOM_MIN[2]), maxs=(x1, ROOM_MAX[1], ROOM_MAX[2]), marks=marks))
+
+    # Visibility rows, run-length compressed exactly like the vis compiler does.
+    visibility = bytearray()
+    pvs_rows = {}
+    row_size = (NUM_SLABS + 7) // 8
+    for i in range(NUM_SLABS):
+        row = bytearray(row_size)
+        for j in range(NUM_SLABS):
+            if abs(i - j) <= VIS_RANGE:
+                row[j >> 3] |= 1 << (j & 7)
+        pvs_rows[i + 1] = bytes(row)
+        b.leafs[i + 1]["visofs"] = len(visibility)
+        visibility += compress_vis(row)
+
+    # Hull 0 tree: six box planes in a chain, then a balanced split over the slabs.
+    def bounds_node(plane, children, faces, mins, maxs):
+        b.nodes.append(dict(plane=plane, children=children, faces=faces, mins=mins, maxs=maxs))
+        return len(b.nodes) - 1
+
+    def faces_range(face_list):
+        if not face_list:
+            return (0, 0)
+        assert face_list == list(range(face_list[0], face_list[0] + len(face_list)))
+        return (face_list[0], len(face_list))
+
+    def build_slabs(lo, hi):
+        """Node splitting slabs [lo, hi); returns a child reference."""
+        if hi - lo == 1:
+            return -(lo + 1) - 1
+        mid = (lo + hi) // 2
+        index = bounds_node(b.plane(0, slab_x[mid]), [0, 0], (0, 0),
+                            (slab_x[lo], ROOM_MIN[1], ROOM_MIN[2]), (slab_x[hi], ROOM_MAX[1], ROOM_MAX[2]))
+        # Front (x >= split) holds the higher slabs.
+        b.nodes[index]["children"] = [build_slabs(mid, hi), build_slabs(lo, mid)]
+        return index
+
+    chain = [
+        ((0, ROOM_MIN[0]), True), ((0, ROOM_MAX[0]), False),
+        ((1, ROOM_MIN[1]), True), ((1, ROOM_MAX[1]), False),
+        ((2, ROOM_MIN[2]), True), ((2, ROOM_MAX[2]), False),
+    ]
+    chain_nodes = [bounds_node(b.plane(axis, dist), [0, 0], faces_range(world_groups[(axis, dist)]), ROOM_MIN, ROOM_MAX)
+                   for (axis, dist), _ in chain]
+    slab_root = build_slabs(0, NUM_SLABS)
+    for k, (_, inside_front) in enumerate(chain):
+        inside = chain_nodes[k + 1] if k + 1 < len(chain_nodes) else slab_root
+        outside = -1  # leaf 0, the shared solid leaf
+        b.nodes[chain_nodes[k]]["children"] = [inside, outside] if inside_front else [outside, inside]
+
+    # Clip hulls: the same box shrunk by each hull's extents, solid outside.
+    world_hulls = {}
+    for hull, (hmins, hmaxs) in HULL_SIZES.items():
+        lo = tuple(ROOM_MIN[i] - hmins[i] for i in range(3))
+        hi = tuple(ROOM_MAX[i] - hmaxs[i] for i in range(3))
+        world_hulls[hull] = clip_box(b, lo, hi, inside=CONTENTS_EMPTY, outside=CONTENTS_SOLID)
+
+    # func_wall: its own faces, nodes and two private leaves (solid inside, empty outside).
+    wall_first_face = len(b.faces)
+    wall_groups = box_faces(b, WALL_MIN, WALL_MAX, False, lambda n, c: "brick", lambda n: [0])
+    wall_face_count = len(b.faces) - wall_first_face
+    wall_solid_leaf = len(b.leafs)
+    b.leafs.append(dict(contents=CONTENTS_SOLID, visofs=-1, mins=WALL_MIN, maxs=WALL_MAX, marks=[]))
+    wall_empty_leaf = len(b.leafs)
+    b.leafs.append(dict(contents=CONTENTS_EMPTY, visofs=-1, mins=WALL_MIN, maxs=WALL_MAX, marks=[]))
+    wall_chain = []
+    for axis in range(3):
+        for dist, inside_front in ((WALL_MIN[axis], True), (WALL_MAX[axis], False)):
+            wall_chain.append((bounds_node(b.plane(axis, dist), [0, 0], faces_range(wall_groups[(axis, dist)]), WALL_MIN, WALL_MAX), inside_front))
+    for k, (node, inside_front) in enumerate(wall_chain):
+        inside = wall_chain[k + 1][0] if k + 1 < len(wall_chain) else -(wall_solid_leaf + 1)
+        outside = -(wall_empty_leaf + 1)
+        b.nodes[node]["children"] = [inside, outside] if inside_front else [outside, inside]
+
+    wall_hulls = {}
+    for hull, (hmins, hmaxs) in HULL_SIZES.items():
+        lo = tuple(WALL_MIN[i] + hmins[i] for i in range(3))
+        hi = tuple(WALL_MAX[i] + hmaxs[i] for i in range(3))
+        wall_hulls[hull] = clip_box(b, lo, hi, inside=CONTENTS_SOLID, outside=CONTENTS_EMPTY)
+
+    models = [
+        dict(mins=ROOM_MIN, maxs=ROOM_MAX, origin=(0, 0, 0),
+             heads=[chain_nodes[0], world_hulls[1], world_hulls[2], world_hulls[3]],
+             visleafs=NUM_SLABS, firstface=0, numfaces=world_face_count),
+        dict(mins=WALL_MIN, maxs=WALL_MAX, origin=(0, 0, 0),
+             heads=[wall_chain[0][0], wall_hulls[1], wall_hulls[2], wall_hulls[3]],
+             visleafs=0, firstface=wall_first_face, numfaces=wall_face_count),
+    ]
+
+    for leaf in b.leafs:
+        leaf["firstmark"] = len(b.marksurfaces)
+        b.marksurfaces += leaf["marks"]
+
+    entities = (
+        '{\n"classname" "worldspawn"\n"wad" "\\oldsrc\\test\\oldsrc_test.wad"\n"skyname" "desert"\n'
+        '"message" "Box room {test}"\n"mapversion" "220"\n}\n'
+        '{\n"classname" "info_player_start"\n"origin" "-320 0 37"\n"angle" "0"\n}\n'
+        '{\n"classname" "light"\n"origin" "0 0 100"\n"_light" "255 240 200 300"\n}\n'
+        '{\n"classname" "func_wall"\n"model" "*1"\n"rendermode" "0"\n}\n'
+    )
+
+    return b, dict(entities=entities, visibility=bytes(visibility), models=models, pvs_rows=pvs_rows,
+                   wall_leaves=(wall_solid_leaf, wall_empty_leaf))
+
+
+def face_vertex_indices(b, f):
+    _, _, first, count, _, _, _ = b.faces[f]
+    out = []
+    for se in b.surfedges[first:first + count]:
+        out.append(b.edges[se][0] if se >= 0 else b.edges[-se][1])
+    return out
+
+
+def clip_box(b, lo, hi, inside, outside):
+    """Chain of six clipnodes classifying a box; returns the first clipnode index."""
+    first = len(b.clipnodes)
+    steps = []
+    for axis in range(3):
+        steps.append((b.plane(axis, lo[axis]), True))
+        steps.append((b.plane(axis, hi[axis]), False))
+    for k, (plane, inside_front) in enumerate(steps):
+        nxt = first + k + 1 if k + 1 < len(steps) else inside
+        b.clipnodes.append((plane, (nxt, outside) if inside_front else (outside, nxt)))
+    return first
+
+
+def compress_vis(row):
+    out = bytearray()
+    i = 0
+    while i < len(row):
+        if row[i]:
+            out.append(row[i])
+            i += 1
+            continue
+        run = 0
+        while i < len(row) and row[i] == 0 and run < 255:
+            run += 1
+            i += 1
+        out += bytes((0, run))
+    return bytes(out)
+
+
+def mip_pixels(texture_index, w, h, level):
+    """Deterministic pattern so the test can checksum every level."""
+    return bytes(((x * 7 + y * 13 + texture_index * 31 + level * 5) & 0xFF)
+                 for y in range(h >> level) for x in range(w >> level))
+
+
+def palette_bytes(texture_index):
+    return bytes(((i * 3 + c * 85 + texture_index * 17) & 0xFF) for i in range(256) for c in range(3))
+
+
+def textures_lump():
+    count = len(TEXTURES)
+    header = bytearray(struct.pack("<i", count))
+    body = bytearray()
+    offsets = []
+    checksums = {}
+    base = 4 + 4 * count
+    for i, tex in enumerate(TEXTURES):
+        if tex is None:
+            offsets.append(-1)
+            continue
+        name, w, h, embedded = tex
+        offsets.append(base + len(body))
+        name_bytes = name.encode("ascii").ljust(16, b"\0")
+        if not embedded:
+            body += name_bytes + struct.pack("<II4I", w, h, 0, 0, 0, 0)
+            continue
+        mips = [mip_pixels(i, w, h, level) for level in range(4)]
+        mip_offsets = []
+        cursor = 40
+        for m in mips:
+            mip_offsets.append(cursor)
+            cursor += len(m)
+        body += name_bytes + struct.pack("<II4I", w, h, *mip_offsets)
+        for m in mips:
+            body += m
+        body += struct.pack("<H", 256) + palette_bytes(i) + b"\0\0"
+        checksums[i] = [sum(m) for m in mips] + [sum(palette_bytes(i))]
+        # Keep each miptex 4-byte aligned like the compilers do.
+        while len(body) % 4:
+            body += b"\0"
+    for off in offsets:
+        header += struct.pack("<i", off)
+    return bytes(header + body), offsets, checksums
+
+
+def write(out_dir):
+    b, extra = build()
+    tex_lump, tex_offsets, tex_checksums = textures_lump()
+
+    lumps = [b""] * 15
+    lumps[LUMP_ENTITIES] = extra["entities"].encode("ascii") + b"\0"
+    lumps[LUMP_PLANES] = b"".join(struct.pack("<4fi", *n, d, t) for n, d, t in b.planes)
+    lumps[LUMP_TEXTURES] = tex_lump
+    lumps[LUMP_VERTICES] = b"".join(struct.pack("<3f", *v) for v in b.vertices)
+    lumps[LUMP_VISIBILITY] = extra["visibility"]
+    lumps[LUMP_NODES] = b"".join(
+        struct.pack("<i2h3h3hHH", n["plane"], *n["children"], *n["mins"], *n["maxs"], *n["faces"]) for n in b.nodes)
+    lumps[LUMP_TEXINFO] = b"".join(struct.pack("<8f2i", *s, *t, m, f) for s, t, m, f in b.texinfos)
+    lumps[LUMP_FACES] = b"".join(
+        struct.pack("<Hhihh4Bi", p, side, fe, ne, ti, *styles, lo) for p, side, fe, ne, ti, styles, lo in b.faces)
+    lumps[LUMP_LIGHTING] = bytes(b.lighting)
+    lumps[LUMP_CLIPNODES] = b"".join(struct.pack("<i2h", p, *c) for p, c in b.clipnodes)
+    lumps[LUMP_LEAFS] = b"".join(
+        struct.pack("<ii3h3hHH4B", l["contents"], l["visofs"], *l["mins"], *l["maxs"], l["firstmark"], len(l["marks"]), 0, 0, 0, 0)
+        for l in b.leafs)
+    lumps[LUMP_MARKSURFACES] = b"".join(struct.pack("<H", m) for m in b.marksurfaces)
+    lumps[LUMP_EDGES] = b"".join(struct.pack("<2H", *e) for e in b.edges)
+    lumps[LUMP_SURFEDGES] = b"".join(struct.pack("<i", s) for s in b.surfedges)
+    lumps[LUMP_MODELS] = b"".join(
+        struct.pack("<9f4i3i", *m["mins"], *m["maxs"], *m["origin"], *m["heads"], m["visleafs"], m["firstface"], m["numfaces"])
+        for m in extra["models"])
+
+    data = bytearray(4 + 15 * 8)
+    struct.pack_into("<i", data, 0, 30)
+    for i, lump in enumerate(lumps):
+        while len(data) % 4:
+            data += b"\0"
+        struct.pack_into("<ii", data, 4 + i * 8, len(data), len(lump))
+        data += lump
+
+    os.makedirs(out_dir, exist_ok=True)
+    bsp_path = os.path.join(out_dir, "test_box.bsp")
+    with open(bsp_path, "wb") as f:
+        f.write(data)
+
+    # Manifest: one fact per line, "key values...", read by Tests/BspParseTest.
+    lines = []
+    counts = dict(planes=len(b.planes), textures=len(TEXTURES), vertices=len(b.vertices),
+                  visibility=len(extra["visibility"]), nodes=len(b.nodes), texinfo=len(b.texinfos),
+                  faces=len(b.faces), lighting=len(b.lighting), clipnodes=len(b.clipnodes), leafs=len(b.leafs),
+                  marksurfaces=len(b.marksurfaces), edges=len(b.edges), surfedges=len(b.surfedges),
+                  models=len(extra["models"]), entities=4)
+    for k, v in counts.items():
+        lines.append(f"count {k} {v}")
+    for i, tex in enumerate(TEXTURES):
+        if tex is None:
+            lines.append(f"texture {i} - 0 0 missing")
+            continue
+        name, w, h, embedded = tex
+        if embedded:
+            lines.append(f"texture {i} {name} {w} {h} embedded " + " ".join(str(c) for c in tex_checksums[i]))
+        else:
+            lines.append(f"texture {i} {name} {w} {h} external")
+    for i, info in enumerate(b.face_info):
+        p, side, fe, ne, ti, styles, lo = b.faces[i]
+        verts = face_vertex_indices(b, i)
+        lines.append("face {} {} {} {} {} {} {} {} {} {}".format(
+            i, ne, *info["texmins"], *info["extents"], *info["size"], len(info["offsets"]),
+            " ".join(str(o) for o in info["offsets"]) or "-"))
+        lines.append("facevertices {} ".format(i) + " ".join("{} {} {}".format(*b.vertices[v]) for v in verts))
+    for leaf, row in extra["pvs_rows"].items():
+        lines.append(f"pvs {leaf} " + row.hex())
+
+    solid_leaf, empty_leaf = extra["wall_leaves"]
+    # Point queries: (model, point) -> leaf, and (hull, model, point) -> contents.
+    for model, point, leaf in (
+        (0, (0, 0, 64), NUM_SLABS // 2 + 1),
+        (0, (-639, 0, 64), 1),
+        (0, (639, 127, 1), NUM_SLABS),
+        (0, (-1000, 0, 64), 0),
+        (0, (0, 0, 200), 0),
+        (0, (0, 0, -1), 0),
+        (1, (130, 0, 50), solid_leaf),
+        (1, (300, 0, 50), empty_leaf),
+    ):
+        lines.append("leafat {} {} {} {} {}".format(model, *point, leaf))
+    for hull, model, point, contents in (
+        (0, 0, (0, 0, 64), CONTENTS_EMPTY),
+        (0, 0, (0, 0, 129), CONTENTS_SOLID),
+        (1, 0, (0, 0, 64), CONTENTS_EMPTY),
+        (1, 0, (0, 0, 20), CONTENTS_SOLID),
+        (1, 0, (630, 0, 64), CONTENTS_SOLID),
+        (0, 0, (630, 0, 64), CONTENTS_EMPTY),
+        (2, 0, (0, 0, 64), CONTENTS_EMPTY),
+        (2, 0, (0, 100, 64), CONTENTS_SOLID),
+        (3, 0, (0, 0, 20), CONTENTS_EMPTY),
+        (3, 0, (0, 0, 10), CONTENTS_SOLID),
+        (0, 1, (130, 0, 50), CONTENTS_SOLID),
+        (0, 1, (90, 0, 50), CONTENTS_EMPTY),
+        (1, 1, (90, 0, 50), CONTENTS_SOLID),
+        (1, 1, (60, 0, 50), CONTENTS_EMPTY),
+        (2, 1, (70, 0, 50), CONTENTS_SOLID),
+        (3, 1, (130, 0, 110), CONTENTS_SOLID),
+        (3, 1, (130, 0, 120), CONTENTS_EMPTY),
+    ):
+        lines.append("contents {} {} {} {} {} {}".format(hull, model, *point, contents))
+
+    manifest_path = os.path.join(out_dir, "test_box.manifest.txt")
+    with open(manifest_path, "w", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    print(f"wrote {bsp_path} ({len(data)} bytes) and {manifest_path}")
+
+
+if __name__ == "__main__":
+    write(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "out"))
