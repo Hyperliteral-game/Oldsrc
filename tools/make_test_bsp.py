@@ -8,10 +8,21 @@ every texture, lightmap and visibility row is generated here.
 Besides the .bsp, a plain-text manifest with the values the parser must
 reproduce (counts, face lightmap layouts, decompressed PVS rows, point
 queries) is written next to it, so the C++ test does not trust its own math.
+It also writes oldsrc_test.wad, the WAD named in the map's worldspawn, with the
+two textures the map does not embed (-0tile, -1tile), so the engine can draw it,
+plus a see-through '{grate' texture for testing alpha-tested brushes.
 
-Usage: python make_test_bsp.py [output_dir]   (default: tools/out)
+Usage: python make_test_bsp.py [output_dir] [--wall-rendermode N] [--wall-renderamt N]
+                               [--wall-texture NAME] [--name NAME]
+    output_dir          default: tools/out
+    --wall-rendermode   func_wall "rendermode" (0 normal, 2 texture, 4 solid, 5 additive), default 0
+    --wall-renderamt    func_wall "renderamt" (0..255), only written with --wall-rendermode
+    --wall-texture      texture of the func_wall instead of brick, looked up in the WAD
+                        (for example {grate)
+    --name              file name of the map and manifest without extension, default test_box
 """
 
+import argparse
 import math
 import os
 import struct
@@ -217,7 +228,7 @@ def box_faces(b, mins, maxs, inward, tex_for, styles_for, x_splits=None):
     return groups
 
 
-def build():
+def build(wall_keys="", wall_texture="brick"):
     b = Builder()
 
     # World faces, slab-split so every face stays inside one leaf and under 256 texels.
@@ -312,7 +323,7 @@ def build():
 
     # func_wall: its own faces, nodes and two private leaves (solid inside, empty outside).
     wall_first_face = len(b.faces)
-    wall_groups = box_faces(b, WALL_MIN, WALL_MAX, False, lambda n, c: "brick", lambda n: [0])
+    wall_groups = box_faces(b, WALL_MIN, WALL_MAX, False, lambda n, c: wall_texture, lambda n: [0])
     wall_face_count = len(b.faces) - wall_first_face
     wall_solid_leaf = len(b.leafs)
     b.leafs.append(dict(contents=CONTENTS_SOLID, visofs=-1, mins=WALL_MIN, maxs=WALL_MAX, marks=[]))
@@ -351,7 +362,7 @@ def build():
         '"message" "Box room {test}"\n"mapversion" "220"\n}\n'
         '{\n"classname" "info_player_start"\n"origin" "-320 0 37"\n"angle" "0"\n}\n'
         '{\n"classname" "light"\n"origin" "0 0 100"\n"_light" "255 240 200 300"\n}\n'
-        '{\n"classname" "func_wall"\n"model" "*1"\n"rendermode" "0"\n}\n'
+        '{\n"classname" "func_wall"\n"model" "*1"\n' + (wall_keys or '"rendermode" "0"\n') + '}\n'
     )
 
     return b, dict(entities=entities, visibility=bytes(visibility), models=models, pvs_rows=pvs_rows,
@@ -441,8 +452,64 @@ def textures_lump():
     return bytes(header + body), offsets, checksums
 
 
-def write(out_dir):
-    b, extra = build()
+def tile_texture(base, grout):
+    """64x64 floor tiles: 16-texel squares with a one-texel grout line and a light bevel, so
+    texture alignment and scale are easy to check in screenshots."""
+    size = 64
+    palette = bytearray(256 * 3)
+    for i in range(256):
+        for c in range(3):
+            palette[i * 3 + c] = min(255, base[c] * i // 128)
+    palette[0:3] = bytes(grout)
+    indices = bytearray(size * size)
+    for y in range(size):
+        for x in range(size):
+            u, v = x % 16, y % 16
+            if u == 0 or v == 0:
+                index = 0
+            elif u == 1 or v == 1:
+                index = 150  # bevel catching the light
+            else:
+                index = 110 + ((x // 16 + y // 16) % 2) * 8
+            indices[y * size + x] = index
+    return bytes(indices), bytes(palette)
+
+
+def grate_texture():
+    """64x64 '{' texture: metal bars every 16 texels, index 255 (blue) in the holes."""
+    size = 64
+    palette = bytearray(256 * 3)
+    for i in range(255):
+        palette[i * 3:i * 3 + 3] = bytes((60 + i // 3, 60 + i // 3, 70 + i // 3))
+    palette[255 * 3:255 * 3 + 3] = bytes((0, 0, 255))
+    indices = bytearray(size * size)
+    for y in range(size):
+        for x in range(size):
+            u, v = x % 16, y % 16
+            bar = u < 4 or v < 4
+            indices[y * size + x] = (100 + 20 * ((u + v) % 3)) if bar else 255
+    return bytes(indices), bytes(palette)
+
+
+def write_test_wad(out_dir):
+    # The WAD writer is shared with make_test_assets.py, next to this file
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from make_test_assets import write_wad3
+    light, light_pal = tile_texture((200, 196, 180), (40, 38, 34))
+    dark, dark_pal = tile_texture((120, 140, 170), (30, 34, 44))
+    path = os.path.join(out_dir, "oldsrc_test.wad")
+    grate, grate_pal = grate_texture()
+    write_wad3(path, [("-0tile", 64, 64, light, light_pal), ("-1tile", 64, 64, dark, dark_pal),
+                      ("{grate", 64, 64, grate, grate_pal)])
+    return path
+
+
+def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick"):
+    if wall_texture not in TEX_INDEX:
+        # An extra texture slot that only stores the name: the pixels come from the WAD
+        TEXTURES.append((wall_texture, 64, 64, False))
+        TEX_INDEX[wall_texture] = len(TEXTURES) - 1
+    b, extra = build(wall_keys, wall_texture)
     tex_lump, tex_offsets, tex_checksums = textures_lump()
 
     lumps = [b""] * 15
@@ -477,7 +544,7 @@ def write(out_dir):
         data += lump
 
     os.makedirs(out_dir, exist_ok=True)
-    bsp_path = os.path.join(out_dir, "test_box.bsp")
+    bsp_path = os.path.join(out_dir, map_name + ".bsp")
     with open(bsp_path, "wb") as f:
         f.write(data)
 
@@ -543,11 +610,22 @@ def write(out_dir):
     ):
         lines.append("contents {} {} {} {} {} {}".format(hull, model, *point, contents))
 
-    manifest_path = os.path.join(out_dir, "test_box.manifest.txt")
+    manifest_path = os.path.join(out_dir, map_name + ".manifest.txt")
     with open(manifest_path, "w", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
-    print(f"wrote {bsp_path} ({len(data)} bytes) and {manifest_path}")
+    wad_path = write_test_wad(out_dir)
+    print(f"wrote {bsp_path} ({len(data)} bytes), {manifest_path} and {wad_path}")
 
 
 if __name__ == "__main__":
-    write(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "out"))
+    parser = argparse.ArgumentParser(description="Write the synthetic test map, its manifest and its WAD.")
+    parser.add_argument("output_dir", nargs="?", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "out"))
+    parser.add_argument("--wall-rendermode", type=int, default=None)
+    parser.add_argument("--wall-renderamt", type=int, default=255)
+    parser.add_argument("--wall-texture", default="brick")
+    parser.add_argument("--name", default="test_box")
+    args = parser.parse_args()
+    keys = ""
+    if args.wall_rendermode is not None:
+        keys = f'"rendermode" "{args.wall_rendermode}"\n"renderamt" "{args.wall_renderamt}"\n'
+    write(args.output_dir, args.name, keys, args.wall_texture)
