@@ -101,7 +101,7 @@ typedef void (*SetModelInstanceTransformFunc_a)(ModelInstanceHandle, const f32* 
 typedef void (*SetModelInstanceSequenceFunc_a)(ModelInstanceHandle, i32 sequence, f32 frame, f32 framerate);
 typedef void (*SetModelInstanceAppearanceFunc_a)(ModelInstanceHandle, i32 skin, i32 body);
 typedef void (*SetModelInstanceVisibleFunc_a)(ModelInstanceHandle, bool visible);
-typedef f32 (*GetModelInstanceFrameFunc_a)(ModelInstanceHandle); // frame shown in the last frame drawn
+typedef f32 (*GetModelInstanceFrameFunc_a)(ModelInstanceHandle); // frame the instance is at now, drawn or not
 typedef void (*FreeModelInstanceFunc_a)(ModelInstanceHandle);
 
 // Console variables, shared with the engine console ("name" prints it, "name value" sets it).

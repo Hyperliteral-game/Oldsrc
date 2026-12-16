@@ -12,6 +12,8 @@
 #include "StudioPS.h"
 #include "StudioVS.h"
 
+#include <GLFW/glfw3.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -1284,8 +1286,20 @@ void Studio_SetInstanceVisibleForGame(ModelInstanceHandle instance, bool visible
 
 f32 Studio_GetInstanceFrameForGame(ModelInstanceHandle instance)
 {
-	const Instance* found = LookupGameInstance(instance);
-	return found ? found->frame : 0.0f;
+	Instance* found = LookupGameInstance(instance);
+	if (!found)
+	{
+		return 0.0f;
+	}
+	// Worked out now rather than read from the last frame drawn: a sequence set this tick must
+	// already report its start frame, and a hidden instance keeps advancing. glfwGetTime is the
+	// clock the main loop passes to Studio_Draw, so the two agree.
+	const std::vector<StudioSequenceGS>& sequences = found->model->studio.sequences;
+	if (found->params.sequence >= 0 && static_cast<size_t>(found->params.sequence) < sequences.size())
+	{
+		found->frame = EstimateFrame(*found, sequences[found->params.sequence], glfwGetTime());
+	}
+	return found->frame;
 }
 
 void Studio_FreeInstanceForGame(ModelInstanceHandle instance)
