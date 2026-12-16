@@ -305,10 +305,15 @@ void Collision_Trace(const BspFile& bsp, const CollisionSolid* solids, size_t so
 	{
 		CollisionTrace trace;
 		Collision_TraceSolid(bsp, solids[s], hull, start, end, trace);
-		// The nearest hit wins; a start inside any solid has fraction 0 and wins over the rest
-		if (trace.fraction < out.fraction)
+		// The nearest hit wins, as does a solid the move starts in: GoldSrc's PM_PlayerTrace takes
+		// it even when an earlier solid already stopped the move at fraction 0, and keeps
+		// startSolid once any solid had it, so being inside one solid is never hidden by
+		// touching another
+		if (trace.allSolid || trace.startSolid || trace.fraction < out.fraction)
 		{
+			const bool startedSolid = out.startSolid;
 			out = trace;
+			out.startSolid = out.startSolid || startedSolid;
 			out.hitSolid = static_cast<int32_t>(s);
 		}
 	}

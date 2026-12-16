@@ -139,6 +139,12 @@ namespace
 		const float inside[3] = { -400.0f, 96.0f, 8.0f };
 		Collision_Trace(world.bsp, solids, count, COLLISION_HULL_POINT, inside, b, trace);
 		Check(trace.startSolid && trace.fraction == 0.0f, "a trace from inside the step starts solid", trace.fraction);
+		// Inside the fence and on the floor: the world stops the move at once without starting
+		// solid, which must not hide that the move starts in the fence (a later solid)
+		const float inFence[3] = { -158.0f, 0.0f, 0.01f };
+		const float intoFloor[3] = { -158.0f, 0.0f, -10.0f };
+		Collision_Trace(world.bsp, solids, count, COLLISION_HULL_POINT, inFence, intoFloor, trace);
+		Check(trace.startSolid && trace.hitSolid == 2, "starting inside a brush entity shows even when the world stops the move", static_cast<float>(trace.hitSolid));
 		// Down the walkable ramp's slope: the plane is the slope, normal z = 64 / sqrt(64^2 + 32^2)
 		const float rampStart[3] = { -416.0f, -96.0f, 90.0f };
 		const float rampEnd[3] = { -416.0f, -96.0f, 0.0f };
