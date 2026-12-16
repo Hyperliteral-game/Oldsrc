@@ -57,6 +57,10 @@ typedef void (*DrawTextureFunc_a)(TextureHandle, f32 x, f32 y, f32 w, f32 h, Col
 typedef void (*FreeTextureFunc_a)(TextureHandle);
 
 // Sprites (.spr): every frame lives in the engine; the game picks which frame to draw.
+// Frame numbers here count images: the frames inside a frame group are numbered one after
+// another (frameCount includes them). GoldSrc counts a whole group as one frame and picks the
+// image inside it by time, so its frame numbers (e.g. from map entities) do not match these
+// for sprites with groups; mapping them needs a group lookup that this API does not have yet.
 typedef SpriteHandle (*LoadSpriteFunc_a)(const char* sprPath);
 typedef bool (*GetSpriteInfoFunc_a)(SpriteHandle, SpriteInfo* outInfo);
 typedef f32 (*GetSpriteFrameIntervalFunc_a)(SpriteHandle, u32 frame);
