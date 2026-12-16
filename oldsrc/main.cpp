@@ -263,6 +263,10 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	double lastTime = glfwGetTime();
 	double tickAccumulator = 0.0;
 	bool wasMinimised = false;
+	// A size the swap chain could not be resized to is not tried again every frame (each try
+	// logs an error); the next different size, or a restore after a minimise, tries again
+	int failedResizeWidth = 0;
+	int failedResizeHeight = 0;
 
 	while (!glfwWindowShouldClose(app.g_window))
 	{
@@ -293,9 +297,24 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			Log_Write(LogLevel::Info, minimised ? "Minimised, rendering paused" : "Restored, rendering resumed");
 			wasMinimised = minimised;
 		}
-		if (!minimised && (framebufferWidth != app.width || framebufferHeight != app.height))
+		if (minimised)
 		{
-			ResizeSwapChain(app, framebufferWidth, framebufferHeight);
+			failedResizeWidth = failedResizeHeight = 0;
+		}
+		// No render target also counts: ResizeBuffers worked but the new view could not be made
+		const bool needsResize = framebufferWidth != app.width || framebufferHeight != app.height || !app.renderTargetView;
+		const bool failedBefore = framebufferWidth == failedResizeWidth && framebufferHeight == failedResizeHeight;
+		if (!minimised && needsResize && !failedBefore)
+		{
+			if (ResizeSwapChain(app, framebufferWidth, framebufferHeight))
+			{
+				failedResizeWidth = failedResizeHeight = 0;
+			}
+			else
+			{
+				failedResizeWidth = framebufferWidth;
+				failedResizeHeight = framebufferHeight;
+			}
 		}
 
 		ImGuiIO& io = ImGui::GetIO();
