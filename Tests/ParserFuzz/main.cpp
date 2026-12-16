@@ -423,6 +423,11 @@ namespace
 				Fail(what + ": accepted sprite frame has sizes that disagree with its pixel data");
 				return false;
 			}
+			if (!std::isfinite(frame.interval) || frame.interval <= 0.0f)
+			{
+				Fail(what + ": accepted sprite frame has a display time that is not a positive number");
+				return false;
+			}
 		}
 		return true;
 	}
@@ -531,10 +536,18 @@ namespace
 					Fail(file.name + ": frames do not match the generated images");
 				}
 			}
-			if (file.name == "test_additive.spr" &&
-				(sprite.texFormat != SprTexFormat::Additive || sprite.frames.size() != 4 || sprite.frames[3].interval != 0.60f))
+			if (file.name == "test_additive.spr")
 			{
-				Fail(file.name + ": wrong format or frame group intervals");
+				// The file stores end times 0.15, 0.30, 0.45, 0.60: each frame is shown for 0.15 s
+				bool intervalsOk = sprite.frames.size() == 4;
+				for (size_t i = 0; intervalsOk && i < sprite.frames.size(); ++i)
+				{
+					intervalsOk = std::fabs(sprite.frames[i].interval - 0.15f) < 1e-4f;
+				}
+				if (sprite.texFormat != SprTexFormat::Additive || !intervalsOk)
+				{
+					Fail(file.name + ": wrong format or frame group intervals");
+				}
 			}
 			if (file.name == "test_indexalpha.spr" && (!sprite.frames[0].texture.indexAlpha || sprite.texFormat != SprTexFormat::IndexAlpha))
 			{

@@ -32,7 +32,7 @@ struct SpriteFrameGS
 {
 	int32_t originX = 0;
 	int32_t originY = 0;
-	float interval = 0.1f; // Used for animated frame groups
+	float interval = 0.1f; // Seconds this frame is shown (frame groups; the file stores end times)
 	IndexedTexture8 texture;
 };
 

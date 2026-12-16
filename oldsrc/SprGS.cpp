@@ -1,6 +1,7 @@
 #include "SprGS.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace
@@ -191,10 +192,22 @@ bool ParseSprGS(const uint8_t* data, size_t size, SpriteGS& outSprite)
 				return false;
 			}
 
+			// The file stores when each frame ends, counted from the start of the group
+			// (0.15, 0.30, 0.45 ...); frames keep how long they are shown. A time that does not
+			// move forward is invalid (GoldSrc refuses it), so that frame gets the default.
+			float groupTime = 0.0f;
 			for (uint32_t g = 0; g < group.numFrames; ++g)
 			{
+				const float endTime = intervals[g];
+				const float duration = endTime - groupTime;
+				const bool valid = std::isfinite(endTime) && duration > 0.0f;
+				if (valid)
+				{
+					groupTime = endTime;
+				}
+
 				SpriteFrameGS frame;
-				if (!ParseSingleFrame(reader, palette, useAlphaTestMask, useIndexAlpha, intervals[g], frame))
+				if (!ParseSingleFrame(reader, palette, useAlphaTestMask, useIndexAlpha, valid ? duration : 0.1f, frame))
 				{
 					return false;
 				}
