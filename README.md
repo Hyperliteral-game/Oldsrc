@@ -19,7 +19,7 @@ An MSVC v143 solution in `oldsrc/` compiles every project. Each folder is a proj
 | `Game/` | `Game.dll`, the game code. For now a sprite/texture demo in `triangle.cpp`. |
 | `shared/` | Headers used by all projects, most importantly `api.h` (the engine/game interface). |
 | `tools/` | `make_test_assets.py`, `make_test_bsp.py` and `make_test_mdl.py`, which write synthetic test assets (see below). |
-| `Tests/` | `ParserFuzz`, a robustness test for the WAD, SPR and TGA parsers, and `SoundTest` for the WAV parser and the sound math. |
+| `Tests/` | `ParserFuzz`, a robustness test for the WAD, SPR and TGA parsers, `SoundTest` for the WAV parser and the sound math, and `MovementTest` for the collision traces and the player's movement. |
 
 ### Third-party code
 
@@ -51,6 +51,12 @@ command prompt; exit code 0 means every check passed. Pass the folder written by
 `Tests/SoundTest` (`SoundTest.exe`, same folder and arguments) does the same for the WAV
 parser, checks the distance and panning math, and mixes a few sounds offline through miniaudio
 to check the levels and loops it really produces. It never opens an audio device.
+`Tests/MovementTest` (`MovementTest.exe`, same folder) loads `valve/maps/test_box.bsp` next to
+the build (or the `.bsp` given as its argument), traces through its clip hulls and runs the
+player's movement over the course in it at a fixed 100 commands per second, without a window:
+walking reaches `sv_maxspeed`, a jump peaks at 45 units, the stairs and the shallow ramp are
+walked up, the steep ramp slides back, the ledge is jumped onto, crouching gets under the beam,
+strafing in the air gains speed and fast falls and runs never pass through a wall.
 
 ## Assets and search paths
 
@@ -156,16 +162,45 @@ height (28 units above it).
 - `fov` (default 90) is the horizontal field of view on a 4:3 screen; wider windows keep its
   vertical angle and see more to the sides. `r_lightmap 1` draws the lighting without textures.
 
-### Free camera
+### Walking and the free camera
 
-While a map is loaded, or a studio model is shown without one, the camera flies freely
-(noclip): the mouse looks around (scaled by `sensitivity`) while the console is closed and the
-window has focus, and `+forward`, `+back`, `+moveleft`, `+moveright`, `+moveup` and
-`+movedown` move it at `noclip_speed` units per second. While none of them is bound to a key
-(the first start, or a `config.cfg` saved before they existed) W, S, A, D, Space and Ctrl are
-bound to them. `getpos` prints the camera's position and angles as a `setpos x y z;setang
-pitch yaw roll` line, which can be pasted back to return to the same view, for example for
-comparable screenshots.
+On a map the player walks: it appears at `info_player_start` (eye 28 units above its origin)
+and moves as in GoldSrc's player movement, colliding with the world and the solid brush
+entities through the map's clip hulls (standing (-16 -16 -36)..(16 16 36), crouching
+(-16 -16 -18)..(16 16 18)). The mouse looks around (scaled by `sensitivity`) while the console
+is closed and the window has focus. `+forward`, `+back`, `+moveleft` and `+moveright` walk,
+`+jump` jumps, `+duck` crouches (to a 12-unit eye height, at a third of the speed) and `+speed`
+walks slowly. Movement runs at a fixed 100 commands per second whatever the frame rate, and the
+eye is interpolated between them. Steps up to `sv_stepsize` are walked up, slopes steeper than
+about 45 degrees (a ground normal below 0.7) cannot be stood on, and running into walls slides
+along them.
+
+| Cvar | Default | |
+|------|---------|-|
+| `sv_maxspeed` | 320 | fastest walking speed |
+| `sv_accelerate`, `sv_airaccelerate` | 10, 10 | acceleration on the ground and in the air (the air adds at most 30 units/s along the wish direction per command, which is what air strafing uses) |
+| `sv_friction`, `edgefriction` | 4, 2 | ground friction, and its multiplier near a drop |
+| `sv_stopspeed` | 100 | below this, friction stops the player as if it moved this fast |
+| `sv_gravity` | 800 | a jump is `sqrt(2 * 800 * 45)` up, so it reaches 45 units |
+| `sv_stepsize` | 18 | |
+| `sv_maxvelocity` | 2000 | per axis |
+| `cl_forwardspeed`, `cl_backspeed`, `cl_sidespeed` | 400 | speeds the buttons ask for (`sv_maxspeed` caps them); saved |
+| `cl_upspeed`, `cl_movespeedkey` | 320, 0.3 | `+moveup`/`+movedown` speed (swimming, flying), and the `+speed` scale; saved |
+
+Water, ladders, moving platforms and fall damage are not handled yet.
+
+`noclip` switches to the free camera and back: it flies through walls, `+forward`, `+back`,
+`+moveleft`, `+moveright`, `+moveup` and `+movedown` (and `+jump` and `+duck`) moving it at
+`noclip_speed` units per second. Switching back, the player walks on from where the camera is.
+
+W, S, A, D, Space (`+jump`), Ctrl (`+duck`) and Shift (`+speed`) are bound by default while the
+movement commands are unbound. A `config.cfg` saved before the player walked has Space and Ctrl
+on `+moveup` and `+movedown`; those two are moved to `+jump` and `+duck` (Shift to `+speed` if
+free), unless the player bound the keys to something else.
+
+`getpos` prints the eye's position and angles as a `setpos x y z;setang pitch yaw roll` line,
+which can be pasted back to return to the same view, for example for comparable screenshots.
+`setpos` puts the player there, eye at that point, crouching if there is no room to stand.
 
 ### Test map
 
@@ -180,7 +215,24 @@ its own colour and its name written on it, with a white bar along the image's to
 the orientation of each side can be checked. Between the player start and the fence stand
 two `cycler`s with the test studio model (see [Studio models](#studio-models)), the second
 with skin 1, body 1 and half the frame rate, and a `monster_scientist` without a `model` key,
-which must not show. It also writes `oldsrc_test.wad`, the WAD the map names, the sky images,
+which must not show. West of the player start is a movement course, used by `MovementTest`:
+
+- stairs of 16-unit steps up to a 48-unit landing (north side, y 64..128);
+- a ramp of about 27 degrees up to a 32-unit plateau (south side, y -128..-64), and next to
+  the plateau a steep ramp of about 63 degrees, too steep to stand on;
+- a 40-unit ledge, to be jumped onto (y 0..64);
+- a beam whose underside is 40 units above the floor (y -64..0): too low to walk under
+  standing, high enough to crouch under. It is 40 rather than 36 because a crouching player is
+  36 units tall and the clip hulls keep it 1/32 unit off the floor, so a 36-unit gap would be
+  exactly the player's height and not passable.
+
+The map's clip hulls (1 to 3) are built the way a map compiler builds them: every brush is
+grown by the hull's box (each plane pushed out by the box's extent along its normal, plus the
+axis-aligned bevel planes of the grown box) and the hull is the union of the grown brushes,
+written as a chain of clipnodes per brush (inside every plane of a brush is solid, outside any
+of them goes on to the next brush). The room's walls are expanded the same way.
+
+It also writes `oldsrc_test.wad`, the WAD the map names, the sky images,
 the cyclers' model files in `models/` and a manifest that `BspParseTest` compares the parser
 with:
 
@@ -358,3 +410,17 @@ Before calling anything else the engine calls the game's `GetGameInfo`, which re
 from the engine's, the DLL is refused with a message in the log ("rebuild Game") instead of
 crashing later through a stale table. Bump `ENGINE_API_VERSION` whenever `EngineAPI` or the
 game exports change.
+
+### Collision traces
+
+`TraceLine_a`, `TraceHull_a`, `TraceBox_a` and `PointContents_a` trace through the loaded map
+with the same clip hull code as the player: a point (hull 0), one of the four hulls, or any
+box, which uses the hull its size fits, as GoldSrc's traces do. The `TraceInfo` result has the
+fraction of the move done, where it stopped, the plane hit, whether it started or stayed in
+solid, and which brush model was hit.
+
+What blocks is decided in `oldsrc/WorldCollision.h`, which the entity system hooks into:
+`World_SetSolidsProvider` gives the brush models to trace against (model index, origin and
+angles; by default the map's brush entities except `func_illusionary`, `func_water` and
+`func_ladder`, where the map placed them), and `World_SetTouchTriggers` is called with the
+player's box after every movement command (by default nothing is touched).
