@@ -419,6 +419,21 @@ namespace
 		}
 		Check(churn && !zeroSerial, "serial never 0");
 
+		// Once the map runs, a slot is left alone for half a second after it was freed, so an
+		// entity made and removed every tick does not wear out one slot's serials
+		BeginMap();
+		RunFor(1.5f);
+		Entity* shortLived = Spawn({ { "classname", "info_target" } });
+		const u32 shortIndex = shortLived ? shortLived->index : 0;
+		if (shortLived)
+			Entity_Remove(*shortLived);
+		RunFor(kTick);
+		Entity* soon = Spawn({ { "classname", "info_target" } });
+		Check(soon && soon->index != shortIndex, "a slot just freed is not reused at once");
+		RunFor(0.6f);
+		Entity* later = Spawn({ { "classname", "info_target" } });
+		Check(later && later->index == shortIndex, "after half a second it is");
+
 		// A handle kept from the map before does not reach the entity now in its slot
 		BeginMap();
 		Entity* previous = Spawn({ { "classname", "info_target" } });
@@ -426,7 +441,7 @@ namespace
 		const EntityHandle previousWorld = Entity_ByIndex(ENTITY_WORLD)->Handle();
 		BeginMap();
 		Entity* next = Spawn({ { "classname", "info_target" } });
-		Check(next && previous && next->index == (previousHandle & 0xFFFFu), "the next map reuses the slot");
+		Check(next && previous && next->index == (previousHandle & ENTITY_INDEX_MASK), "the next map reuses the slot");
 		Check(Entity_FromHandle(previousHandle) == nullptr && Entity_FromHandle(previousWorld) == nullptr, "handles of the map before are stale");
 
 		// info_null removes itself at spawn

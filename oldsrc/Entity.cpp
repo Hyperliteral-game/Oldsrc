@@ -396,7 +396,7 @@ namespace
 	void ResetSlot(Entity& entity)
 	{
 		const u32 index = entity.index;
-		u16 serial = static_cast<u16>(entity.serial + 1);
+		u32 serial = (entity.serial + 1) & ENTITY_SERIAL_MASK;
 		if (serial == 0)
 		{
 			serial = 1; // 0 would make the handle of entity 0 INVALID_HANDLE
@@ -404,6 +404,7 @@ namespace
 		entity = Entity();
 		entity.index = index;
 		entity.serial = serial;
+		entity.freeTime = g_time;
 	}
 
 	void FreeSlot(Entity& entity)
@@ -572,6 +573,10 @@ void Entity_Clear()
 		}
 		ResetSlot(entity);
 	}
+	for (Entity& entity : g_entities)
+	{
+		entity.freeTime = 0.0; // free since before the next map: reusable at once
+	}
 	g_count = 0;
 	g_time = 0.0;
 	g_callbackTime = 0.0;
@@ -596,8 +601,12 @@ void Entity_BeginMap(const char* worldModelPath, int brushModelCount)
 
 Entity* Entity_Alloc(const char* classname)
 {
+	// GoldSrc's ED_Alloc: a slot freed less than half a second ago is passed over (unless it went
+	// while the map was loading), so entities that come and go every tick (delayed-use helpers,
+	// projectiles) spread over several slots instead of running one slot's serial round
 	u32 index = 0;
-	while (index < g_entities.size() && g_entities[index].used)
+	while (index < g_entities.size() &&
+		(g_entities[index].used || (g_entities[index].freeTime >= 2.0 && g_time - g_entities[index].freeTime <= 0.5)))
 	{
 		++index;
 	}
@@ -612,7 +621,7 @@ Entity* Entity_Alloc(const char* classname)
 		g_entities.back().index = index;
 	}
 	Entity& entity = g_entities[index];
-	const u16 serial = entity.serial;
+	const u32 serial = entity.serial;
 	entity = Entity();
 	entity.index = index;
 	entity.serial = serial;
@@ -737,8 +746,8 @@ void Entity_FreeRemoved()
 
 Entity* Entity_FromHandle(EntityHandle handle)
 {
-	const u32 index = handle & 0xFFFFu;
-	const u16 serial = static_cast<u16>(handle >> 16);
+	const u32 index = handle & ENTITY_INDEX_MASK;
+	const u32 serial = handle >> ENTITY_INDEX_BITS;
 	if (handle == INVALID_HANDLE || index >= g_count)
 	{
 		return nullptr;

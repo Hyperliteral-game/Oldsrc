@@ -35,12 +35,21 @@ struct EntityClassData
 	virtual ~EntityClassData() = default;
 };
 
+// A handle is the serial above the slot index. 13 bits of index are the 8192 slots
+// (ENTITY_MAX); the other 19 make a slot go through half a million entities before a stale
+// handle could match again.
+constexpr u32 ENTITY_INDEX_BITS = 13;
+constexpr u32 ENTITY_INDEX_MASK = (1u << ENTITY_INDEX_BITS) - 1;
+constexpr u32 ENTITY_SERIAL_MASK = 0xFFFFFFFFu >> ENTITY_INDEX_BITS;
+
 struct Entity
 {
 	// Slot. index and serial make the handle; serial changes every time the slot is freed.
 	u32 index = 0;
-	u16 serial = 1;
+	u32 serial = 1;
 	bool used = false;
+	// Entity time the slot was freed at; Entity_Alloc leaves it alone for a while after
+	double freeTime = 0.0;
 
 	std::string classname;
 	std::string targetname;
@@ -111,7 +120,7 @@ struct Entity
 	std::string renderModel;
 	bool renderFailed = false;
 
-	EntityHandle Handle() const { return (static_cast<u32>(serial) << 16) | index; }
+	EntityHandle Handle() const { return (serial << ENTITY_INDEX_BITS) | index; }
 	bool IsRemoved() const { return !used || (flags & FL_KILLME) != 0; }
 };
 
@@ -149,7 +158,7 @@ void Entity_SetDeveloper(int level);
 
 // ---- Lifetime ----
 
-constexpr u32 ENTITY_MAX = 8192;
+constexpr u32 ENTITY_MAX = 1u << ENTITY_INDEX_BITS;
 constexpr u32 ENTITY_WORLD = 0;
 constexpr u32 ENTITY_PLAYER = 1;
 
