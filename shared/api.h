@@ -35,6 +35,23 @@ struct EngineAPI
     CreateSprGSBlendStateFunc_a CreateSprGSBlendState_a;
 };
 
+// Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
+// game.dll built against another version instead of calling through a stale layout.
+constexpr u32 ENGINE_API_VERSION = 1;
+
+// Filled by the game's GetGameInfo export with the values it was compiled with.
+struct GameInfo
+{
+    u32 apiVersion;
+    u32 engineApiSize;
+};
+
+// Exports every game.dll must provide (extern "C", looked up by name).
+typedef void (*GetGameInfoFunc)(GameInfo*);   // "GetGameInfo"
+typedef bool (*GameInitFunc)(EngineAPI*);     // "Game_Init": once after load, false aborts
+typedef void (*GameFrameFunc)(float);         // "Game_Frame": once per frame, dt in seconds
+typedef void (*GameShutdownFunc)();           // "Game_Shutdown": before the dll is unloaded
+
 extern EngineAPI* api;
 
 extern "C" DLL_EXPORT void InitializeEngineAPI();

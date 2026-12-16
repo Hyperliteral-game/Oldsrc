@@ -59,6 +59,9 @@
     <ClCompile Include="exports_log.cpp">
       <Filter>Sources\Api</Filter>
     </ClCompile>
+    <ClCompile Include="GameModule.cpp">
+      <Filter>Sources\Api</Filter>
+    </ClCompile>
     <ClCompile Include="WadGS.cpp">
       <Filter>Sources\formats</Filter>
     </ClCompile>
@@ -104,6 +107,9 @@
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="exports_log.h">
+      <Filter>Sources\Api</Filter>
+    </ClInclude>
+    <ClInclude Include="GameModule.h">
       <Filter>Sources\Api</Filter>
     </ClInclude>
     <ClInclude Include="Console.h">

@@ -4,15 +4,10 @@
 #include "TriangleVS.h"
 #include "TrianglePS.h"
 
-#include <chrono>
 #include <cstdio>
 #include <vector>
 
-extern "C" {
-	DLL_EXPORT bool InitTriangle(AppContext& app);
-	DLL_EXPORT void RenderTriangle(AppContext& app);
-	DLL_EXPORT void ShutdownTriangle(void);
-}
+void ShutdownTriangle();
 
 namespace
 {
@@ -52,8 +47,6 @@ namespace
 	std::vector<SpriteGpuFrame> g_frames;
 	size_t g_currentFrame = 0;
 	float g_frameTimer = 0.0f;
-	bool g_hasLastTime = false;
-	std::chrono::steady_clock::time_point g_lastTime{};
 
 	IndexedTexture8 BuildTestIndexedTexture()
 	{
@@ -107,11 +100,10 @@ namespace
 	}
 }
 
-extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
+bool InitTriangle(AppContext& app)
 {
 	g_currentFrame = 0;
 	g_frameTimer = 0.0f;
-	g_hasLastTime = false;
 
 	HRESULT hr = app.device->CreateVertexShader(
 		g_TriangleVS,
@@ -297,21 +289,9 @@ extern "C" DLL_EXPORT bool InitTriangle(AppContext& app)
 	return true;
 }
 
-extern "C" DLL_EXPORT void RenderTriangle(AppContext& app)
+// dt comes from the engine, already clamped after stalls
+void RenderTriangle(AppContext& app, float dt)
 {
-	const auto now = std::chrono::steady_clock::now();
-	float dt = 0.0f;
-	if (g_hasLastTime)
-	{
-		dt = std::chrono::duration<float>(now - g_lastTime).count();
-		if (dt > 0.25f)
-		{
-			dt = 0.25f; // Clamp delta after breakpoint/stall
-		}
-	}
-	g_lastTime = now;
-	g_hasLastTime = true;
-
 	if (g_frames.size() > 1u)
 	{
 		g_frameTimer += dt;
@@ -349,7 +329,7 @@ extern "C" DLL_EXPORT void RenderTriangle(AppContext& app)
 	app.context->Draw(3, 0);
 }
 
-extern "C" DLL_EXPORT void ShutdownTriangle(void)
+void ShutdownTriangle()
 {
 	for (auto& frame : g_frames)
 	{
@@ -359,7 +339,6 @@ extern "C" DLL_EXPORT void ShutdownTriangle(void)
 	g_frames.clear();
 	g_currentFrame = 0;
 	g_frameTimer = 0.0f;
-	g_hasLastTime = false;
 
 	if (g_blendState) { g_blendState->Release(); g_blendState = nullptr; }
 	if (g_samplerState) { g_samplerState->Release(); g_samplerState = nullptr; }

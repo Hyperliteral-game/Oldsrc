@@ -2,6 +2,7 @@
 #include "Input.h"
 #include "Console.h"
 #include "Log.h"
+#include "GameModule.h"
 #include <defines.h>
 #include <windows.h>
 #include <api.h>
@@ -61,58 +62,36 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	Log_Printf(LogLevel::Info, "App initialized: %dx%d", app.width, app.height);
 
-	HMODULE hAppDll = LoadLibraryW(L"game.dll");
-	if (!hAppDll)
+	GameModule game;
+	if (!GameModule_Load(game, L"game.dll"))
 	{
-		LogError("Failed to load game.dll");
+		LogError("Failed to load game.dll, see oldsrc.log for the reason");
 		ShutdownApp(app);
 		return 1;
 	}
 
-	using InitTriangleFunc = bool(*)(AppContext&);
-	using RenderTriangleFunc = void(*)(AppContext&);
-	using ShutdownTriangleFunc = void(*)(void);
-	using SetEngineAPIFunc = void(*)(EngineAPI*);
-
-	auto pSetEngineAPI = reinterpret_cast<SetEngineAPIFunc>(GetProcAddress(hAppDll, "SetEngineAPI"));
-	auto pInitTriangle = reinterpret_cast<InitTriangleFunc>(GetProcAddress(hAppDll, "InitTriangle"));
-	auto pRenderTriangle = reinterpret_cast<RenderTriangleFunc>(GetProcAddress(hAppDll, "RenderTriangle"));
-	auto pShutdownTriangle = reinterpret_cast<ShutdownTriangleFunc>(GetProcAddress(hAppDll, "ShutdownTriangle"));
-
-	if (!pSetEngineAPI)
+	if (!game.init(engineApi))
 	{
-		LogError("game.dll missing SetEngineAPI export!");
-		FreeLibrary(hAppDll);
+		LogError("Game_Init failed!");
+		game.shutdown();
+		GameModule_Unload(game);
 		ShutdownApp(app);
 		return 1;
 	}
-	pSetEngineAPI(engineApi);
-	Log_Write(LogLevel::Info, "EngineAPI set on game.dll");
-
-	if (!pInitTriangle)
-	{
-		LogError("game.dll missing InitTriangle export!");
-		FreeLibrary(hAppDll);
-		ShutdownApp(app);
-		return 1;
-	}
-	if (!pInitTriangle(app))
-	{
-		LogError("Failed to initialize game/triangle!");
-		if (pShutdownTriangle) pShutdownTriangle();
-		FreeLibrary(hAppDll);
-		ShutdownApp(app);
-		return 1;
-	}
-	Log_Write(LogLevel::Info, "Game/triangle initialized");
+	Log_Write(LogLevel::Info, "Game initialized");
 
 	double lastTime = glfwGetTime();
 
 	while (!glfwWindowShouldClose(app.g_window))
 	{
 		const double now = glfwGetTime();
-		const float deltaTime = static_cast<float>(now - lastTime);
+		float deltaTime = static_cast<float>(now - lastTime);
 		lastTime = now;
+		if (deltaTime > 0.25f)
+		{
+			// Clamp after a breakpoint or a long stall so game code never sees a huge step
+			deltaTime = 0.25f;
+		}
 
 		if (app.input)
 		{
@@ -132,10 +111,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			app.console->Update(deltaTime);
 		}
 
-		if (pRenderTriangle)
-		{
-			pRenderTriangle(app);
-		}
+		game.frame(deltaTime);
 
 		if (app.context && app.renderTargetView)
 		{
@@ -165,12 +141,8 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		}
 	}
 
-	if (pShutdownTriangle)
-	{
-		pShutdownTriangle();
-	}
-
-	FreeLibrary(hAppDll);
+	game.shutdown();
+	GameModule_Unload(game);
 	ShutdownApp(app);
 	Log_Write(LogLevel::Info, "Shutdown complete");
 	Log_Shutdown();

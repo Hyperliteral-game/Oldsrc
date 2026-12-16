@@ -148,6 +148,7 @@
     <ClCompile Include="Log.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="exports_log.cpp" />
+    <ClCompile Include="GameModule.cpp" />
     <ClCompile Include="SprGS.cpp" />
     <ClCompile Include="Texture.cpp" />
     <ClCompile Include="WadGS.cpp" />
@@ -164,6 +165,7 @@
     <ClInclude Include="AppContext.h" />
     <ClInclude Include="Console.h" />
     <ClInclude Include="exports_log.h" />
+    <ClInclude Include="GameModule.h" />
     <ClInclude Include="Input.h" />
     <ClInclude Include="Log.h" />
     <ClInclude Include="SprGS.h" />
