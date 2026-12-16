@@ -5,7 +5,7 @@ cbuffer StudioInstance : register(b1)
     float gAmbientLight;
     float gShadeLight;
     float gLambert;
-    float gInstancePadding;
+    float gRenderAlpha; // renderamt / 255 for blended render modes, else 1
     float4 gBones[128 * 3];
 };
 
@@ -66,5 +66,5 @@ float4 main(PSInput input) : SV_TARGET
     light = lerp(light, (1.0f).xxx, gFullbright);
 
     const float3 color = pow(max(texel.rgb, 0.0f), gTextureExponent) * light;
-    return float4(color, texel.a);
+    return float4(color, texel.a * gRenderAlpha);
 }

@@ -193,7 +193,10 @@ sequence, frame, skin and body.
 - **Map entities**: every entity whose `model` key ends in `.mdl` (`cycler`, `env_model`,
   monsters ...) is drawn at its `origin` and `angles`, with the keys `sequence`, `frame`
   (where the sequence starts: 0 is its first frame, 256 its last, as GoldSrc reads the key),
-  `framerate` (1 = the sequence's own speed), `skin`, `body` and `scale` (0 = 1). Entities
+  `framerate` (1 = the sequence's own speed), `skin`, `body` and `scale` (0 = 1). A
+  `rendermode` other than 0 draws the whole model blended at `renderamt` (0..255) opacity, after
+  the translucent brush entities and without writing depth: 3 (glow) and 5 (additive) add it to
+  the screen, 1, 2 and 4 mix it in, and `renderamt` 0 hides it. Entities
   without a model key draw nothing; the game code that would give monsters their models does
   not exist yet.
 - **Animation**: a sequence advances at its frames per second times the instance's framerate.

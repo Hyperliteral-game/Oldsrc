@@ -37,6 +37,11 @@ struct StudioSpawnParams
 	float framerate = 1.0f; // multiplies the sequence's own frames per second
 	int skin = 0;
 	int body = 0;
+	// GoldSrc's rendermode (MapRenderMode in Map.h): anything but normal draws the whole model
+	// blended, after everything opaque and without writing depth. Glow and additive add it to
+	// the screen, the others mix it in; renderAmount (0..255) is its opacity, 0 hides it.
+	int renderMode = 0;
+	float renderAmount = 255.0f;
 };
 
 // What MapRender hands over for drawing; all in world space
@@ -52,7 +57,7 @@ struct StudioView
 enum class StudioPass
 {
 	Opaque, // normal and masked meshes, writing depth
-	Additive, // additive meshes, after everything opaque, without writing depth
+	Additive, // additive meshes and blended instances, after everything opaque, without writing depth
 };
 
 bool Studio_Init(AppContext& app);

@@ -13,7 +13,7 @@ cbuffer StudioInstance : register(b1)
     float gAmbientLight; // 0..255, as GoldSrc's ambientlight
     float gShadeLight; // 0..255, as GoldSrc's shadelight
     float gLambert; // wrap of the shading, GoldSrc's lambert 1.5
-    float gInstancePadding;
+    float gRenderAlpha; // renderamt / 255 for blended render modes, else 1
     float4 gBones[128 * 3]; // three rows of a 3x4 matrix per bone
 };
 

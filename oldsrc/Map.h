@@ -45,6 +45,8 @@ struct MapModelEntity
 	int skin = 0;
 	int body = 0;
 	float scale = 1.0f;
+	int renderMode = kRenderNormal;
+	float renderAmount = 0.0f; // "renderamt", 0..255
 };
 
 // The map that is loaded: the parsed BSP plus what the renderer and camera need from its entities

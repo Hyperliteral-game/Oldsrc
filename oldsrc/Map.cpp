@@ -252,6 +252,13 @@ namespace
 				studio.skin = IntValue(entity, "skin", 0);
 				studio.body = IntValue(entity, "body", 0);
 				studio.scale = FloatValue(entity, "scale", 1.0f);
+				studio.renderMode = IntValue(entity, "rendermode", kRenderNormal);
+				if (studio.renderMode < kRenderNormal || studio.renderMode > kRenderTransAdd)
+				{
+					studio.renderMode = kRenderNormal;
+				}
+				const int amount = IntValue(entity, "renderamt", 0);
+				studio.renderAmount = static_cast<float>(amount < 0 ? 0 : (amount > 255 ? 255 : amount));
 				map.modelEntities.push_back(studio);
 				continue;
 			}
@@ -370,6 +377,8 @@ bool Map_Load(const char* name)
 		params.framerate = entity.framerate;
 		params.skin = entity.skin;
 		params.body = entity.body;
+		params.renderMode = entity.renderMode;
+		params.renderAmount = entity.renderAmount;
 		if (Studio_Spawn(entity.model.c_str(), params, StudioOwner::Map) != INVALID_HANDLE)
 		{
 			++modelsSpawned;

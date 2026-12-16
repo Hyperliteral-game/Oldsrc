@@ -94,7 +94,7 @@ namespace
 		float ambientLight;
 		float shadeLight;
 		float lambert;
-		float padding;
+		float renderAlpha;
 		float bones[kMaxBones * 3][4];
 	};
 
@@ -187,6 +187,7 @@ namespace
 	ID3D11DepthStencilState* g_depthTestOnly = nullptr;
 	ID3D11BlendState* g_blendOpaque = nullptr;
 	ID3D11BlendState* g_blendAdditive = nullptr;
+	ID3D11BlendState* g_blendAlpha = nullptr;
 	ModelTexture g_checker;
 	ModelTexture g_white;
 
@@ -820,6 +821,9 @@ namespace
 		blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
 		blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
 		ok = ok && SUCCEEDED(device->CreateBlendState(&blendDesc, &g_blendAdditive));
+		// The other blended render modes: glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+		blendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+		ok = ok && SUCCEEDED(device->CreateBlendState(&blendDesc, &g_blendAlpha));
 
 		// Magenta and black checks for textures that are missing, white for r_lightmap 1
 		std::vector<uint8_t> checker(static_cast<size_t>(kCheckerSize) * kCheckerSize * 4, 255);
@@ -845,6 +849,16 @@ namespace
 		const CachedModel& model = *instance.model;
 		const StudioModelGS& studio = model.studio;
 
+		// A blended render mode draws every mesh in the second pass, over the translucent brush
+		// entities and without hiding what is behind it; renderamt 0 leaves nothing to see
+		const int renderMode = instance.params.renderMode;
+		const bool blended = renderMode != kRenderNormal;
+		if (blended && (pass != StudioPass::Additive || instance.params.renderAmount <= 0.0f))
+		{
+			return;
+		}
+		const bool addsInstance = renderMode == kRenderTransAdd || renderMode == kRenderGlow;
+
 		// Is there anything to draw in this pass? Saves the bone setup otherwise.
 		const int skin = instance.params.skin >= 0 && static_cast<size_t>(instance.params.skin) < studio.skinFamilies.size() ? instance.params.skin : 0;
 		auto textureOf = [&](int32_t skinRef) -> int
@@ -869,7 +883,7 @@ namespace
 			{
 				const int texture = textureOf(mesh.skinRef);
 				const bool additive = texture >= 0 && (studio.textures[texture].flags & StudioTex_Additive);
-				any = any || (additive == (pass == StudioPass::Additive));
+				any = any || blended || (additive == (pass == StudioPass::Additive));
 			}
 		}
 		if (!any)
@@ -884,6 +898,7 @@ namespace
 		InstanceConstants& constants = g_instanceConstants;
 		PlaceBones(instance.params, constants);
 		ComputeLighting(instance.params.origin, styleValues, constants);
+		constants.renderAlpha = blended ? (std::min)(instance.params.renderAmount, 255.0f) / 255.0f : 1.0f;
 
 		ID3D11DeviceContext* ctx = g_app->context;
 		ctx->UpdateSubresource(g_instanceConstantBuffer, 0, nullptr, &constants, 0, 0);
@@ -900,8 +915,13 @@ namespace
 				const int texture = textureOf(mesh.skinRef);
 				const int32_t flags = texture >= 0 ? studio.textures[texture].flags : 0;
 				const bool additive = (flags & StudioTex_Additive) != 0;
-				if (additive != (pass == StudioPass::Additive))
+				if (!blended && additive != (pass == StudioPass::Additive))
 					continue;
+				if (pass == StudioPass::Additive)
+				{
+					const float blendFactor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+					ctx->OMSetBlendState((additive || addsInstance) ? g_blendAdditive : g_blendAlpha, blendFactor, 0xFFFFFFFFu);
+				}
 
 				ID3D11ShaderResourceView* srv = texture >= 0 ? model.textures[texture].srv : nullptr;
 				MeshConstants meshConstants = {};
@@ -982,6 +1002,7 @@ void Studio_Shutdown()
 	SafeRelease(g_white.texture);
 	SafeRelease(g_checker.srv);
 	SafeRelease(g_checker.texture);
+	SafeRelease(g_blendAlpha);
 	SafeRelease(g_blendAdditive);
 	SafeRelease(g_blendOpaque);
 	SafeRelease(g_depthTestOnly);
