@@ -26,10 +26,6 @@ public:
 	// Call inside your ImGui frame (between ImGui::NewFrame() and ImGui::Render())
 	void Render();
 
-	// Forward from glfwSetCharCallback before ImGui_ImplGlfw_CharCallback
-	// Returns true if the character was consumed
-	bool OnChar(unsigned int codepoint);
-
 	// Register a command (e.g., "help", "clear", "echo"); the description shows up in cmdlist
 	void RegisterCommand(const std::string& name, CommandCallback callback, const std::string& description = "");
 
@@ -92,10 +88,7 @@ private:
 
 	bool m_isOpen = false;
 	bool m_requestFocusInput = false;
-	bool m_ignoreNextTildeChar = false;
 	bool m_restoreCursorOnClose = false;
-	bool m_clearedAfterOpenFrames = false;
-	int m_framesSinceOpen = 0;
 
 	float m_slideProgress = 0.0f; // 0.0 = hidden above top, 1.0 = fully slid down
 	float m_slideSpeed = 10.0f;

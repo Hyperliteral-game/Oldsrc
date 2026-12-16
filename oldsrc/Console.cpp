@@ -116,10 +116,6 @@ void Console::Update(float deltaTime)
 		if (m_input->IsKeyPressed(GLFW_KEY_GRAVE_ACCENT))
 		{
 			SetOpen(!m_isOpen);
-			if (m_isOpen)
-			{
-				m_ignoreNextTildeChar = true;
-			}
 		}
 		else if (m_isOpen && m_input->IsKeyPressed(GLFW_KEY_ESCAPE))
 		{
@@ -130,18 +126,6 @@ void Console::Update(float deltaTime)
 
 		// Keep gameplay input blocked while the console is open
 		m_input->SetInputBlocked(wasBlocked || m_isOpen);
-	}
-
-	if (m_isOpen)
-	{
-		++m_framesSinceOpen;
-
-		if (m_framesSinceOpen >= 5 && !m_clearedAfterOpenFrames)
-		{
-			m_inputBuffer[0] = '\0';
-			m_historyIndex = -1;
-			m_clearedAfterOpenFrames = true;
-		}
 	}
 
 	ExecuteBuffer();
@@ -157,26 +141,6 @@ void Console::Update(float deltaTime)
 	}
 }
 
-bool Console::OnChar(unsigned int codepoint)
-{
-	const bool isConsoleTriggerChar = (codepoint == '`' || codepoint == '~' || codepoint == '^');
-	if (!isConsoleTriggerChar)
-	{
-		return false;
-	}
-
-	const bool inputIsEmpty = (m_inputBuffer[0] == '\0');
-	const bool withinOpenGraceFrames = m_isOpen && (m_framesSinceOpen <= 5);
-
-	if (m_ignoreNextTildeChar || withinOpenGraceFrames || inputIsEmpty)
-	{
-		m_ignoreNextTildeChar = false;
-		return true;
-	}
-
-	return false;
-}
-
 void Console::SetOpen(bool open)
 {
 	if (m_isOpen == open)
@@ -186,8 +150,6 @@ void Console::SetOpen(bool open)
 
 	if (m_isOpen)
 	{
-		m_framesSinceOpen = 0;
-		m_clearedAfterOpenFrames = false;
 		m_requestFocusInput = true;
 		m_scrollToBottom = true;
 
@@ -200,10 +162,6 @@ void Console::SetOpen(bool open)
 	}
 	else
 	{
-		m_framesSinceOpen = 0;
-		m_clearedAfterOpenFrames = false;
-		m_ignoreNextTildeChar = false;
-
 		if (m_input && m_restoreCursorOnClose)
 		{
 			m_restoreCursorOnClose = false;
@@ -323,7 +281,8 @@ void Console::Render()
 		ImGuiInputTextFlags inputFlags =
 			ImGuiInputTextFlags_EnterReturnsTrue |
 			ImGuiInputTextFlags_CallbackHistory |
-			ImGuiInputTextFlags_CallbackCompletion;
+			ImGuiInputTextFlags_CallbackCompletion |
+			ImGuiInputTextFlags_CallbackCharFilter;
 
 		if (m_requestFocusInput && m_isOpen)
 		{
@@ -753,6 +712,15 @@ void Console::CompleteInput(ImGuiInputTextCallbackData* data)
 
 int Console::OnInputCallback(ImGuiInputTextCallbackData* data)
 {
+	if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter)
+	{
+		// The key that toggles the console also types a character (` or ~, ^ on some layouts),
+		// which would land in the input as it opens. Dropping those characters here works no
+		// matter in which frame ImGui delivers them; the cost is that they cannot be typed.
+		const ImWchar c = data->EventChar;
+		return (c == '`' || c == '~' || c == '^') ? 1 : 0;
+	}
+
 	if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion)
 	{
 		CompleteInput(data);

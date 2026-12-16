@@ -165,15 +165,8 @@ bool InitApp(AppContext& app)
 			}
 		});
 
-	glfwSetCharCallback(app.g_window, [](GLFWwindow* win, unsigned int codepoint)
-		{
-			auto* ctx = static_cast<AppContext*>(glfwGetWindowUserPointer(win));
-			if (ctx && ctx->console && ctx->console->OnChar(codepoint))
-			{
-				return;
-			}
-			ImGui_ImplGlfw_CharCallback(win, codepoint);
-		});
+	// Characters keep the callback ImGui_ImplGlfw_InitForOther installed; the console drops
+	// its toggle key's character in its own input callback.
 
 	return true;
 }
