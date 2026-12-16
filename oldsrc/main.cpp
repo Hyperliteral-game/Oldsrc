@@ -7,6 +7,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapRender.h"
+#include "StudioModel.h"
 #include "GameModule.h"
 #include "Render2D.h"
 #include "FrameTiming.h"
@@ -238,6 +239,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		Wad_RegisterCommands(*app.console);
 		Camera_RegisterCommands(*app.console);
 		Map_RegisterCommands(*app.console);
+		Studio_RegisterCommands(*app.console);
 	}
 
 	if (!Render2D_Init(app))
@@ -255,9 +257,19 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		return 1;
 	}
 
+	if (!Studio_Init(app))
+	{
+		LogError("Failed to initialize the model renderer!");
+		MapRender_Shutdown();
+		Render2D_Shutdown();
+		ShutdownApp(app);
+		return 1;
+	}
+
 	if (!GameHost_Start(engineApi))
 	{
 		LogError("Failed to start game.dll, see oldsrc.log for the reason");
+		Studio_Shutdown();
 		MapRender_Shutdown();
 		Render2D_Shutdown();
 		ShutdownApp(app);
@@ -424,6 +436,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	Screenshot_Shutdown();
 	GameHost_Stop();
 	Map_Unload();
+	Studio_Shutdown();
 	MapRender_Shutdown();
 	Render2D_Shutdown();
 	FrameTiming_Shutdown();

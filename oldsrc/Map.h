@@ -31,12 +31,29 @@ struct MapBrushEntity
 	bool alternateFrames = false;
 };
 
+// An entity drawn with a studio model ("model" "models/x.mdl"), whatever its class: GoldSrc's
+// game code spawns cyclers, env_models and monsters with them
+struct MapModelEntity
+{
+	std::string classname;
+	std::string model;
+	float origin[3] = {};
+	float angles[3] = {};
+	int sequence = 0;
+	float frame = 0.0f;
+	float framerate = 1.0f;
+	int skin = 0;
+	int body = 0;
+	float scale = 1.0f;
+};
+
 // The map that is loaded: the parsed BSP plus what the renderer and camera need from its entities
 struct MapData
 {
 	std::string name; // without "maps/" and ".bsp"
 	BspFile bsp;
 	std::vector<MapBrushEntity> brushEntities;
+	std::vector<MapModelEntity> modelEntities;
 	// worldspawn "skyname": the sky is gfx/env/<skyName><side>.tga
 	std::string skyName;
 	bool hasSpawn = false;

@@ -5,6 +5,7 @@
 #include "FileSystem.h"
 #include "Log.h"
 #include "MapRender.h"
+#include "StudioModel.h"
 #include "WadManager.h"
 
 #include <cctype>
@@ -124,6 +125,13 @@ namespace
 		return value ? std::atoi(value->c_str()) : fallback;
 	}
 
+	float FloatValue(const BspEntity& entity, const char* key, float fallback)
+	{
+		const std::string* value = entity.Find(key);
+		const float number = value ? std::strtof(value->c_str(), nullptr) : fallback;
+		return std::isfinite(number) ? number : fallback;
+	}
+
 	void ResetLightStyles()
 	{
 		for (int i = 0; i < MAP_MAX_LIGHTSTYLES; ++i)
@@ -230,6 +238,23 @@ namespace
 			}
 
 			const std::string* model = entity.Find("model");
+			if (model && model->size() > 4 && ToLower(model->substr(model->size() - 4)) == ".mdl")
+			{
+				// The keys GoldSrc's cycler and env_model read; "scale" 0 means 1
+				MapModelEntity studio;
+				studio.classname = classname;
+				studio.model = *model;
+				ParseVector(entity.Find("origin"), studio.origin);
+				ParseAngles(entity, studio.angles);
+				studio.sequence = IntValue(entity, "sequence", 0);
+				studio.frame = FloatValue(entity, "frame", 0.0f);
+				studio.framerate = FloatValue(entity, "framerate", 1.0f);
+				studio.skin = IntValue(entity, "skin", 0);
+				studio.body = IntValue(entity, "body", 0);
+				studio.scale = FloatValue(entity, "scale", 1.0f);
+				map.modelEntities.push_back(studio);
+				continue;
+			}
 			if (!model || model->size() < 2 || (*model)[0] != '*')
 			{
 				continue;
@@ -331,6 +356,30 @@ bool Map_Load(const char* name)
 	}
 	g_map = std::move(map);
 
+	// After g_map is set: the models sample its lightmaps
+	size_t modelsSpawned = 0;
+	for (const MapModelEntity& entity : g_map->modelEntities)
+	{
+		StudioSpawnParams params;
+		memcpy(params.origin, entity.origin, sizeof(params.origin));
+		memcpy(params.angles, entity.angles, sizeof(params.angles));
+		params.scale = entity.scale;
+		params.sequence = entity.sequence;
+		params.frame = entity.frame;
+		params.framerate = entity.framerate;
+		params.skin = entity.skin;
+		params.body = entity.body;
+		if (Studio_Spawn(entity.model.c_str(), params, StudioOwner::Map) != INVALID_HANDLE)
+		{
+			++modelsSpawned;
+		}
+		else
+		{
+			Log_Printf(LogLevel::Warning, "%s: %s at %.0f %.0f %.0f is not drawn", path.c_str(), entity.classname.c_str(),
+				entity.origin[0], entity.origin[1], entity.origin[2]);
+		}
+	}
+
 	float origin[3] = { g_map->spawnOrigin[0], g_map->spawnOrigin[1], g_map->spawnOrigin[2] + kViewHeight };
 	const float angles[3] = { g_map->spawnAngles[0], g_map->spawnAngles[1], 0.0f };
 	if (!g_map->hasSpawn)
@@ -341,8 +390,8 @@ bool Map_Load(const char* name)
 	Camera_Set(origin, angles);
 
 	const BspFile& loaded = g_map->bsp;
-	Log_Printf(LogLevel::Info, "Map %s: %zu faces, %zu leaves, %zu brush entities, %zu textures",
-		g_map->name.c_str(), loaded.faces.size(), loaded.leafs.size(), g_map->brushEntities.size(), loaded.textures.size());
+	Log_Printf(LogLevel::Info, "Map %s: %zu faces, %zu leaves, %zu brush entities, %zu studio models, %zu textures",
+		g_map->name.c_str(), loaded.faces.size(), loaded.leafs.size(), g_map->brushEntities.size(), modelsSpawned, loaded.textures.size());
 
 	// The console closes when a map starts, as in GoldSrc, so the view is not covered
 	AppContext& app = GetAppContext();
@@ -359,6 +408,7 @@ void Map_Unload()
 	{
 		return;
 	}
+	Studio_FreeOwner(StudioOwner::Map);
 	MapRender_Unload();
 	UnmountMapWads();
 	Log_Printf(LogLevel::Info, "Unloaded map %s", g_map->name.c_str());

@@ -98,6 +98,9 @@
     <ClCompile Include="MapRender.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
+    <ClCompile Include="StudioModel.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="Tga.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
@@ -193,6 +196,9 @@
     <ClInclude Include="MapRender.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
+    <ClInclude Include="StudioModel.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
     <ClInclude Include="Tga.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
@@ -207,6 +213,12 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <FxCompile Include="StudioPS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
+    <FxCompile Include="StudioVS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
     <FxCompile Include="WorldPS.hlsl">
       <Filter>Sources\Common</Filter>
     </FxCompile>

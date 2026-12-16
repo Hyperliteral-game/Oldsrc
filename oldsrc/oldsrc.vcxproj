@@ -171,6 +171,7 @@
     <ClCompile Include="MdlGS.cpp" />
     <ClCompile Include="Render2D.cpp" />
     <ClCompile Include="Screenshot.cpp" />
+    <ClCompile Include="StudioModel.cpp" />
     <ClCompile Include="exports_log.cpp" />
     <ClCompile Include="FrameTiming.cpp" />
     <ClCompile Include="GameModule.cpp" />
@@ -209,6 +210,7 @@
     <ClInclude Include="Render2D.h" />
     <ClInclude Include="Screenshot.h" />
     <ClInclude Include="SprGS.h" />
+    <ClInclude Include="StudioModel.h" />
     <ClInclude Include="Texture.h" />
     <ClInclude Include="Tga.h" />
     <ClInclude Include="WadGS.h" />
@@ -225,6 +227,12 @@
       <ShaderType>Pixel</ShaderType>
     </FxCompile>
     <FxCompile Include="SkyVS.hlsl">
+      <ShaderType>Vertex</ShaderType>
+    </FxCompile>
+    <FxCompile Include="StudioPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="StudioVS.hlsl">
       <ShaderType>Vertex</ShaderType>
     </FxCompile>
     <FxCompile Include="WorldPS.hlsl">

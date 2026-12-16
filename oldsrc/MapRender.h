@@ -15,8 +15,10 @@ void MapRender_Shutdown();
 bool MapRender_Load(const MapData& map);
 void MapRender_Unload();
 
-// Draws the map from the camera, if one is loaded, into the back buffer. time drives the light
-// styles. Leaves the back buffer bound without depth, ready for 2D drawing.
+// Draws the map from the camera, if one is loaded, into the back buffer, with the studio models
+// (see StudioModel.h) between its opaque and translucent brushes. Without a map only the models
+// are drawn. time drives the light styles and the model animations. Leaves the back buffer
+// bound without depth, ready for 2D drawing.
 void MapRender_Draw(const CameraState& camera, double time);
 
 // Inside the ImGui frame: the r_speeds counters in the top-left corner when r_speeds is on

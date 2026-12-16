@@ -5,6 +5,7 @@
 #include "FileSystem.h"
 #include "Log.h"
 #include "Map.h"
+#include "StudioModel.h"
 #include "Texture.h"
 #include "Tga.h"
 #include "WadManager.h"
@@ -1398,6 +1399,81 @@ namespace
 		++g_stats.drawCalls;
 	}
 
+	// The world's pipeline state, set again after the studio models changed it
+	void BindWorldPipeline()
+	{
+		ID3D11DeviceContext* ctx = g_app->context;
+		const UINT stride = sizeof(WorldVertex);
+		const UINT offset = 0;
+		ctx->IASetInputLayout(g_inputLayout);
+		ctx->IASetVertexBuffers(0, 1, &g_vertexBuffer, &stride, &offset);
+		ctx->IASetIndexBuffer(g_indexBuffer, DXGI_FORMAT_R32_UINT, 0);
+		ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		ctx->VSSetShader(g_vertexShader, nullptr, 0);
+		ID3D11Buffer* buffers[2] = { g_frameConstantBuffer, g_drawConstantBuffer };
+		ctx->VSSetConstantBuffers(0, 2, buffers);
+		ctx->PSSetShader(g_pixelShader, nullptr, 0);
+		ctx->PSSetConstantBuffers(0, 2, buffers);
+		ctx->PSSetConstantBuffers(2, 1, &g_gammaConstantBuffer);
+		ID3D11SamplerState* samplers[2] = { g_textureSampler, g_lightmapSampler };
+		ctx->PSSetSamplers(0, 2, samplers);
+		ctx->RSSetState(g_rasterizerState);
+		ctx->RSSetViewports(1, &g_app->viewport);
+	}
+
+	// Leave nothing bound that the 2D renderer and ImGui do not set themselves
+	void ResetRenderState()
+	{
+		ID3D11DeviceContext* ctx = g_app->context;
+		ID3D11ShaderResourceView* nullViews[2] = {};
+		ctx->PSSetShaderResources(0, 2, nullViews);
+		ID3D11Buffer* nullBuffer = nullptr;
+		ctx->PSSetConstantBuffers(2, 1, &nullBuffer);
+		ctx->RSSetState(nullptr);
+		ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
+		ctx->OMSetDepthStencilState(nullptr, 0);
+		ctx->OMSetRenderTargets(1, &g_app->renderTargetView, nullptr);
+	}
+
+	// What the studio renderer needs from the frame's camera
+	StudioView MakeStudioView(const CameraState& camera, const float viewProjection[16])
+	{
+		StudioView view = {};
+		memcpy(view.viewProjection, viewProjection, sizeof(view.viewProjection));
+		memcpy(view.eye, camera.origin, sizeof(view.eye));
+		float forward[3], up[3];
+		Camera_AngleVectors(camera.angles, forward, view.right, up);
+		view.gammaConstants = g_gammaConstantBuffer;
+		view.lightmapOnly = g_lightmapOnly && g_lightmapOnly->intValue != 0;
+		return view;
+	}
+
+	// Without a map the view only has the models spawned from the console or by the game, drawn
+	// over the cleared back buffer
+	void DrawModelsWithoutMap(const CameraState& camera, double time)
+	{
+		if (!Studio_HasVisibleInstances())
+		{
+			return;
+		}
+		EnsureDepthBuffer();
+		if (!g_depthView)
+		{
+			return;
+		}
+		ID3D11DeviceContext* ctx = g_app->context;
+		const float aspect = static_cast<float>(g_app->width) / static_cast<float>(g_app->height);
+		float viewProjection[16];
+		BuildViewProjection(camera, aspect, viewProjection);
+		ctx->OMSetRenderTargets(1, &g_app->renderTargetView, g_depthView);
+		ctx->ClearDepthStencilView(g_depthView, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+		UpdateGammaConstants();
+		const StudioView view = MakeStudioView(camera, viewProjection);
+		Studio_Draw(view, StudioPass::Opaque, time);
+		Studio_Draw(view, StudioPass::Additive, time);
+		ResetRenderState();
+	}
+
 	void ReleaseMapResources()
 	{
 		for (MapTexture& texture : g_textures)
@@ -1624,8 +1700,13 @@ void MapRender_Unload()
 
 void MapRender_Draw(const CameraState& camera, double time)
 {
-	if (!g_map || !g_app || !g_app->context || !g_app->renderTargetView || g_app->width <= 0 || g_app->height <= 0)
+	if (!g_app || !g_app->context || !g_app->renderTargetView || g_app->width <= 0 || g_app->height <= 0)
 	{
+		return;
+	}
+	if (!g_map)
+	{
+		DrawModelsWithoutMap(camera, time);
 		return;
 	}
 	EnsureDepthBuffer();
@@ -1716,6 +1797,7 @@ void MapRender_Draw(const CameraState& camera, double time)
 	ctx->ClearDepthStencilView(g_depthView, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
 	UpdateGammaConstants();
 	DrawSky(camera, aspect);
+	bool worldReady = false;
 	if (!g_indices.empty() && g_indices.size() <= g_indexCapacity)
 	{
 		D3D11_MAPPED_SUBRESOURCE mapped = {};
@@ -1723,63 +1805,51 @@ void MapRender_Draw(const CameraState& camera, double time)
 		{
 			memcpy(mapped.pData, g_indices.data(), g_indices.size() * sizeof(uint32_t));
 			ctx->Unmap(g_indexBuffer, 0);
-
 			ctx->UpdateSubresource(g_frameConstantBuffer, 0, nullptr, &frame, 0, 0);
-			const UINT stride = sizeof(WorldVertex);
-			const UINT offset = 0;
-			ctx->IASetInputLayout(g_inputLayout);
-			ctx->IASetVertexBuffers(0, 1, &g_vertexBuffer, &stride, &offset);
-			ctx->IASetIndexBuffer(g_indexBuffer, DXGI_FORMAT_R32_UINT, 0);
-			ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-			ctx->VSSetShader(g_vertexShader, nullptr, 0);
-			ID3D11Buffer* buffers[2] = { g_frameConstantBuffer, g_drawConstantBuffer };
-			ctx->VSSetConstantBuffers(0, 2, buffers);
-			ctx->PSSetShader(g_pixelShader, nullptr, 0);
-			ctx->PSSetConstantBuffers(0, 2, buffers);
-			ctx->PSSetConstantBuffers(2, 1, &g_gammaConstantBuffer);
-			ID3D11SamplerState* samplers[2] = { g_textureSampler, g_lightmapSampler };
-			ctx->PSSetSamplers(0, 2, samplers);
-			ctx->RSSetState(g_rasterizerState);
-			ctx->RSSetViewports(1, &g_app->viewport);
-
-			float identity[16];
-			IdentityMatrix(identity);
-			for (size_t i = 0; i < worldItems; ++i)
-			{
-				IssueDraw(g_drawItems[i], identity, nullptr);
-			}
-			// Opaque entities, then the translucent ones in sorted order
+			worldReady = true;
+		}
+	}
+	if (worldReady)
+	{
+		BindWorldPipeline();
+		float identity[16];
+		IdentityMatrix(identity);
+		for (size_t i = 0; i < worldItems; ++i)
+		{
+			IssueDraw(g_drawItems[i], identity, nullptr);
+		}
+		// Opaque entities, then the translucent ones in sorted order
+		for (size_t i = worldItems; i < g_drawItems.size(); ++i)
+		{
+			const MapBrushEntity& entity = g_map->brushEntities[g_drawItems[i].entity];
+			if (IsTranslucent(entity))
+				continue;
+			float matrix[16];
+			EntityMatrix(entity, matrix);
+			IssueDraw(g_drawItems[i], matrix, &entity);
+		}
+	}
+	// Studio models after the opaque brushes and before the translucent ones, which do not
+	// write depth and have to blend over the models behind them
+	const StudioView studioView = MakeStudioView(camera, frame.viewProjection);
+	Studio_Draw(studioView, StudioPass::Opaque, time);
+	if (worldReady && !translucent.empty())
+	{
+		BindWorldPipeline();
+		for (const auto& [distance, e] : translucent)
+		{
+			const MapBrushEntity& entity = g_map->brushEntities[e];
+			float matrix[16];
+			EntityMatrix(entity, matrix);
 			for (size_t i = worldItems; i < g_drawItems.size(); ++i)
 			{
-				const MapBrushEntity& entity = g_map->brushEntities[g_drawItems[i].entity];
-				if (IsTranslucent(entity))
-					continue;
-				float matrix[16];
-				EntityMatrix(entity, matrix);
-				IssueDraw(g_drawItems[i], matrix, &entity);
-			}
-			for (const auto& [distance, e] : translucent)
-			{
-				const MapBrushEntity& entity = g_map->brushEntities[e];
-				float matrix[16];
-				EntityMatrix(entity, matrix);
-				for (size_t i = worldItems; i < g_drawItems.size(); ++i)
-				{
-					if (g_drawItems[i].entity == e)
-						IssueDraw(g_drawItems[i], matrix, &entity);
-				}
+				if (g_drawItems[i].entity == e)
+					IssueDraw(g_drawItems[i], matrix, &entity);
 			}
 		}
 	}
-	// Leave nothing bound that the 2D renderer and ImGui do not set themselves
-	ID3D11ShaderResourceView* nullViews[2] = {};
-	ctx->PSSetShaderResources(0, 2, nullViews);
-	ID3D11Buffer* nullBuffer = nullptr;
-	ctx->PSSetConstantBuffers(2, 1, &nullBuffer);
-	ctx->RSSetState(nullptr);
-	ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
-	ctx->OMSetDepthStencilState(nullptr, 0);
-	ctx->OMSetRenderTargets(1, &g_app->renderTargetView, nullptr);
+	Studio_Draw(studioView, StudioPass::Additive, time);
+	ResetRenderState();
 
 	if (g_speeds && g_speeds->intValue != 0)
 	{
