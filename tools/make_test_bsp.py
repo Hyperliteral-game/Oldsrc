@@ -32,13 +32,18 @@ What the map shows, for checking the renderer:
     them and must not be drawn.
 
 Usage: python make_test_bsp.py [output_dir] [--wall-rendermode N] [--wall-renderamt N]
-                               [--wall-texture NAME] [--wall-frame N] [--name NAME]
+                               [--wall-texture NAME] [--wall-frame N] [--wall-class NAME]
+                               [--wall-angles "P Y R"] [--name NAME]
     output_dir          default: tools/out
     --wall-rendermode   func_wall "rendermode" (0 normal, 2 texture, 4 solid, 5 additive), default 0
     --wall-renderamt    func_wall "renderamt" (0..255), only written with --wall-rendermode
     --wall-texture      texture of the func_wall instead of brick, looked up in the WAD
                         (for example {grate, or +0lava to see its animation)
     --wall-frame        func_wall "frame"; non-zero shows the alternate (+a..+j) frames
+    --wall-class        classname of the first wall instead of func_wall, for example
+                        func_breakable, which keeps its pitch and roll where func_wall clears them
+    --wall-angles       "angles" of the first wall: "pitch yaw roll". The wall has no origin brush,
+                        so it turns about the map origin, like any brush entity without one
     --name              file name of the map and manifest without extension, default test_box
 """
 
@@ -263,7 +268,7 @@ def box_faces(b, mins, maxs, inward, tex_for, styles_for, x_splits=None):
     return groups
 
 
-def build(wall_keys="", wall_texture="brick"):
+def build(wall_keys="", wall_texture="brick", wall_class="func_wall"):
     b = Builder()
 
     # World faces, slab-split so every face stays inside one leaf and under 256 texels.
@@ -406,7 +411,7 @@ def build(wall_keys="", wall_texture="brick"):
         '"message" "Box room {test}"\n"mapversion" "220"\n}\n'
         '{\n"classname" "info_player_start"\n"origin" "-320 0 37"\n"angle" "0"\n}\n'
         '{\n"classname" "light"\n"origin" "0 0 100"\n"_light" "255 240 200 300"\n}\n'
-        '{\n"classname" "func_wall"\n"model" "*1"\n' + (wall_keys or '"rendermode" "0"\n') + '}\n'
+        '{\n"classname" "' + wall_class + '"\n"model" "*1"\n' + (wall_keys or '"rendermode" "0"\n') + '}\n'
         '{\n"classname" "func_wall"\n"model" "*2"\n"rendermode" "4"\n"renderamt" "255"\n}\n'
         '{\n"classname" "light"\n"origin" "560 0 64"\n"_light" "255 128 64 200"\n"style" "32"\n'
         '"pattern" "mmamammmmammamamaaamammma"\n}\n'
@@ -653,12 +658,12 @@ def write_sky(out_dir):
     return paths
 
 
-def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick"):
+def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall_class="func_wall"):
     if wall_texture not in TEX_INDEX:
         # An extra texture slot that only stores the name: the pixels come from the WAD
         TEXTURES.append((wall_texture, 64, 64, False))
         TEX_INDEX[wall_texture] = len(TEXTURES) - 1
-    b, extra = build(wall_keys, wall_texture)
+    b, extra = build(wall_keys, wall_texture, wall_class)
     tex_lump, tex_offsets, tex_checksums = textures_lump()
 
     lumps = [b""] * 15
@@ -776,6 +781,8 @@ if __name__ == "__main__":
     parser.add_argument("--wall-renderamt", type=int, default=255)
     parser.add_argument("--wall-texture", default="brick")
     parser.add_argument("--wall-frame", type=int, default=0)
+    parser.add_argument("--wall-class", default="func_wall")
+    parser.add_argument("--wall-angles", default=None)
     parser.add_argument("--name", default="test_box")
     args = parser.parse_args()
     keys = ""
@@ -783,4 +790,6 @@ if __name__ == "__main__":
         keys = f'"rendermode" "{args.wall_rendermode}"\n"renderamt" "{args.wall_renderamt}"\n'
     if args.wall_frame:
         keys = (keys or '"rendermode" "0"\n') + f'"frame" "{args.wall_frame}"\n'
-    write(args.output_dir, args.name, keys, args.wall_texture)
+    if args.wall_angles is not None:
+        keys = (keys or '"rendermode" "0"\n') + f'"angles" "{args.wall_angles}"\n'
+    write(args.output_dir, args.name, keys, args.wall_texture, args.wall_class)

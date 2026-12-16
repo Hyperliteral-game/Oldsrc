@@ -296,7 +296,10 @@ namespace
 	}
 
 	// Local brush model space to world: GoldSrc's rotation for the angles (x along forward, y along
-	// left, z along up), then the entity origin
+	// left, z along up), then the entity origin. Unlike studio models (see PlaceBones in
+	// StudioModel.cpp), the pitch is not negated: a positive pitch lowers a brush model's nose,
+	// as with the view. GoldSrc's traces against rotated brush models build their axes from the
+	// same unflipped angles, so flipping the pitch here would draw a brush where it does not collide.
 	void EntityMatrix(const MapBrushEntity& entity, float out[16])
 	{
 		float forward[3], right[3], up[3];

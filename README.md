@@ -195,7 +195,10 @@ Launcher.exe +map test_box +r_speeds 1
 
 `--wall-rendermode`, `--wall-renderamt`, `--wall-texture` (for example `{grate`, which is in
 the WAD, or `+0lava`), `--wall-frame` (1 shows the alternate frames) and `--name` write
-variants of the map for testing the brush entity render modes.
+variants of the map for testing the brush entity render modes. `--wall-class func_breakable
+--wall-angles "20 0 0"` turns the first wall, to check brush entity angles: a `func_wall` has
+its angles cleared, a `func_breakable` keeps pitch and roll, and without an origin brush it
+turns about the map origin. A positive pitch lowers its +X end, unlike a studio model's.
 
 ## Studio models
 
