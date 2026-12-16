@@ -18,6 +18,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -103,12 +104,31 @@ namespace
 		uint32_t side;
 	};
 
+	// GoldSrc's texture animation rate: an animated texture moves on to its next frame every
+	// 0.2 seconds, i.e. at 5 frames per second (the engine counts tenths of a second and gives
+	// each frame two of them)
+	constexpr double kAnimationTicksPerSecond = 10.0;
+	constexpr long long kAnimationTicksPerFrame = 2;
+	// Size of the fixed table random tiling picks its variants from (GoldSrc's 20x20 table)
+	constexpr int kRandomTileTableSize = 20;
+
 	struct MapTexture
 	{
 		ID3D11Texture2D* texture = nullptr;
 		ID3D11ShaderResourceView* srv = nullptr;
 		bool alphaTest = false; // '{' texture
 		bool sky = false;
+		int animation = -1; // index into g_animations for '+' and '-' textures
+		bool alternateSet = false; // one of the +a..+j frames
+	};
+
+	// The frames of one animated ("+0name".."+9name", alternate set "+aname".."+jname") or
+	// randomly tiled ("-0name".."-9name") texture, as texture indices in frame order
+	struct TextureAnimation
+	{
+		std::vector<uint32_t> frames;
+		std::vector<uint32_t> alternateFrames;
+		bool randomTiling = false;
 	};
 
 	struct FaceData
@@ -190,6 +210,7 @@ namespace
 
 	// Per map
 	std::vector<MapTexture> g_textures;
+	std::vector<TextureAnimation> g_animations;
 	std::vector<FaceData> g_faces;
 	std::vector<std::vector<ModelGroup>> g_modelGroups; // per brush model
 	ID3D11Buffer* g_vertexBuffer = nullptr;
@@ -216,6 +237,7 @@ namespace
 
 	FrustumPlane g_frustum[6];
 	float g_viewOrigin[3] = {};
+	double g_time = 0.0; // of the frame being drawn, for texture animation
 	Stats g_stats;
 	Stats g_loggedStats;
 	double g_lastStatsLogTime = -1.0;
@@ -414,6 +436,147 @@ namespace
 		return _strnicmp(name.c_str(), "sky", 3) == 0;
 	}
 
+	// Links the '+' and '-' textures of the map into their animations. Like GoldSrc this only
+	// looks at the map's own texture list (compilers store every frame of an animation there,
+	// even unused ones). Frame numbers must run 0, 1, 2 ... without a gap: GoldSrc refuses such a
+	// map, here the frames after the gap are left out of the animation with a warning.
+	void BuildTextureAnimations(const BspFile& bsp)
+	{
+		struct Sets
+		{
+			int frames[10];
+			int alternateFrames[10];
+		};
+		std::vector<std::pair<std::string, Sets>> found;
+		for (size_t i = 0; i < bsp.textures.size(); ++i)
+		{
+			const std::string& name = bsp.textures[i].name;
+			if (name.size() < 3 || (name[0] != '+' && name[0] != '-'))
+				continue;
+			const char frame = static_cast<char>(std::tolower(static_cast<unsigned char>(name[1])));
+			const bool digit = frame >= '0' && frame <= '9';
+			// Random tiling has no alternate set
+			const bool alternate = name[0] == '+' && frame >= 'a' && frame <= 'j';
+			if (!digit && !alternate)
+				continue;
+			std::string key = name.substr(0, 1);
+			for (size_t c = 2; c < name.size(); ++c)
+				key += static_cast<char>(std::tolower(static_cast<unsigned char>(name[c])));
+			auto it = std::find_if(found.begin(), found.end(), [&](const auto& entry) { return entry.first == key; });
+			if (it == found.end())
+			{
+				Sets sets;
+				std::fill(std::begin(sets.frames), std::end(sets.frames), -1);
+				std::fill(std::begin(sets.alternateFrames), std::end(sets.alternateFrames), -1);
+				found.push_back({ key, sets });
+				it = found.end() - 1;
+			}
+			int& slot = alternate ? it->second.alternateFrames[frame - 'a'] : it->second.frames[frame - '0'];
+			if (slot < 0)
+				slot = static_cast<int>(i); // A repeated name keeps its first texture
+		}
+
+		g_animations.clear();
+		for (const auto& [key, sets] : found)
+		{
+			TextureAnimation animation;
+			animation.randomTiling = key[0] == '-';
+			auto collect = [&](const int (&slots)[10], std::vector<uint32_t>& out, char first)
+				{
+					size_t count = 0;
+					while (count < 10 && slots[count] >= 0)
+						out.push_back(static_cast<uint32_t>(slots[count++]));
+					for (size_t k = count; k < 10; ++k)
+					{
+						if (slots[k] >= 0)
+						{
+							Log_Printf(LogLevel::Warning, "Texture %c%c%s: frame %c is missing, the later frames are not animated",
+								key[0], static_cast<char>(first + k), key.c_str() + 1, static_cast<char>(first + count));
+							break;
+						}
+					}
+				};
+			collect(sets.frames, animation.frames, '0');
+			collect(sets.alternateFrames, animation.alternateFrames, 'a');
+			const int index = static_cast<int>(g_animations.size());
+			for (uint32_t texture : animation.frames)
+				g_textures[texture].animation = index;
+			for (uint32_t texture : animation.alternateFrames)
+			{
+				g_textures[texture].animation = index;
+				g_textures[texture].alternateSet = true;
+			}
+			g_animations.push_back(std::move(animation));
+		}
+	}
+
+	// The frame of an animated texture to draw at time (R_TextureAnimation). All frames follow
+	// one clock, so whichever frame a face names, every face of the animation shows the same
+	// frame. alternate (a brush entity's "frame" is not 0) switches to the other frame set when
+	// the animation has one.
+	uint32_t AnimatedTexture(uint32_t texture, bool alternate, double time)
+	{
+		const MapTexture& base = g_textures[texture];
+		if (base.animation < 0 || g_animations[base.animation].randomTiling)
+		{
+			return texture;
+		}
+		const TextureAnimation& animation = g_animations[base.animation];
+		const std::vector<uint32_t>* frames = base.alternateSet ? &animation.alternateFrames : &animation.frames;
+		const std::vector<uint32_t>* other = base.alternateSet ? &animation.frames : &animation.alternateFrames;
+		if (alternate && !other->empty())
+		{
+			frames = other;
+		}
+		if (frames->empty())
+		{
+			return texture;
+		}
+		const long long ticks = static_cast<long long>(time * kAnimationTicksPerSecond);
+		const long long cycle = static_cast<long long>(frames->size()) * kAnimationTicksPerFrame;
+		return (*frames)[static_cast<size_t>(((ticks % cycle) + cycle) % cycle / kAnimationTicksPerFrame)];
+	}
+
+	// The variant a randomly tiled face shows, fixed for the face: GoldSrc picks it from a 20x20
+	// table of random numbers at the face's position in texture space, counted in whole
+	// texture sizes, so neighbouring faces on a large floor get different variants while one face
+	// never changes. The table here is filled from a fixed seed, so the choice is the same on
+	// every run (though not the same variant GoldSrc itself would pick).
+	uint32_t RandomTileTexture(uint32_t texture, int textureMinS, int textureMinT, int width, int height)
+	{
+		const MapTexture& base = g_textures[texture];
+		if (base.animation < 0 || !g_animations[base.animation].randomTiling)
+		{
+			return texture;
+		}
+		static int table[kRandomTileTableSize][kRandomTileTableSize] = {};
+		static bool tableBuilt = false;
+		if (!tableBuilt)
+		{
+			uint32_t state = 0x5EEDu;
+			for (auto& row : table)
+			{
+				for (int& value : row)
+				{
+					state = state * 1103515245u + 12345u;
+					value = static_cast<int>((state >> 16) & 0x7FFF);
+				}
+			}
+			tableBuilt = true;
+		}
+		const std::vector<uint32_t>& frames = g_animations[base.animation].frames;
+		if (frames.empty() || width <= 0 || height <= 0)
+		{
+			return texture;
+		}
+		// The offset of 65536 texture sizes keeps negative positions from giving negative indices
+		const long long column = ((static_cast<long long>(textureMinS) + (static_cast<long long>(width) << 16)) / width) % kRandomTileTableSize;
+		const long long row = ((static_cast<long long>(textureMinT) + (static_cast<long long>(height) << 16)) / height) % kRandomTileTableSize;
+		const long long cycle = static_cast<long long>(frames.size()) * kAnimationTicksPerFrame;
+		const int value = table[(column + kRandomTileTableSize) % kRandomTileTableSize][(row + kRandomTileTableSize) % kRandomTileTableSize];
+		return frames[static_cast<size_t>(value % cycle / kAnimationTicksPerFrame)];
+	}
+
 	// One GPU texture per miptex of the BSP. The pixels come from the BSP when it embeds them,
 	// otherwise from the mounted WADs; anything missing gets the checker and one warning.
 	bool LoadTextures(const BspFile& bsp)
@@ -460,6 +623,8 @@ namespace
 				++missing;
 			}
 		}
+
+		BuildTextureAnimations(bsp);
 
 		// The last slot is the checker, shared by every texture that could not be loaded and by
 		// faces whose texinfo points at no texture
@@ -838,6 +1003,22 @@ namespace
 				textureWidth = textureHeight = 64.0f;
 			}
 
+			if (validTexture)
+			{
+				// The face's texture-space position rounded down to whole luxels, as the engine
+				// computes texturemins
+				float minS = 1e30f, minT = 1e30f;
+				for (const BspVec3& position : positions)
+				{
+					minS = (std::min)(minS, position.x * texInfo.vecs[0][0] + position.y * texInfo.vecs[0][1] + position.z * texInfo.vecs[0][2] + texInfo.vecs[0][3]);
+					minT = (std::min)(minT, position.x * texInfo.vecs[1][0] + position.y * texInfo.vecs[1][1] + position.z * texInfo.vecs[1][2] + texInfo.vecs[1][3]);
+				}
+				const int textureMinS = static_cast<int>(std::floor(minS / kLuxelSize)) * static_cast<int>(kLuxelSize);
+				const int textureMinT = static_cast<int>(std::floor(minT / kLuxelSize)) * static_cast<int>(kLuxelSize);
+				data.texture = RandomTileTexture(data.texture, textureMinS, textureMinT,
+					static_cast<int>(textureWidth), static_cast<int>(textureHeight));
+			}
+
 			const LightmapBlock* block = faceBlock[i] >= 0 ? &blocks[faceBlock[i]] : nullptr;
 			const bool fullbright = (texInfo.flags & kTexSpecial) || !mapHasLight;
 			uint8_t styles[4] = { MAP_LIGHTSTYLE_UNUSED, MAP_LIGHTSTYLE_UNUSED, MAP_LIGHTSTYLE_UNUSED, MAP_LIGHTSTYLE_UNUSED };
@@ -1183,7 +1364,7 @@ namespace
 	void IssueDraw(const DrawItem& item, const float model[16], const MapBrushEntity* entity)
 	{
 		ID3D11DeviceContext* ctx = g_app->context;
-		const MapTexture& texture = g_textures[item.texture];
+		const MapTexture& texture = g_textures[AnimatedTexture(item.texture, entity && entity->alternateFrames, g_time)];
 		const float blendFactor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		float tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		float fullbright = 0.0f;
@@ -1225,6 +1406,7 @@ namespace
 			SafeRelease(texture.texture);
 		}
 		g_textures.clear();
+		g_animations.clear();
 		g_faces.clear();
 		g_modelGroups.clear();
 		g_textureFaces.clear();
@@ -1456,6 +1638,7 @@ void MapRender_Draw(const CameraState& camera, double time)
 
 	g_stats = Stats();
 	++g_frameCount;
+	g_time = time;
 	memcpy(g_viewOrigin, camera.origin, sizeof(g_viewOrigin));
 
 	const float aspect = static_cast<float>(g_app->width) / static_cast<float>(g_app->height);

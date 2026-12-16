@@ -258,6 +258,8 @@ namespace
 			}
 			const int amount = IntValue(entity, "renderamt", 0);
 			brush.renderAmount = static_cast<float>(amount < 0 ? 0 : (amount > 255 ? 255 : amount));
+			const std::string* frame = entity.Find("frame");
+			brush.alternateFrames = frame && std::strtof(frame->c_str(), nullptr) != 0.0f;
 			map.brushEntities.push_back(brush);
 		}
 
