@@ -347,7 +347,13 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 		if (minimised)
 		{
-			// Game logic and the console keep running; just don't spin the CPU with no vsync
+			// Game logic and the console keep running; just don't spin the CPU with no vsync.
+			// Messages still move into the console's capped log instead of piling up in the
+			// logger's queue until the window comes back.
+			if (app.console)
+			{
+				Log_FlushToConsole();
+			}
 			Sleep(10);
 			continue;
 		}
@@ -394,6 +400,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		app.console->WriteConfig();
 	}
 
+	Screenshot_Shutdown();
 	GameHost_Stop();
 	Render2D_Shutdown();
 	FrameTiming_Shutdown();

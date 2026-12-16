@@ -104,6 +104,18 @@ void Screenshot_Request(const std::string& name)
 	g_requestedName = name;
 }
 
+void Screenshot_Shutdown()
+{
+	if (g_requested)
+	{
+		// Typically "+wait N +screenshot x +quit" while the window was minimised: no frame was
+		// drawn after the request, so there was nothing to capture
+		Log_Printf(LogLevel::Error, "screenshot %s was not taken: no frame was drawn before quitting (window minimised?)",
+			g_requestedName.empty() ? "(unnamed)" : g_requestedName.c_str());
+		g_requested = false;
+	}
+}
+
 void Screenshot_CaptureIfRequested(AppContext& app)
 {
 	if (!g_requested)
