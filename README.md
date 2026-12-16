@@ -162,6 +162,7 @@ can call `SetListener_a`); until there is a camera, `snd_listener <x> <y> <z> [y
   start, loop, steal and stop. `soundinfo` prints the output device and every channel.
 - `-nosound`, or `nosound 1` in the console, sends the output to miniaudio's null device:
   sounds still play, loop and end in real time, but nothing is heard. Use it for automated runs.
+  Switching it at runtime carries the playing sounds over to the new output where they were.
 - The demo game's `game_sound "<sound> [x y z]"` loops a sound at that position, through the
   same EngineAPI calls (`PrecacheSound_a`, `EmitSound_a`, `StopSound_a`) entities will use.
 

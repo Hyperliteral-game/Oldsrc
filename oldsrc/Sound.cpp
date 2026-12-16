@@ -58,6 +58,7 @@ namespace
 
 		// Playback progress, read back from the data source cursor every frame
 		u64 lastCursor = 0;
+		u64 framesBeforeReopen = 0; // played on an output that was closed since (see OpenOutput)
 		u64 framesPlayed = 0;
 		u32 loops = 0;
 
@@ -194,7 +195,8 @@ namespace
 		// every later one from the loop start to the loop end.
 		const WavSound& wav = g_samples[channel.sample]->wav;
 		const u64 engineRate = ma_engine_get_sample_rate(&g_engine);
-		u64 played = engineRate != 0 ? ma_sound_get_time_in_pcm_frames(&channel.sound) * wav.sampleRate / engineRate : 0u;
+		u64 played = channel.framesBeforeReopen +
+			(engineRate != 0 ? ma_sound_get_time_in_pcm_frames(&channel.sound) * wav.sampleRate / engineRate : 0u);
 		if (!channel.looping)
 		{
 			played = (std::min)(played, static_cast<u64>(wav.frameCount));
@@ -303,6 +305,60 @@ namespace
 		return nullptr;
 	}
 
+	// Starts sample on a free channel, startFrame frames in. False if miniaudio refuses, which
+	// leaves the channel free.
+	bool PlayOnChannel(Channel& channel, int sampleIndex, Vec3f origin, float volume, float attenuation, u32 flags,
+		bool gameOwned, u64 startFrame)
+	{
+		const SoundSample& sample = *g_samples[sampleIndex];
+		const WavSound& wav = sample.wav;
+		const ma_format format = wav.bitsPerSample == 8 ? ma_format_u8 : ma_format_s16;
+		if (ma_audio_buffer_ref_init(format, wav.channels, wav.pcm.data(), wav.frameCount, &channel.source) != MA_SUCCESS)
+		{
+			return false;
+		}
+		// Not part of ma_audio_buffer_ref_init; the sound resamples from this to the device rate
+		channel.source.sampleRate = wav.sampleRate;
+
+		channel.looping = wav.loopStart >= 0 || (flags & SOUND_LOOP) != 0;
+		channel.loopStart = wav.loopStart >= 0 ? static_cast<u64>(wav.loopStart) : 0u;
+		channel.loopEnd = wav.loopStart >= 0 ? wav.loopEnd : wav.frameCount;
+		if (wav.loopStart >= 0)
+		{
+			// The part before the cue plays once, then the sound loops from the cue on
+			ma_data_source_set_loop_point_in_pcm_frames(&channel.source, channel.loopStart, channel.loopEnd);
+		}
+		if (startFrame != 0)
+		{
+			// Before the sound exists, so the mixer thread never reads from the start first
+			ma_data_source_seek_to_pcm_frame(&channel.source, startFrame);
+		}
+
+		// Panning and distance are done here, GoldSrc style, not by miniaudio's 3D spatialiser
+		if (ma_sound_init_from_data_source(&g_engine, &channel.source, MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, &channel.sound) != MA_SUCCESS)
+		{
+			ma_audio_buffer_ref_uninit(&channel.source);
+			Log_Printf(LogLevel::Warning, "Could not start sound %s", sample.name.c_str());
+			return false;
+		}
+		ma_sound_set_looping(&channel.sound, channel.looping ? MA_TRUE : MA_FALSE);
+		ma_sound_set_pan_mode(&channel.sound, ma_pan_mode_balance);
+
+		channel.active = true;
+		channel.sample = static_cast<u32>(sampleIndex);
+		channel.gameOwned = gameOwned;
+		channel.origin = origin;
+		channel.volume = volume;
+		channel.attenuation = attenuation;
+		channel.lastCursor = startFrame;
+		channel.framesBeforeReopen = 0;
+		channel.framesPlayed = 0;
+		channel.loops = 0;
+		ApplyGains(channel);
+		ma_sound_start(&channel.sound);
+		return true;
+	}
+
 	SoundChannelHandle StartSound(int sampleIndex, Vec3f origin, float volume, float attenuation, u32 flags, bool gameOwned)
 	{
 		if (!g_outputOpen || sampleIndex < 0 || sampleIndex >= static_cast<int>(g_samples.size()))
@@ -325,46 +381,10 @@ namespace
 		}
 		FreeChannel(*channel, "stolen");
 		const int index = static_cast<int>(channel - g_channels);
-
-		const WavSound& wav = sample.wav;
-		const ma_format format = wav.bitsPerSample == 8 ? ma_format_u8 : ma_format_s16;
-		if (ma_audio_buffer_ref_init(format, wav.channels, wav.pcm.data(), wav.frameCount, &channel->source) != MA_SUCCESS)
+		if (!PlayOnChannel(*channel, sampleIndex, origin, volume, attenuation, flags, gameOwned, 0u))
 		{
 			return INVALID_HANDLE;
 		}
-		// Not part of ma_audio_buffer_ref_init; the sound resamples from this to the device rate
-		channel->source.sampleRate = wav.sampleRate;
-
-		channel->looping = wav.loopStart >= 0 || (flags & SOUND_LOOP) != 0;
-		channel->loopStart = wav.loopStart >= 0 ? static_cast<u64>(wav.loopStart) : 0u;
-		channel->loopEnd = wav.loopStart >= 0 ? wav.loopEnd : wav.frameCount;
-		if (wav.loopStart >= 0)
-		{
-			// The part before the cue plays once, then the sound loops from the cue on
-			ma_data_source_set_loop_point_in_pcm_frames(&channel->source, channel->loopStart, channel->loopEnd);
-		}
-
-		// Panning and distance are done here, GoldSrc style, not by miniaudio's 3D spatialiser
-		if (ma_sound_init_from_data_source(&g_engine, &channel->source, MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, &channel->sound) != MA_SUCCESS)
-		{
-			ma_audio_buffer_ref_uninit(&channel->source);
-			Log_Printf(LogLevel::Warning, "Could not start sound %s", sample.name.c_str());
-			return INVALID_HANDLE;
-		}
-		ma_sound_set_looping(&channel->sound, channel->looping ? MA_TRUE : MA_FALSE);
-		ma_sound_set_pan_mode(&channel->sound, ma_pan_mode_balance);
-
-		channel->active = true;
-		channel->sample = static_cast<u32>(sampleIndex);
-		channel->gameOwned = gameOwned;
-		channel->origin = origin;
-		channel->volume = volume;
-		channel->attenuation = attenuation;
-		channel->lastCursor = 0;
-		channel->framesPlayed = 0;
-		channel->loops = 0;
-		ApplyGains(*channel);
-		ma_sound_start(&channel->sound);
 
 		if (ShowEvents())
 		{
@@ -427,8 +447,41 @@ namespace
 		return true;
 	}
 
+	// What a channel was playing when the output closed, to carry it over to the new output
+	struct PlayingSound
+	{
+		int index;
+		u32 generation;
+		u32 sample;
+		bool gameOwned;
+		bool looping;
+		Vec3f origin;
+		float volume;
+		float attenuation;
+		u64 cursor;
+		u64 framesPlayed;
+		u32 loops;
+	};
+
 	void OpenOutput(bool nullBackend)
 	{
+		// Every channel's sound belongs to the engine being closed. The playing ones are started
+		// again on the new output where they were, under the same handles: the game keeps the
+		// handles of its loops and never starts them again, so dropping them would silence them
+		// for good.
+		std::vector<PlayingSound> playing;
+		for (int i = 0; i < kMaxChannels; ++i)
+		{
+			Channel& channel = g_channels[i];
+			if (!channel.active || (!channel.looping && ma_sound_at_end(&channel.sound)))
+			{
+				continue;
+			}
+			TrackProgress(channel);
+			playing.push_back({ i, channel.generation, channel.sample, channel.gameOwned, channel.looping, channel.origin,
+				channel.volume, channel.attenuation, channel.lastCursor, channel.framesPlayed, channel.loops });
+		}
+
 		CloseOutput();
 		if (!TryOpenOutput(nullBackend))
 		{
@@ -444,6 +497,28 @@ namespace
 		Log_Printf(LogLevel::Info, "Sound: %s output \"%s\", %u Hz, %u channels",
 			ma_get_backend_name(g_context.backend), device ? device->playback.name : "?",
 			ma_engine_get_sample_rate(&g_engine), ma_engine_get_channels(&g_engine));
+
+		u32 restarted = 0;
+		for (const PlayingSound& sound : playing)
+		{
+			Channel& channel = g_channels[sound.index];
+			if (!PlayOnChannel(channel, static_cast<int>(sound.sample), sound.origin, sound.volume, sound.attenuation,
+				sound.looping ? SOUND_LOOP : SOUND_NONE, sound.gameOwned, sound.cursor))
+			{
+				continue;
+			}
+			// FreeChannel moved the generation on when the old output closed; the handles out
+			// there still name this use of the channel
+			channel.generation = sound.generation;
+			channel.framesBeforeReopen = sound.framesPlayed;
+			channel.framesPlayed = sound.framesPlayed;
+			channel.loops = sound.loops;
+			++restarted;
+		}
+		if (!playing.empty())
+		{
+			Log_Printf(LogLevel::Info, "Sound: %u of %zu playing sounds carried over to the new output", restarted, playing.size());
+		}
 	}
 
 	Vec3f YawToForward(float yawDegrees)
