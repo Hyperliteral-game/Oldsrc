@@ -705,9 +705,12 @@ namespace
 	// bones, written as three float4 rows per bone for the vertex shader
 	void PlaceBones(const StudioSpawnParams& params, InstanceConstants& out)
 	{
+		// StudioSetUpTransform negates the pitch before building the matrix: a studio model
+		// with a positive pitch raises its nose, where the same angles on the view look down
+		const float angles[3] = { -params.angles[0], params.angles[1], params.angles[2] };
 		float forward[3], right[3], up[3];
-		Camera_AngleVectors(params.angles, forward, right, up);
-		// Columns: model x along forward, y along left, z along up, as brush entities
+		Camera_AngleVectors(angles, forward, right, up);
+		// Columns: model x along forward, y along left, z along up (GoldSrc's AngleMatrix)
 		const float axes[3][3] =
 		{
 			{ forward[0], -right[0], up[0] },

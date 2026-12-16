@@ -27,7 +27,7 @@ enum class StudioOwner
 struct StudioSpawnParams
 {
 	float origin[3] = {};
-	float angles[3] = {}; // pitch yaw roll, as brush entities
+	float angles[3] = {}; // pitch yaw roll; a positive pitch raises the model's nose, as in GoldSrc
 	float scale = 1.0f;
 	int sequence = 0;
 	float frame = 0.0f; // frame the sequence starts at
