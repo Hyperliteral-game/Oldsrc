@@ -3,7 +3,6 @@
 
 #include <api.h>
 
-#include <cstring>
 
 namespace
 {
@@ -12,26 +11,6 @@ namespace
 	// Reused between traces so a trace does not allocate
 	std::vector<CollisionSolid> g_solids;
 	std::vector<CollisionSolid> g_provided;
-
-	bool IsSolidClass(const std::string& classname)
-	{
-		// The game DLL makes these SOLID_NOT, or a contents volume the player moves through
-		return classname != "func_illusionary" && classname != "func_water" && classname != "func_ladder";
-	}
-
-	void DefaultSolids(const MapData& map, std::vector<CollisionSolid>& out)
-	{
-		for (const MapBrushEntity& entity : map.brushEntities)
-		{
-			if (!IsSolidClass(entity.classname))
-				continue;
-			CollisionSolid solid;
-			solid.model = entity.model;
-			std::memcpy(solid.origin, entity.origin, sizeof(solid.origin));
-			std::memcpy(solid.angles, entity.angles, sizeof(solid.angles));
-			out.push_back(solid);
-		}
-	}
 
 	// The world first, then the brush entities. Null without a map.
 	const MapData* GatherSolids()
@@ -43,9 +22,7 @@ namespace
 		g_solids[0] = CollisionSolid();
 		g_provided.clear();
 		if (g_solidsProvider)
-			g_solidsProvider(g_provided);
-		else
-			DefaultSolids(*map, g_provided);
+			g_solidsProvider(g_solids[0], g_provided);
 		for (const CollisionSolid& solid : g_provided)
 		{
 			// A model the map does not have would trace as empty; leave it out
@@ -65,7 +42,7 @@ namespace
 		out->endPos = { trace.endPos[0], trace.endPos[1], trace.endPos[2] };
 		out->planeNormal = { trace.planeNormal[0], trace.planeNormal[1], trace.planeNormal[2] };
 		out->planeDist = trace.planeDist;
-		out->hitSolid = trace.hitSolid;
+		out->hitEntity = World_SolidOwner(trace.hitSolid);
 		out->hitModel = trace.hitSolid >= 0 && static_cast<size_t>(trace.hitSolid) < g_solids.size()
 			? static_cast<i32>(g_solids[static_cast<size_t>(trace.hitSolid)].model) : -1;
 	}
@@ -121,6 +98,13 @@ int32_t World_PointContents(int hull, const float point[3])
 	if (!map || hull < 0 || hull >= BSP_MAX_HULLS)
 		return BSP_CONTENTS_EMPTY;
 	return Collision_PointContents(map->bsp, g_solids.data(), g_solids.size(), hull, point);
+}
+
+uint32_t World_SolidOwner(int32_t hitSolid)
+{
+	if (hitSolid < 0 || static_cast<size_t>(hitSolid) >= g_solids.size())
+		return 0;
+	return g_solids[static_cast<size_t>(hitSolid)].owner;
 }
 
 i32 World_PointContentsForGame(Vec3f point)

@@ -13,7 +13,6 @@ class Console;
 // (rendermode key) are RenderMode in api.h.
 struct MapBrushEntity
 {
-	std::string classname; // lower case
 	size_t model = 0;
 	float origin[3] = {};
 	float angles[3] = {};

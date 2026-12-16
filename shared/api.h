@@ -298,7 +298,7 @@ struct TraceInfo
     Vec3f endPos;      // where it stopped
     Vec3f planeNormal; // the surface hit, facing the start
     f32 planeDist;
-    i32 hitSolid;      // -1 nothing, 0 the world, n the n-th solid brush entity
+    EntityHandle hitEntity; // what was hit: worldspawn for the world, INVALID_HANDLE for nothing
     i32 hitModel;      // brush model hit ("*N" is N, the world 0), -1 nothing
 };
 
@@ -390,8 +390,8 @@ struct EngineAPI
 // Branches that each bump it must not merge onto the same number: the one merged second takes
 // the next value, or two different layouts would pass the check under one version.
 // 7 added the entities on one branch and the traces (PointContents_a .. TraceBox_a) on another;
-// 8 has both.
-constexpr u32 ENGINE_API_VERSION = 8;
+// 8 has both; 9 names the entity a trace hit (TraceInfo::hitEntity).
+constexpr u32 ENGINE_API_VERSION = 9;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this

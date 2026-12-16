@@ -9,6 +9,7 @@
 #include "Map.h"
 #include "SprGS.h"
 #include "StudioModel.h"
+#include "WorldCollision.h"
 
 #include <algorithm>
 #include <cctype>
@@ -354,6 +355,24 @@ void EntityWorld_Init()
 	Entity_SetHost(host);
 	Entity_SetFgd(&g_fgd);
 
+	// Movement and the game's traces collide with the solid brush entities where they are now
+	World_SetSolidsProvider([](CollisionSolid& world, std::vector<CollisionSolid>& outSolids)
+		{
+			if (const Entity* worldspawn = Entity_ByIndex(ENTITY_WORLD))
+			{
+				world.owner = worldspawn->Handle();
+			}
+			Entity_ForEachSolid([&outSolids](const EntitySolidBrush& brush)
+				{
+					CollisionSolid solid;
+					solid.model = static_cast<size_t>(brush.brushModel);
+					std::memcpy(solid.origin, brush.origin, sizeof(solid.origin));
+					std::memcpy(solid.angles, brush.angles, sizeof(solid.angles));
+					solid.owner = brush.handle;
+					outSolids.push_back(solid);
+				});
+		});
+
 	// GoldSrc's sky light cvars, which light_environment sets for the studio lighting
 	const char* const kColorNames[3] = { "sv_skycolor_r", "sv_skycolor_g", "sv_skycolor_b" };
 	const char* const kVectorNames[3] = { "sv_skyvec_x", "sv_skyvec_y", "sv_skyvec_z" };
@@ -373,6 +392,7 @@ void EntityWorld_Init()
 void EntityWorld_Shutdown()
 {
 	EntityWorld_UnloadMap();
+	World_SetSolidsProvider(nullptr);
 	Entity_SetFgd(nullptr);
 	g_fgd.Clear();
 }
@@ -466,7 +486,6 @@ void EntityWorld_SyncRender()
 				if (!hidden && entity.brushModel > 0 && static_cast<size_t>(entity.brushModel) < brushModelCount)
 				{
 					MapBrushEntity brush;
-					brush.classname = entity.classname;
 					brush.model = static_cast<size_t>(entity.brushModel);
 					std::memcpy(brush.origin, entity.origin, sizeof(brush.origin));
 					std::memcpy(brush.angles, entity.angles, sizeof(brush.angles));

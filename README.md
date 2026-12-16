@@ -473,7 +473,7 @@ Entities cross it as `EntityHandle`s (slot index and a serial that changes when 
 freed, so a stale handle is refused): `RegisterEntityClass_a`, `SpawnEntity_a`,
 `FindEntityByClassname_a`/`ByTargetname_a`, the key, origin, angles, model and render
 getters and setters, `SetEntityThink_a`/`Touch_a`/`Use_a`, `FireTargets_a` and
-`GetEntityTime_a` (version 7).
+`GetEntityTime_a`, and the collision traces below (version 9).
 
 Before calling anything else the engine calls the game's `GetGameInfo`, which reports the
 `ENGINE_API_VERSION` and `sizeof(EngineAPI)` the game was compiled with. If either differs
@@ -487,10 +487,9 @@ game exports change.
 with the same clip hull code as the player: a point (hull 0), one of the four hulls, or any
 box, which uses the hull its size fits, as GoldSrc's traces do. The `TraceInfo` result has the
 fraction of the move done, where it stopped, the plane hit, whether it started or stayed in
-solid, and which brush model was hit.
+solid, and which brush model and entity were hit (`hitEntity`: worldspawn for the world).
 
-What blocks is decided in `oldsrc/WorldCollision.h`, which the entity system hooks into:
-`World_SetSolidsProvider` gives the brush models to trace against (model index, origin and
-angles; by default the map's brush entities except `func_illusionary`, `func_water` and
-`func_ladder`, where the map placed them), and `World_SetTouchTriggers` is called with the
-player's box after every movement command (by default nothing is touched).
+What blocks comes from the entity system: the world and every `SOLID_BSP` brush entity where
+it is now, so a `func_door` blocks wherever it has moved to and a `func_wall_toggle` only while
+it is on; `func_illusionary`, `func_water`, `func_ladder` and triggers never block
+(`World_SetSolidsProvider` in `oldsrc/WorldCollision.h`).

@@ -4,14 +4,14 @@
 // movement and the game's traces (EngineAPI TraceLine_a, TraceHull_a, TraceBox_a and
 // PointContents_a).
 //
-// Hook points for the entity system. Until it exists the engine fills them in from the map:
+// Hook points for the entity system:
 //
 //   World_SetSolidsProvider: which brush models besides the world (model 0) block movement and
-//     traces, each with its model index, origin and angles. Default: the map's brush entities
-//     (MapData::brushEntities, so no trigger_*) except the non-solid classes func_illusionary,
-//     func_water and func_ladder, where the map placed them. The entity system replaces it
-//     with its live list (doors where they have moved to, walls toggled off left out ...).
-//     It is asked again for every trace, so it can change at any time.
+//     traces, each with its model index, origin, angles and owner. The entity system gives its
+//     live list: every SOLID_BSP entity where it is now (a door where it has moved to, a
+//     func_wall_toggle only while it is on), with the entity's handle as the owner, and sets
+//     the world's owner to worldspawn's handle. It is asked again for every trace, so it can
+//     change at any time. Without a provider only the world blocks.
 //
 //   World_SetTouchTriggers: called after every player movement command with the player's box
 //     in world space (absolute mins and maxs), to touch the triggers it overlaps. Default:
@@ -27,7 +27,8 @@
 #include <functional>
 #include <vector>
 
-using WorldSolidsProvider = std::function<void(std::vector<CollisionSolid>& outSolids)>;
+// world arrives as model 0 at the origin with owner 0; outSolids arrives empty
+using WorldSolidsProvider = std::function<void(CollisionSolid& world, std::vector<CollisionSolid>& outSolids)>;
 using WorldTouchTriggersFunc = std::function<void(const float absMins[3], const float absMaxs[3])>;
 
 // An empty function restores the default
@@ -43,6 +44,10 @@ bool World_Trace(int hull, const float start[3], const float end[3], CollisionTr
 
 // Contents at a point for a hull, over the world and the solids. BSP_CONTENTS_EMPTY without a map.
 int32_t World_PointContents(int hull, const float point[3]);
+
+// The owner of solid hitSolid of the last trace (CollisionTrace::hitSolid, PlayerState's
+// groundSolid), 0 for -1 or an index the last trace did not have
+uint32_t World_SolidOwner(int32_t hitSolid);
 
 // EngineAPI entry points (see api.h)
 i32 World_PointContentsForGame(Vec3f point);

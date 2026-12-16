@@ -153,6 +153,12 @@ namespace
 				return;
 			}
 			ClearGenericBrushAngles(entity);
+			// Contents volumes the player moves through (swimming and climbing are not handled
+			// yet), so they must not block it
+			if (EqualsNoCase(entity.classname.c_str(), "func_water") || EqualsNoCase(entity.classname.c_str(), "func_ladder"))
+			{
+				return;
+			}
 			entity.solid = SOLID_BSP;
 			entity.movetype = MOVETYPE_PUSH;
 		}

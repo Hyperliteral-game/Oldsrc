@@ -52,6 +52,9 @@ struct CollisionSolid
 	size_t model = 0;
 	float origin[3] = {};
 	float angles[3] = {}; // pitch, yaw, roll in degrees, as brush entities are drawn
+	// Whatever the caller placed it for (the entity system puts the entity's handle here), so
+	// a hit can be traced back to it; the traces do not read it
+	uint32_t owner = 0;
 };
 
 // GoldSrc's AngleVectors: unit forward, right and up vectors for pitch/yaw/roll in degrees
