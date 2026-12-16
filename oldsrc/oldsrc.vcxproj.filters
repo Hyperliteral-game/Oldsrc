@@ -65,6 +65,9 @@
     <ClCompile Include="BspGS.cpp">
       <Filter>Sources\formats</Filter>
     </ClCompile>
+    <ClCompile Include="MdlGS.cpp">
+      <Filter>Sources\formats</Filter>
+    </ClCompile>
     <ClCompile Include="WadGS.cpp">
       <Filter>Sources\formats</Filter>
     </ClCompile>
@@ -131,6 +134,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="BspGS.h">
+      <Filter>Sources\formats</Filter>
+    </ClInclude>
+    <ClInclude Include="MdlGS.h">
       <Filter>Sources\formats</Filter>
     </ClInclude>
     <ClInclude Include="WadGS.h">

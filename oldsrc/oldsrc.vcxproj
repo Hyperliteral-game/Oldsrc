@@ -168,6 +168,7 @@
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Map.cpp" />
     <ClCompile Include="MapRender.cpp" />
+    <ClCompile Include="MdlGS.cpp" />
     <ClCompile Include="Render2D.cpp" />
     <ClCompile Include="Screenshot.cpp" />
     <ClCompile Include="exports_log.cpp" />
@@ -204,6 +205,7 @@
     <ClInclude Include="Log.h" />
     <ClInclude Include="Map.h" />
     <ClInclude Include="MapRender.h" />
+    <ClInclude Include="MdlGS.h" />
     <ClInclude Include="Render2D.h" />
     <ClInclude Include="Screenshot.h" />
     <ClInclude Include="SprGS.h" />
