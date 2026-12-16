@@ -159,6 +159,8 @@ struct EngineAPI
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
 // game.dll built against another version instead of calling through a stale layout.
+// Branches that each bump it must not merge onto the same number: the one merged second takes
+// the next value, or two different layouts would pass the check under one version.
 constexpr u32 ENGINE_API_VERSION = 5;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
