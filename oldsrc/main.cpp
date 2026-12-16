@@ -64,20 +64,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		return 1;
 	}
 
-	GameModule game;
-	if (!GameModule_Load(game, L"game.dll"))
+	if (!GameHost_Start(engineApi))
 	{
-		LogError("Failed to load game.dll, see oldsrc.log for the reason");
-		Render2D_Shutdown();
-		ShutdownApp(app);
-		return 1;
-	}
-
-	if (!game.init(engineApi))
-	{
-		LogError("Game_Init failed!");
-		game.shutdown();
-		GameModule_Unload(game);
+		LogError("Failed to start game.dll, see oldsrc.log for the reason");
 		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
@@ -115,8 +104,10 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			app.console->Update(deltaTime);
 		}
 
+		GameHost_Poll(now);
+
 		Render2D_BeginFrame();
-		game.frame(deltaTime);
+		GameHost_Frame(deltaTime);
 
 		if (app.context && app.renderTargetView)
 		{
@@ -146,12 +137,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		}
 	}
 
-	game.shutdown();
-	GameModule_Unload(game);
-	if (const u32 leaked = Render2D_FreeAll())
-	{
-		Log_Printf(LogLevel::Warning, "Game left %u textures/sprites allocated; freed them", leaked);
-	}
+	GameHost_Stop();
 	Render2D_Shutdown();
 	ShutdownApp(app);
 	Log_Write(LogLevel::Info, "Shutdown complete");

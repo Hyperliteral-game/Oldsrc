@@ -1,59 +1,305 @@
 #include "GameModule.h"
 #include "Log.h"
+#include "Render2D.h"
 
-bool GameModule_Load(GameModule& module, const wchar_t* dllPath)
+#include <string>
+
+namespace
 {
-	module = GameModule{};
-
-	HMODULE dll = LoadLibraryW(dllPath);
-	if (!dll)
+	// A loaded game.dll with its exports resolved and its API version checked.
+	struct GameModule
 	{
-		Log_Printf(LogLevel::Error, "Failed to load %ls (error %lu)", dllPath, GetLastError());
+		HMODULE dll = nullptr;
+		std::wstring path; // The copy that is actually loaded
+		GameInitFunc init = nullptr;
+		GameFrameFunc frame = nullptr;
+		GameShutdownFunc shutdown = nullptr;
+	};
+
+	constexpr double kPollInterval = 0.5;
+	constexpr u32 kMaxCopySlots = 64;
+
+	EngineAPI* g_engineApi = nullptr;
+	GameModule g_game;
+	std::wstring g_binDir;
+	std::wstring g_sourcePath;
+	u32 g_nextCopyIndex = 0;
+
+	FILETIME g_loadedWriteTime = {};
+	FILETIME g_pendingWriteTime = {};
+	bool g_hasPending = false;
+	FILETIME g_reportedFailureTime = {};
+	double g_nextPollTime = 0.0;
+
+	bool SameTime(const FILETIME& a, const FILETIME& b)
+	{
+		return a.dwLowDateTime == b.dwLowDateTime && a.dwHighDateTime == b.dwHighDateTime;
+	}
+
+	bool GetWriteTime(const std::wstring& path, FILETIME& outTime)
+	{
+		WIN32_FILE_ATTRIBUTE_DATA data = {};
+		if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
+		{
+			return false;
+		}
+		outTime = data.ftLastWriteTime;
+		return true;
+	}
+
+	// Copies Game.dll to the first free Game_loaded_<n>.dll. A slot can be taken by another
+	// running engine instance, whose copy is locked, so keep looking.
+	bool CopyGameDll(std::wstring& outPath)
+	{
+		for (u32 attempt = 0; attempt < kMaxCopySlots; ++attempt)
+		{
+			const u32 index = (g_nextCopyIndex + attempt) % kMaxCopySlots;
+			const std::wstring path = g_binDir + L"Game_loaded_" + std::to_wstring(index) + L".dll";
+			if (path == g_game.path)
+			{
+				continue;
+			}
+			if (CopyFileW(g_sourcePath.c_str(), path.c_str(), FALSE))
+			{
+				g_nextCopyIndex = (index + 1u) % kMaxCopySlots;
+				outPath = path;
+				return true;
+			}
+		}
 		return false;
 	}
 
-	// Check the version before touching anything else: a game built against another
-	// EngineAPI layout would read the wrong function pointers and crash later.
-	auto getInfo = reinterpret_cast<GetGameInfoFunc>(GetProcAddress(dll, "GetGameInfo"));
-	if (!getInfo)
+	// Removes copies left behind by a previous run that did not shut down cleanly.
+	// Copies still loaded by another engine instance are locked and stay.
+	void DeleteStaleCopies()
 	{
-		Log_Printf(LogLevel::Error, "%ls has no GetGameInfo export; it was built for an older engine, rebuild Game", dllPath);
-		FreeLibrary(dll);
-		return false;
+		WIN32_FIND_DATAW found = {};
+		HANDLE find = FindFirstFileW((g_binDir + L"Game_loaded_*.dll").c_str(), &found);
+		if (find == INVALID_HANDLE_VALUE)
+		{
+			return;
+		}
+		do
+		{
+			DeleteFileW((g_binDir + found.cFileName).c_str());
+		} while (FindNextFileW(find, &found));
+		FindClose(find);
 	}
 
-	GameInfo info = {};
-	getInfo(&info);
-	if (info.apiVersion != ENGINE_API_VERSION || info.engineApiSize != sizeof(EngineAPI))
+	// Loads the dll, resolves every export and compares its GameInfo with this engine.
+	// On any failure nothing stays loaded; the reason is logged when reportErrors is set.
+	bool LoadModule(GameModule& module, const std::wstring& dllPath, bool reportErrors)
 	{
-		Log_Printf(LogLevel::Error,
-			"%ls was built against engine API version %u (EngineAPI %u bytes), this engine is version %u (%u bytes); rebuild Game",
-			dllPath, info.apiVersion, info.engineApiSize,
-			ENGINE_API_VERSION, static_cast<u32>(sizeof(EngineAPI)));
-		FreeLibrary(dll);
-		return false;
-	}
-
-	module.init = reinterpret_cast<GameInitFunc>(GetProcAddress(dll, "Game_Init"));
-	module.frame = reinterpret_cast<GameFrameFunc>(GetProcAddress(dll, "Game_Frame"));
-	module.shutdown = reinterpret_cast<GameShutdownFunc>(GetProcAddress(dll, "Game_Shutdown"));
-	if (!module.init || !module.frame || !module.shutdown)
-	{
-		Log_Printf(LogLevel::Error, "%ls is missing Game_Init, Game_Frame or Game_Shutdown", dllPath);
-		FreeLibrary(dll);
 		module = GameModule{};
-		return false;
+
+		HMODULE dll = LoadLibraryW(dllPath.c_str());
+		if (!dll)
+		{
+			if (reportErrors)
+			{
+				Log_Printf(LogLevel::Error, "Failed to load %ls (error %lu)", dllPath.c_str(), GetLastError());
+			}
+			return false;
+		}
+
+		// Check the version before touching anything else: a game built against another
+		// EngineAPI layout would read the wrong function pointers and crash later.
+		auto getInfo = reinterpret_cast<GetGameInfoFunc>(GetProcAddress(dll, "GetGameInfo"));
+		if (!getInfo)
+		{
+			if (reportErrors)
+			{
+				Log_Write(LogLevel::Error, "Game.dll has no GetGameInfo export; it was built for an older engine, rebuild Game");
+			}
+			FreeLibrary(dll);
+			return false;
+		}
+
+		GameInfo info = {};
+		getInfo(&info);
+		if (info.apiVersion != ENGINE_API_VERSION || info.engineApiSize != sizeof(EngineAPI))
+		{
+			if (reportErrors)
+			{
+				Log_Printf(LogLevel::Error,
+					"Game.dll was built against engine API version %u (EngineAPI %u bytes), this engine is version %u (%u bytes); rebuild Game",
+					info.apiVersion, info.engineApiSize,
+					ENGINE_API_VERSION, static_cast<u32>(sizeof(EngineAPI)));
+			}
+			FreeLibrary(dll);
+			return false;
+		}
+
+		module.init = reinterpret_cast<GameInitFunc>(GetProcAddress(dll, "Game_Init"));
+		module.frame = reinterpret_cast<GameFrameFunc>(GetProcAddress(dll, "Game_Frame"));
+		module.shutdown = reinterpret_cast<GameShutdownFunc>(GetProcAddress(dll, "Game_Shutdown"));
+		if (!module.init || !module.frame || !module.shutdown)
+		{
+			if (reportErrors)
+			{
+				Log_Write(LogLevel::Error, "Game.dll is missing Game_Init, Game_Frame or Game_Shutdown");
+			}
+			FreeLibrary(dll);
+			module = GameModule{};
+			return false;
+		}
+
+		module.dll = dll;
+		module.path = dllPath;
+		return true;
 	}
 
-	module.dll = dll;
+	void UnloadModule(GameModule& module)
+	{
+		if (module.dll)
+		{
+			FreeLibrary(module.dll);
+			DeleteFileW(module.path.c_str());
+		}
+		module = GameModule{};
+	}
+
+	void ShutdownGame()
+	{
+		if (!g_game.dll)
+		{
+			return;
+		}
+		g_game.shutdown();
+		if (const u32 leaked = Render2D_FreeAll())
+		{
+			Log_Printf(LogLevel::Warning, "Game left %u textures/sprites allocated; freed them", leaked);
+		}
+		UnloadModule(g_game);
+	}
+
+	// Copies and loads the current Game.dll into outModule (not yet initialised).
+	bool LoadCurrentCopy(GameModule& outModule, bool reportErrors)
+	{
+		std::wstring copyPath;
+		if (!CopyGameDll(copyPath))
+		{
+			if (reportErrors)
+			{
+				Log_Printf(LogLevel::Error, "Failed to copy %ls (error %lu)", g_sourcePath.c_str(), GetLastError());
+			}
+			return false;
+		}
+		if (!LoadModule(outModule, copyPath, reportErrors))
+		{
+			DeleteFileW(copyPath.c_str());
+			return false;
+		}
+		return true;
+	}
+
+	void Reload(const FILETIME& writeTime)
+	{
+		// Report a failure once per build of Game.dll, not on every retry
+		const bool reportErrors = !SameTime(writeTime, g_reportedFailureTime);
+
+		GameModule next;
+		if (!LoadCurrentCopy(next, reportErrors))
+		{
+			if (reportErrors)
+			{
+				Log_Write(LogLevel::Warning, "Game.dll changed but could not be loaded; keeping the current game and retrying");
+				g_reportedFailureTime = writeTime;
+			}
+			return;
+		}
+
+		ShutdownGame();
+		g_game = next;
+		g_loadedWriteTime = writeTime;
+
+		if (!g_game.init(g_engineApi))
+		{
+			Log_Write(LogLevel::Error, "Game_Init failed after reload; running without a game until Game.dll changes again");
+			ShutdownGame();
+			return;
+		}
+		Log_Printf(LogLevel::Info, "Reloaded Game.dll (%ls)", g_game.path.c_str() + g_binDir.size());
+	}
+}
+
+bool GameHost_Start(EngineAPI* engineApi)
+{
+	g_engineApi = engineApi;
+
+	// Game.dll is looked up next to the executable, as LoadLibrary("game.dll") did
+	wchar_t exePath[MAX_PATH] = {};
+	const DWORD length = GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+	if (length == 0 || length >= MAX_PATH)
+	{
+		Log_Write(LogLevel::Error, "Could not get the executable path");
+		return false;
+	}
+	g_binDir.assign(exePath, length);
+	g_binDir.resize(g_binDir.find_last_of(L"\\/") + 1u);
+	g_sourcePath = g_binDir + L"Game.dll";
+
+	DeleteStaleCopies();
+
+	if (!GetWriteTime(g_sourcePath, g_loadedWriteTime))
+	{
+		Log_Printf(LogLevel::Error, "%ls not found", g_sourcePath.c_str());
+		return false;
+	}
+	if (!LoadCurrentCopy(g_game, true))
+	{
+		return false;
+	}
+	if (!g_game.init(engineApi))
+	{
+		Log_Write(LogLevel::Error, "Game_Init failed");
+		ShutdownGame();
+		return false;
+	}
 	return true;
 }
 
-void GameModule_Unload(GameModule& module)
+void GameHost_Poll(double now)
 {
-	if (module.dll)
+	if (now < g_nextPollTime)
 	{
-		FreeLibrary(module.dll);
+		return;
 	}
-	module = GameModule{};
+	g_nextPollTime = now + kPollInterval;
+
+	FILETIME writeTime = {};
+	if (!GetWriteTime(g_sourcePath, writeTime))
+	{
+		return; // Missing while the linker replaces it; look again next poll
+	}
+	if (SameTime(writeTime, g_loadedWriteTime))
+	{
+		g_hasPending = false;
+		return;
+	}
+
+	// Only reload once the write time has stayed the same for a whole poll interval,
+	// so a dll the linker is still writing is not picked up.
+	if (!g_hasPending || !SameTime(writeTime, g_pendingWriteTime))
+	{
+		g_pendingWriteTime = writeTime;
+		g_hasPending = true;
+		return;
+	}
+
+	Reload(writeTime);
+}
+
+void GameHost_Frame(float dt)
+{
+	if (g_game.dll)
+	{
+		g_game.frame(dt);
+	}
+}
+
+void GameHost_Stop()
+{
+	ShutdownGame();
+	g_hasPending = false;
 }

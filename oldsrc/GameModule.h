@@ -6,16 +6,20 @@
 #include <windows.h>
 #include <api.h>
 
-// A loaded game.dll with its exports resolved and its API version checked.
-struct GameModule
-{
-	HMODULE dll = nullptr;
-	GameInitFunc init = nullptr;
-	GameFrameFunc frame = nullptr;
-	GameShutdownFunc shutdown = nullptr;
-};
+// Runs game.dll with hot reload. The engine never loads Game.dll itself but a copy
+// (Game_loaded_<n>.dll next to it), so the original stays unlocked and can be rebuilt while
+// the engine runs. Its write time is polled; when it changes the new copy is loaded and its
+// API version checked first, and only then is the old game shut down and the new one started.
+// A dll that cannot be loaded yet (half written, wrong version) is retried on the next poll
+// while the old game keeps running.
 
-// Loads the dll, resolves every export and compares its GameInfo with this engine.
-// On any failure the reason is logged, nothing stays loaded and false is returned.
-bool GameModule_Load(GameModule& module, const wchar_t* dllPath);
-void GameModule_Unload(GameModule& module);
+// Loads and initialises the game. False means there is no usable game.dll (reason is logged).
+bool GameHost_Start(EngineAPI* engineApi);
+
+// Checks Game.dll for changes at most every half second and reloads it when needed.
+void GameHost_Poll(double now);
+
+void GameHost_Frame(float dt);
+
+// Shuts down and unloads the game and deletes its copy.
+void GameHost_Stop();
