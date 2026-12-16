@@ -374,6 +374,14 @@ void Console::ExecuteCommand(const std::string& rawInput)
 		m_history.push_back(rawInput);
 	}
 
+	// Typing is the way out of a long "wait N": otherwise this command, and every bind, would
+	// sit behind it with no sign of why
+	if (m_waitFrames > 0)
+	{
+		LogWarning("Ended a pending wait (" + std::to_string(m_waitFrames) + " frames left)");
+		m_waitFrames = 0;
+	}
+
 	AddText(rawInput);
 	ExecuteBuffer();
 }

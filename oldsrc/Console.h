@@ -71,7 +71,8 @@ private:
 		int level; // 0 = info, 1 = warning, 2 = error
 	};
 
-	// Typed input: echoed, added to history, then run through the command buffer
+	// Typed input: echoed, added to history, then run through the command buffer. It also ends
+	// a pending "wait", so a mistyped "wait 100000" cannot lock the console.
 	void ExecuteCommand(const std::string& rawInput);
 	// Runs one already split command line
 	void ExecuteLine(const std::string& line);
