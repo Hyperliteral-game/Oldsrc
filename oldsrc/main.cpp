@@ -13,6 +13,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
@@ -28,12 +29,19 @@ namespace
 {
 	const Cvar* g_drawFps = nullptr;
 
-	void RegisterEngineCvars()
+	void RegisterEngineCvars(AppContext& app)
 	{
 		Cvar_Register("fps_max", "0", CVAR_ARCHIVE, "Frame rate cap, 0 = no cap (waits for vsync)",
 			[](Cvar& cvar) { FrameTiming_SetFpsMax(cvar.floatValue); });
 		Cvar_Register("sensitivity", "3", CVAR_ARCHIVE, "Mouse look sensitivity");
 		g_drawFps = Cvar_Register("r_drawfps", "0", CVAR_ARCHIVE, "Draw the frame rate in the top-right corner");
+
+		// Not archived: the start mode comes from the command line (-fullscreen / -windowed)
+		AppContext* appPtr = &app;
+		Cvar* fullscreen = Cvar_Register("vid_fullscreen", "0", CVAR_NONE,
+			"1 = borderless window covering the monitor, 0 = window (Alt+Enter toggles)",
+			[appPtr](Cvar& cvar) { SetFullscreen(*appPtr, cvar.intValue != 0); });
+		Cvar_Set(*fullscreen, app.fullscreen ? "1" : "0", false);
 	}
 
 	void RegisterEngineCommands(AppContext& app)
@@ -51,6 +59,52 @@ namespace
 			{
 				Screenshot_Request(args.size() > 1 ? args[1] : "");
 			}, "Save the next frame to screenshots/<name>.bmp: screenshot [name]");
+
+		AppContext* appPtr = &app;
+		console.RegisterCommand("vid_size", [appPtr](const std::vector<std::string>& args)
+			{
+				if (args.size() < 3)
+				{
+					Log_Printf(LogLevel::Info, "Back buffer %dx%d (%s). Usage: vid_size <width> <height>",
+						appPtr->width, appPtr->height, appPtr->fullscreen ? "fullscreen" : "windowed");
+					return;
+				}
+				const int width = atoi(args[1].c_str());
+				const int height = atoi(args[2].c_str());
+				if (width < 320 || height < 200)
+				{
+					Log_Write(LogLevel::Warning, "vid_size: the smallest window is 320x200");
+					return;
+				}
+				if (appPtr->fullscreen)
+				{
+					// Used when leaving fullscreen
+					appPtr->windowedWidth = width;
+					appPtr->windowedHeight = height;
+					return;
+				}
+				// The swap chain follows on the next frame, when the main loop sees the new size
+				glfwSetWindowSize(appPtr->g_window, width, height);
+			}, "Set the window size: vid_size <width> <height>");
+	}
+
+	// -width/-w N, -height/-h N, -fullscreen/-full and -windowed/-window pick the startup window
+	void ParseVideoOptions(const char* commandLine, AppContext& app)
+	{
+		const std::vector<std::string> tokens = Console::Tokenize(commandLine ? commandLine : "");
+		for (size_t i = 0; i < tokens.size(); ++i)
+		{
+			const char* token = tokens[i].c_str();
+			const bool hasValue = i + 1 < tokens.size();
+			if ((_stricmp(token, "-width") == 0 || _stricmp(token, "-w") == 0) && hasValue)
+				app.width = atoi(tokens[++i].c_str());
+			else if ((_stricmp(token, "-height") == 0 || _stricmp(token, "-h") == 0) && hasValue)
+				app.height = atoi(tokens[++i].c_str());
+			else if (_stricmp(token, "-fullscreen") == 0 || _stricmp(token, "-full") == 0)
+				app.fullscreen = true;
+			else if (_stricmp(token, "-windowed") == 0 || _stricmp(token, "-window") == 0)
+				app.fullscreen = false;
+		}
 	}
 
 	// GoldSrc-style command line: "+cmd arg arg" queues "cmd arg arg" (up to the next + or -name
@@ -151,6 +205,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	}
 
 	AppContext& app = GetAppContext();
+	ParseVideoOptions(lpCmdLine, app);
 	if (!InitApp(app))
 	{
 		LogError("Failed to initialize app!");
@@ -164,7 +219,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	}
 
 	Log_Printf(LogLevel::Info, "App initialized: %dx%d", app.width, app.height);
-	RegisterEngineCvars();
+	RegisterEngineCvars(app);
 	if (app.console)
 	{
 		RegisterEngineCommands(app);
@@ -200,6 +255,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	double lastTime = glfwGetTime();
 	double tickAccumulator = 0.0;
+	bool wasMinimised = false;
 
 	while (!glfwWindowShouldClose(app.g_window))
 	{
@@ -218,6 +274,22 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		}
 
 		glfwPollEvents();
+
+		// Follow the window size (dragged edges, maximise, vid_size, fullscreen). A minimised
+		// window reports 0x0, which the swap chain cannot have, so drawing pauses instead.
+		int framebufferWidth = 0;
+		int framebufferHeight = 0;
+		glfwGetFramebufferSize(app.g_window, &framebufferWidth, &framebufferHeight);
+		const bool minimised = framebufferWidth <= 0 || framebufferHeight <= 0;
+		if (minimised != wasMinimised)
+		{
+			Log_Write(LogLevel::Info, minimised ? "Minimised, rendering paused" : "Restored, rendering resumed");
+			wasMinimised = minimised;
+		}
+		if (!minimised && (framebufferWidth != app.width || framebufferHeight != app.height))
+		{
+			ResizeSwapChain(app, framebufferWidth, framebufferHeight);
+		}
 
 		ImGuiIO& io = ImGui::GetIO();
 		if (app.input)
@@ -245,6 +317,13 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		{
 			// Too far behind: drop the backlog (keeping the phase) instead of spiralling
 			tickAccumulator = fmod(tickAccumulator, kGameTickSeconds);
+		}
+
+		if (minimised)
+		{
+			// Game logic and the console keep running; just don't spin the CPU with no vsync
+			Sleep(10);
+			continue;
 		}
 
 		Render2D_BeginFrame();
