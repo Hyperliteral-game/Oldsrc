@@ -255,7 +255,8 @@ second (a use stops and starts it). It first drops onto whatever is below it wit
 `size()`, `color()`, `studio()`, `sprite()`, `iconsprite()`, keys with defaults, choices and
 flags, `@include`, `//` comments). They supply what an editor shows but a map may leave out:
 a point entity without a `model` key gets the class's `studio("...")` model, its `size()`
-becomes the bounds, and missing keys take their default values. `fgd_classes [filter]` lists
+becomes the bounds, and missing keys take their default values (except `spawnflags`: editors
+leave it out when no flag is ticked, so a missing one stays 0). `fgd_classes [filter]` lists
 the classes read.
 
 Console: `ent_list [classname]` lists the entities (index, class, name, model, origin),

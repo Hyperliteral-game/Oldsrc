@@ -346,6 +346,12 @@ namespace
 			{
 				continue;
 			}
+			// Editors leave spawnflags out when no flag is ticked, and the game reads a missing
+			// one as 0: a default-on flag the mapper switched off would come back on
+			if (key.type == "flags")
+			{
+				continue;
+			}
 			// "angle" and "angles" are two spellings of one field: a default for either would
 			// override (or be hidden by) the one the map has
 			if ((key.name == "angle" && Entity_FindKey(entity, "angles")) || (key.name == "angles" && Entity_FindKey(entity, "angle")))

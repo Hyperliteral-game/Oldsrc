@@ -738,7 +738,8 @@ namespace
 			Check(thing->model == "models/thing.mdl" && thing->modelKind == EntityModelKind::Studio, "model from the FGD's studio()");
 			Check(Near(thing->mins[0], -8) && Near(thing->maxs[2], 8), "size from the FGD");
 			Check(Near(thing->renderamt, 10), "a key the map has wins over the default");
-			Check(Near(thing->health, 50) && thing->spawnflags == 9, "missing keys take the FGD defaults");
+			Check(Near(thing->health, 50), "missing keys take the FGD defaults");
+			Check(thing->spawnflags == 0 && Entity_FindKey(*thing, "spawnflags") == nullptr, "missing spawnflags stay 0, whatever the FGD's flags default");
 			Check(Entity_FindKey(*thing, "empty") == nullptr, "a key without a default is not added");
 			Check(thing->fgdDefaults > 0, "FGD defaults counted");
 		}
