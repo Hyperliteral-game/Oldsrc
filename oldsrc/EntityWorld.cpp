@@ -770,7 +770,10 @@ EntityHandle EntityApi_FindInSphere(EntityHandle after, Vec3f origin, f32 radius
 
 bool EntityApi_IsValid(EntityHandle handle)
 {
-	return Entity_FromHandle(handle) != nullptr;
+	// A removed entity is not valid any more, even though it is only freed at the end of the
+	// tick: it no longer thinks, touches or takes callbacks, which is what the game asks this for
+	const Entity* entity = Entity_FromHandle(handle);
+	return entity != nullptr && !entity->IsRemoved();
 }
 
 bool EntityApi_GetKeyValue(EntityHandle handle, const char* key, char* outValue, u32 valueSize)

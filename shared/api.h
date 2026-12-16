@@ -166,8 +166,9 @@ typedef void (*SetListenerFunc_a)(Vec3f origin, Vec3f forward, Vec3f right);
 // spawns later. Entity 0 is worldspawn and entity 1 the player. A handle is the entity's index
 // and a serial number that changes whenever the slot is freed, so a handle kept after its
 // entity was removed is refused (functions return false/0) instead of reaching the slot's next
-// entity. Removal is deferred to the end of the tick, so a handle stays usable for the rest of
-// the tick it was removed in.
+// entity. Removal is deferred to the end of the tick, so a handle stays readable for the rest of
+// the tick it was removed in; but from the moment of RemoveEntity_a the entity no longer thinks,
+// touches or takes new callbacks, and IsEntityValid_a returns false for it.
 //
 // Keys are the map's key/value pairs, kept in their file order and looked up case-insensitively.
 // The keys the engine itself uses (origin, angles, model, targetname, target, rendermode,
