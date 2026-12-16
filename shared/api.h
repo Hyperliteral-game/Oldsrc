@@ -115,11 +115,15 @@ struct EngineAPI
 constexpr u32 ENGINE_API_VERSION = 4;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
+// The engine calls GetGameInfo before it knows which version the game was built for, so this
+// struct must never change: a bigger GameInfo in a newer game.dll would be written past the end
+// of an older engine's copy. New data goes into EngineAPI or a new export behind the version check.
 struct GameInfo
 {
     u32 apiVersion;
     u32 engineApiSize;
 };
+static_assert(sizeof(GameInfo) == 8, "GameInfo is part of the version handshake and must keep its layout");
 
 // Exports every game.dll must provide (extern "C", looked up by name).
 typedef void (*GetGameInfoFunc)(GameInfo*);   // "GetGameInfo"
