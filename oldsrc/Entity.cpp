@@ -27,6 +27,8 @@ namespace
 	double g_callbackTime = 0.0;
 	bool g_inCallback = false;
 	bool g_mapActive = false;
+	// The game-class entity whose spawn function is running: what it allocates is its own
+	EntityHandle g_gameSpawnOwner = INVALID_HANDLE;
 
 	EntityHost g_host;
 	const FgdDatabase* g_fgd = nullptr;
@@ -378,7 +380,10 @@ namespace
 		if (game != registry.game.end())
 		{
 			entity.gameClass = true;
+			const EntityHandle savedOwner = g_gameSpawnOwner;
+			g_gameSpawnOwner = entity.Handle();
 			game->second(entity.Handle());
+			g_gameSpawnOwner = savedOwner;
 			return;
 		}
 		entity.gameClass = false;
@@ -627,6 +632,7 @@ Entity* Entity_Alloc(const char* classname)
 	entity.serial = serial;
 	entity.used = true;
 	entity.classname = classname ? classname : "";
+	entity.spawnOwner = g_gameSpawnOwner;
 	g_count = (std::max)(g_count, index + 1);
 	return &entity;
 }
@@ -1369,15 +1375,51 @@ void Entity_GameLoaded()
 {
 	if (!g_mapActive)
 		return;
-	for (u32 i = 0; i < g_count; ++i)
+	const u32 count = g_count;
+	// What the old game's spawn functions made goes, since spawning their entities again makes
+	// it again: the children of every game-class entity that is spawned again, their children
+	// and so on. A child can sit in a lower slot than its owner, so this repeats until nothing changes.
+	std::vector<bool> replaced(count, false); // spawned again, or a child that goes
+	for (u32 i = 0; i < count; ++i)
 	{
-		Entity& entity = g_entities[i];
-		if (!entity.used || (entity.flags & FL_KILLME) || !entity.gameClass)
+		const Entity& entity = g_entities[i];
+		replaced[i] = entity.used && !(entity.flags & FL_KILLME) && entity.gameClass;
+	}
+	for (bool changed = true; changed;)
+	{
+		changed = false;
+		for (u32 i = 0; i < count; ++i)
+		{
+			Entity& entity = g_entities[i];
+			if (!entity.used || (entity.flags & FL_KILLME) || entity.spawnOwner == INVALID_HANDLE)
+				continue;
+			const Entity* owner = Entity_FromHandle(entity.spawnOwner);
+			if (owner && owner->index < count && replaced[owner->index])
+			{
+				Entity_Remove(entity);
+				replaced[i] = true;
+				changed = changed || (entity.flags & FL_KILLME) != 0; // the world and the player stay
+			}
+		}
+	}
+	// Only what was there before the reload, by handle: what the spawns below make is new and
+	// already spawned, even when it lands in a slot below the last one listed here
+	std::vector<EntityHandle> respawn;
+	for (u32 i = 0; i < count; ++i)
+	{
+		const Entity& entity = g_entities[i];
+		if (entity.used && !(entity.flags & FL_KILLME) && entity.gameClass)
+			respawn.push_back(entity.Handle());
+	}
+	for (const EntityHandle handle : respawn)
+	{
+		Entity* entity = Entity_FromHandle(handle);
+		if (!entity || (entity->flags & FL_KILLME))
 			continue;
 		// From the keys again: the old game's state went with its dll
-		ResetFields(entity);
-		ApplyKeys(entity);
-		CallSpawn(entity);
+		ResetFields(*entity);
+		ApplyKeys(*entity);
+		CallSpawn(*entity);
 	}
 	Entity_FreeRemoved();
 }

@@ -680,6 +680,51 @@ namespace
 		Entity_SetHost(host);
 	}
 
+	// Game classes as game.dll registers them: a parent whose spawn makes a child of another
+	// game class, as a weapon spawning its pickup sprite would
+	int g_childSpawns = 0;
+
+	void GameChildSpawn(EntityHandle)
+	{
+		++g_childSpawns;
+	}
+
+	void GameParentSpawn(EntityHandle self)
+	{
+		Entity* parent = Entity_FromHandle(self);
+		Spawn({ { "classname", "test_game_child" }, { "origin", parent ? "1 2 3" : "0 0 0" } });
+	}
+
+	int CountClass(const char* classname)
+	{
+		int count = 0;
+		Entity_ForEach([&](Entity& entity) { count += entity.classname == classname ? 1 : 0; });
+		return count;
+	}
+
+	void TestGameReload()
+	{
+		Entity_RegisterGameClass("test_game_parent", GameParentSpawn);
+		Entity_RegisterGameClass("test_game_child", GameChildSpawn);
+		BeginMap();
+		Spawn({ { "classname", "test_game_parent" } });
+		Spawn({ { "classname", "test_game_child" } }); // one of its own, made by no spawn function
+		Check(CountClass("test_game_parent") == 1 && CountClass("test_game_child") == 2, "parent made its child");
+		for (int reload = 0; reload < 3; ++reload)
+		{
+			Entity_GameUnloading();
+			Entity_RegisterGameClass("test_game_parent", GameParentSpawn);
+			Entity_RegisterGameClass("test_game_child", GameChildSpawn);
+			g_childSpawns = 0;
+			Entity_GameLoaded();
+			Check(CountClass("test_game_parent") == 1 && CountClass("test_game_child") == 2,
+				"a reload does not double the children: " + std::to_string(CountClass("test_game_child")));
+			// The parent's new child and the map's own one, each spawned once
+			Check(g_childSpawns == 2, "every child spawned once per reload: " + std::to_string(g_childSpawns));
+		}
+		Entity_GameUnloading();
+	}
+
 	void TestFgdDefaults()
 	{
 		FgdDatabase db;
@@ -728,6 +773,7 @@ int main(int argc, char** argv)
 	TestTriggers();
 	TestDoorAndToggle();
 	TestBlockedDoor();
+	TestGameReload();
 	TestFgdDefaults();
 	Entity_Clear();
 

@@ -244,7 +244,8 @@ only advances while they move. The engine's classes:
 | `cycler`, `env_model` | studio model playing `sequence`; a use stops/starts a `cycler`, hides/shows an `env_model` |
 
 Game classes are registered by `Game.dll` through the EngineAPI and win over the engine's of
-the same name; after a hot reload their entities are spawned again from their keys. The demo
+the same name; after a hot reload their entities are spawned again from their keys (what
+their spawn functions made the first time is removed, as spawning them makes it again). The demo
 game registers `game_spinner`, a model that turns about its up axis at `speed` degrees per
 second (a use stops and starts it). It first drops onto whatever is below it with
 `TraceLine_a`, as an example of the game using the collision traces.

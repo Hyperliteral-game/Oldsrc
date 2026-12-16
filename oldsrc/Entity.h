@@ -107,6 +107,9 @@ struct Entity
 	EntityTouchFunc_a gameTouch = nullptr;
 	EntityUseFunc_a gameUse = nullptr;
 	bool gameClass = false; // spawned by a class game.dll registered
+	// The game-class entity whose spawn function made this one, INVALID_HANDLE for the others.
+	// After a game.dll reload that entity's spawn makes it again, so the old one goes.
+	EntityHandle spawnOwner = INVALID_HANDLE;
 	std::unique_ptr<EntityClassData> classData;
 
 	// The keys the FGD filled in at spawn (missing keys with a default, the model, the size):
@@ -286,5 +289,6 @@ void Entity_ForEachClass(const std::function<void(const std::string& name, bool 
 
 // Before game.dll is unloaded: forget its classes and every callback into it
 void Entity_GameUnloading();
-// After a (re)loaded game.dll initialised: entities of its classes are spawned again from their keys
+// After a (re)loaded game.dll initialised: entities of its classes are spawned again from their
+// keys, and what their spawn functions made last time is removed (spawning them makes it again)
 void Entity_GameLoaded();
