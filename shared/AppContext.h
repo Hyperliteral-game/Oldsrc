@@ -10,6 +10,9 @@
 #include <GLFW/glfw3.h>
 #include "../shared/api.h"
 
+#include "../oldsrc/Console.h"
+#include "../oldsrc/Input.h"
+
 struct AppContext
 {
 	GLFWwindow* g_window = nullptr;
@@ -21,6 +24,9 @@ struct AppContext
 	IDXGISwapChain* swapChain = nullptr;
 	ID3D11RenderTargetView* renderTargetView = nullptr;
 	D3D11_VIEWPORT viewport = {};
+
+	Input* input = nullptr;
+	Console* console = nullptr;
 };
 
 bool InitApp(AppContext& app);

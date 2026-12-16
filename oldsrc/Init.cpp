@@ -1,4 +1,10 @@
 #include "AppContext.h"
+#include "Input.h"
+#include "Console.h"
+
+#include <imgui.h>
+#include <imgui_impl_dx11.h>
+#include <imgui_impl_glfw.h>
 
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
@@ -98,11 +104,99 @@ bool InitApp(AppContext& app)
 	app.viewport.MinDepth = 0.0f;
 	app.viewport.MaxDepth = 1.0f;
 
+	app.input = new Input();
+	app.input->Init(app.g_window);
+
+	app.console = new Console();
+	app.console->Init(app.input);
+
+	IMGUI_CHECKVERSION();
+	ImGui::CreateContext();
+	ImGui::StyleColorsDark();
+
+	ImGui_ImplGlfw_InitForOther(app.g_window, true);
+	if (!ImGui_ImplDX11_Init(app.device, app.context))
+	{
+		ShutdownApp(app);
+		return false;
+	}
+
+	glfwSetWindowUserPointer(app.g_window, &app);
+
+	glfwSetKeyCallback(app.g_window, [](GLFWwindow* win, int key, int scancode, int action, int mods)
+		{
+			ImGui_ImplGlfw_KeyCallback(win, key, scancode, action, mods);
+			auto* ctx = static_cast<AppContext*>(glfwGetWindowUserPointer(win));
+			if (ctx && ctx->input)
+			{
+				ctx->input->OnKey(key, scancode, action, mods);
+			}
+		});
+
+	glfwSetMouseButtonCallback(app.g_window, [](GLFWwindow* win, int button, int action, int mods)
+		{
+			ImGui_ImplGlfw_MouseButtonCallback(win, button, action, mods);
+			auto* ctx = static_cast<AppContext*>(glfwGetWindowUserPointer(win));
+			if (ctx && ctx->input)
+			{
+				ctx->input->OnMouseButton(button, action, mods);
+			}
+		});
+
+	glfwSetCursorPosCallback(app.g_window, [](GLFWwindow* win, double xpos, double ypos)
+		{
+			ImGui_ImplGlfw_CursorPosCallback(win, xpos, ypos);
+			auto* ctx = static_cast<AppContext*>(glfwGetWindowUserPointer(win));
+			if (ctx && ctx->input)
+			{
+				ctx->input->OnCursorPos(xpos, ypos);
+			}
+		});
+
+	glfwSetScrollCallback(app.g_window, [](GLFWwindow* win, double xoffset, double yoffset)
+		{
+			ImGui_ImplGlfw_ScrollCallback(win, xoffset, yoffset);
+			auto* ctx = static_cast<AppContext*>(glfwGetWindowUserPointer(win));
+			if (ctx && ctx->input)
+			{
+				ctx->input->OnScroll(xoffset, yoffset);
+			}
+		});
+
+	glfwSetCharCallback(app.g_window, [](GLFWwindow* win, unsigned int codepoint)
+		{
+			auto* ctx = static_cast<AppContext*>(glfwGetWindowUserPointer(win));
+			if (ctx && ctx->console && ctx->console->OnChar(codepoint))
+			{
+				return;
+			}
+			ImGui_ImplGlfw_CharCallback(win, codepoint);
+		});
+
 	return true;
 }
 
 void ShutdownApp(AppContext& app)
 {
+	if (ImGui::GetCurrentContext() != nullptr)
+	{
+		if (ImGui::GetIO().BackendRendererUserData != nullptr)
+		{
+			ImGui_ImplDX11_Shutdown();
+		}
+		if (ImGui::GetIO().BackendPlatformUserData != nullptr)
+		{
+			ImGui_ImplGlfw_Shutdown();
+		}
+		ImGui::DestroyContext();
+	}
+
+	delete app.console;
+	app.console = nullptr;
+
+	delete app.input;
+	app.input = nullptr;
+
 	if (app.renderTargetView) { app.renderTargetView->Release(); app.renderTargetView = nullptr; }
 	if (app.swapChain) { app.swapChain->Release(); app.swapChain = nullptr; }
 	if (app.context) { app.context->Release(); app.context = nullptr; }

@@ -21,14 +21,20 @@
     <Filter Include="Sources\formats">
       <UniqueIdentifier>{70b853f5-6159-422c-846f-c0c1f8dbce13}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Sources\Common">
+      <UniqueIdentifier>{6f68ab93-41b9-48e6-ab1a-8987123f8967}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Sources\Platform">
+      <UniqueIdentifier>{7262273e-07c3-4d45-bbc2-ff31e622637b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Sources\Platform\Win32">
+      <UniqueIdentifier>{20bea7b5-777f-494e-8081-8347fabd536f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Sources\Platform\GLFW">
+      <UniqueIdentifier>{36059706-548b-4f53-8d35-a8bbb7ef0d9b}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="main.cpp">
-      <Filter>Sources</Filter>
-    </ClCompile>
-    <ClCompile Include="Init.cpp">
-      <Filter>Sources</Filter>
-    </ClCompile>
     <ClCompile Include="vendor\imgui\imgui.cpp">
       <Filter>Sources\3rd</Filter>
     </ClCompile>
@@ -47,17 +53,11 @@
     <ClCompile Include="vendor\imgui\backends\imgui_impl_glfw.cpp">
       <Filter>Sources\3rd\backends</Filter>
     </ClCompile>
-    <ClCompile Include="Console.cpp">
-      <Filter>Sources</Filter>
-    </ClCompile>
     <ClCompile Include="api.cpp">
       <Filter>Sources\Api</Filter>
     </ClCompile>
     <ClCompile Include="exports_log.cpp">
       <Filter>Sources\Api</Filter>
-    </ClCompile>
-    <ClCompile Include="Utils.cpp">
-      <Filter>Sources</Filter>
     </ClCompile>
     <ClCompile Include="WadGS.cpp">
       <Filter>Sources\formats</Filter>
@@ -68,17 +68,23 @@
     <ClCompile Include="Texture.cpp">
       <Filter>Sources\formats</Filter>
     </ClCompile>
+    <ClCompile Include="Console.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="Init.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="Utils.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="main.cpp">
+      <Filter>Sources\Platform\Win32</Filter>
+    </ClCompile>
+    <ClCompile Include="Input.cpp">
+      <Filter>Sources\Platform\GLFW</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\shared\api.h">
-      <Filter>Sources</Filter>
-    </ClInclude>
-    <ClInclude Include="AppContext.h">
-      <Filter>Sources</Filter>
-    </ClInclude>
-    <ClInclude Include="exports_log.h">
-      <Filter>Sources</Filter>
-    </ClInclude>
     <ClInclude Include="WadGS.h">
       <Filter>Sources\formats</Filter>
     </ClInclude>
@@ -87,6 +93,21 @@
     </ClInclude>
     <ClInclude Include="Texture.h">
       <Filter>Sources\formats</Filter>
+    </ClInclude>
+    <ClInclude Include="..\shared\api.h">
+      <Filter>Sources\Api</Filter>
+    </ClInclude>
+    <ClInclude Include="AppContext.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="exports_log.h">
+      <Filter>Sources\Api</Filter>
+    </ClInclude>
+    <ClInclude Include="Console.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Input.h">
+      <Filter>Sources\Platform\GLFW</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

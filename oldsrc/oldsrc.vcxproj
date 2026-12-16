@@ -144,6 +144,7 @@
     <ClCompile Include="api.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Init.cpp" />
+    <ClCompile Include="Input.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="exports_log.cpp" />
     <ClCompile Include="SprGS.cpp" />
@@ -160,7 +161,9 @@
   <ItemGroup>
     <ClInclude Include="..\shared\api.h" />
     <ClInclude Include="AppContext.h" />
+    <ClInclude Include="Console.h" />
     <ClInclude Include="exports_log.h" />
+    <ClInclude Include="Input.h" />
     <ClInclude Include="SprGS.h" />
     <ClInclude Include="Texture.h" />
     <ClInclude Include="WadGS.h" />
