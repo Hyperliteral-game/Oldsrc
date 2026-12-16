@@ -1,5 +1,6 @@
 #include "api.h"
 #include "AppContext.h"
+#include "Cvar.h"
 #include "exports_log.h"
 #include "Render2D.h"
 
@@ -58,4 +59,14 @@ void InitializeEngineAPI()
 	eng.GetSpriteFrameInterval_a = Render2D_GetSpriteFrameInterval;
 	eng.DrawSprite_a = Render2D_DrawSprite;
 	eng.FreeSprite_a = Render2D_FreeSprite;
+
+	/*
+	Cvars
+	*/
+	eng.RegisterCvar_a = Cvar_RegisterForGame;
+	eng.SetCvar_a = Cvar_SetForGame;
+	eng.GetCvarFloat_a = Cvar_GetFloatForGame;
+	eng.GetCvarInt_a = Cvar_GetIntForGame;
+	eng.GetCvarBool_a = Cvar_GetBoolForGame;
+	eng.GetCvarString_a = Cvar_GetStringForGame;
 }

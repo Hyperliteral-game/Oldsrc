@@ -1,6 +1,7 @@
 #include "AppContext.h"
 #include "Input.h"
 #include "Console.h"
+#include "Cvar.h"
 #include "Log.h"
 #include "GameModule.h"
 #include "Render2D.h"
@@ -18,6 +19,51 @@ static void LogError(const char* msg)
 {
 	Log_Write(LogLevel::Error, msg);
 	MessageBoxA(NULL, msg, "Error", MB_ICONERROR);
+}
+
+namespace
+{
+	const Cvar* g_drawFps = nullptr;
+
+	void RegisterEngineCvars()
+	{
+		Cvar_Register("fps_max", "0", CVAR_ARCHIVE, "Frame rate cap, 0 = no cap (waits for vsync)",
+			[](Cvar& cvar) { FrameTiming_SetFpsMax(cvar.floatValue); });
+		Cvar_Register("sensitivity", "3", CVAR_ARCHIVE, "Mouse look sensitivity");
+		g_drawFps = Cvar_Register("r_drawfps", "0", CVAR_ARCHIVE, "Draw the frame rate in the top-right corner");
+	}
+
+	void DrawFpsOverlay(float deltaTime)
+	{
+		// Averaged over half a second: a per-frame value flickers too fast to read
+		static float s_elapsed = 0.0f;
+		static int s_frames = 0;
+		static float s_shownFps = 0.0f;
+		s_elapsed += deltaTime;
+		++s_frames;
+		if (s_elapsed >= 0.5f)
+		{
+			s_shownFps = static_cast<float>(s_frames) / s_elapsed;
+			s_elapsed = 0.0f;
+			s_frames = 0;
+		}
+
+		char text[64];
+		if (s_shownFps > 0.0f)
+			snprintf(text, sizeof(text), "%.0f fps (%.2f ms)", s_shownFps, 1000.0f / s_shownFps);
+		else
+			snprintf(text, sizeof(text), "-- fps");
+
+		// Foreground draw list: stays on top of the console and never takes focus or input
+		const ImGuiViewport* viewport = ImGui::GetMainViewport();
+		const ImVec2 size = ImGui::CalcTextSize(text);
+		const ImVec2 padding(6.0f, 3.0f);
+		const ImVec2 boxMax(viewport->WorkPos.x + viewport->WorkSize.x - 8.0f, viewport->WorkPos.y + 8.0f + size.y + padding.y * 2.0f);
+		const ImVec2 boxMin(boxMax.x - size.x - padding.x * 2.0f, viewport->WorkPos.y + 8.0f);
+		ImDrawList* drawList = ImGui::GetForegroundDrawList();
+		drawList->AddRectFilled(boxMin, boxMax, IM_COL32(0, 0, 0, 160), 3.0f);
+		drawList->AddText(ImVec2(boxMin.x + padding.x, boxMin.y + padding.y), IM_COL32(255, 255, 255, 255), text);
+	}
 }
 
 extern "C" DLL_EXPORT int WINAPI Entry(
@@ -58,6 +104,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	}
 
 	Log_Printf(LogLevel::Info, "App initialized: %dx%d", app.width, app.height);
+	RegisterEngineCvars();
 
 	if (!Render2D_Init(app))
 	{
@@ -141,6 +188,10 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			// Pull in messages logged since the last frame (including from other threads)
 			Log_FlushToConsole();
 			app.console->Render();
+		}
+		if (g_drawFps && g_drawFps->intValue != 0)
+		{
+			DrawFpsOverlay(deltaTime);
 		}
 
 		ImGui::Render();

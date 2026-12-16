@@ -1,4 +1,5 @@
 #include "Console.h"
+#include "Cvar.h"
 #include "Input.h"
 #include "Log.h"
 
@@ -7,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <sstream>
 
 void Console::Init(Input* input)
@@ -15,17 +17,17 @@ void Console::Init(Input* input)
 
 	RegisterCommand("help", [this](const std::vector<std::string>&)
 		{
-			Log("Available commands:");
+			Log("Available commands (cmdlist / cvarlist for details):");
 			for (const auto& [name, _] : m_commands)
 			{
 				Log("  " + name);
 			}
-		});
+		}, "List commands");
 
 	RegisterCommand("clear", [this](const std::vector<std::string>&)
 		{
 			ClearLog();
-		});
+		}, "Clear the console output");
 
 	RegisterCommand("echo", [this](const std::vector<std::string>& args)
 		{
@@ -41,7 +43,42 @@ void Console::Init(Input* input)
 				combined += args[i];
 			}
 			Log(combined);
-		});
+		}, "Print the arguments");
+
+	// Both take an optional prefix filter, like "cvarlist r_"
+	RegisterCommand("cmdlist", [this](const std::vector<std::string>& args)
+		{
+			const std::string prefix = args.size() > 1 ? args[1] : "";
+			int count = 0;
+			for (const auto& [name, entry] : m_commands)
+			{
+				if (name.compare(0, prefix.size(), prefix) != 0)
+					continue;
+				Log(entry.description.empty() ? "  " + name : "  " + name + " - " + entry.description);
+				++count;
+			}
+			Log(std::to_string(count) + " commands");
+		}, "List commands with descriptions: cmdlist [prefix]");
+
+	RegisterCommand("cvarlist", [this](const std::vector<std::string>& args)
+		{
+			const std::string prefix = args.size() > 1 ? args[1] : "";
+			int count = 0;
+			Cvar_ForEach([&](const Cvar& cvar)
+				{
+					if (cvar.name.compare(0, prefix.size(), prefix) != 0)
+						return;
+					std::string flags;
+					flags += (cvar.flags & CVAR_ARCHIVE) ? 'A' : ' ';
+					flags += (cvar.flags & CVAR_CHEAT) ? 'C' : ' ';
+					flags += (cvar.flags & CVAR_READONLY) ? 'R' : ' ';
+					Log("  " + flags + " " + cvar.name + " \"" + cvar.value + "\" - " + cvar.description);
+					++count;
+				});
+			Log(std::to_string(count) + " cvars (A = saved to config.cfg, C = cheat, R = read-only)");
+		}, "List cvars with values: cvarlist [prefix]");
+
+	Cvar_Register("sv_cheats", "0", CVAR_NONE, "Allow changing cheat-protected cvars");
 
 	Log("Developer console initialized. Press ~ to toggle.");
 }
@@ -149,12 +186,12 @@ void Console::SetOpen(bool open)
 	}
 }
 
-void Console::RegisterCommand(const std::string& name, CommandCallback callback)
+void Console::RegisterCommand(const std::string& name, CommandCallback callback, const std::string& description)
 {
 	std::string lower = name;
 	std::transform(lower.begin(), lower.end(), lower.begin(),
 		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-	m_commands[lower] = std::move(callback);
+	m_commands[lower] = { std::move(callback), description };
 }
 
 void Console::Log(const std::string& message)
@@ -308,12 +345,34 @@ void Console::ExecuteCommand(const std::string& rawInput)
 	auto it = m_commands.find(cmdName);
 	if (it != m_commands.end())
 	{
-		it->second(tokens);
+		it->second.callback(tokens);
 	}
-	else
+	else if (!HandleCvarCommand(tokens))
 	{
 		LogError("Unknown command: '" + tokens[0] + "' (type 'help' for commands)");
 	}
+}
+
+bool Console::HandleCvarCommand(const std::vector<std::string>& tokens)
+{
+	Cvar* cvar = Cvar_Find(tokens[0].c_str());
+	if (!cvar)
+		return false;
+
+	if (tokens.size() == 1)
+	{
+		Log("\"" + cvar->name + "\" is \"" + cvar->value + "\" (default \"" + cvar->defaultValue + "\")");
+		if (!cvar->description.empty())
+			Log("  " + cvar->description);
+		return true;
+	}
+
+	// Extra tokens are joined so unquoted values with spaces still work: name some value
+	std::string value = tokens[1];
+	for (size_t i = 2; i < tokens.size(); ++i)
+		value += " " + tokens[i];
+	Cvar_Set(*cvar, value.c_str(), true);
+	return true;
 }
 
 std::vector<std::string> Console::Tokenize(const std::string& input)

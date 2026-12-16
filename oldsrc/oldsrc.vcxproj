@@ -157,6 +157,7 @@
   <ItemGroup>
     <ClCompile Include="api.cpp" />
     <ClCompile Include="Console.cpp" />
+    <ClCompile Include="Cvar.cpp" />
     <ClCompile Include="Init.cpp" />
     <ClCompile Include="Input.cpp" />
     <ClCompile Include="Log.cpp" />
@@ -180,6 +181,7 @@
     <ClInclude Include="..\shared\api.h" />
     <ClInclude Include="AppContext.h" />
     <ClInclude Include="Console.h" />
+    <ClInclude Include="Cvar.h" />
     <ClInclude Include="exports_log.h" />
     <ClInclude Include="FrameTiming.h" />
     <ClInclude Include="GameModule.h" />

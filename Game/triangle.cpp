@@ -54,6 +54,10 @@ bool InitTriangle()
 	g_currentFrame = 0;
 	g_frameTimer = 0.0f;
 
+	// Game-side cvar: lives in the engine console and config.cfg like the engine's own
+	api->RegisterCvar_a("game_sprite_scale", "0.5", CVAR_ARCHIVE,
+		"Sprite height as a fraction of the screen height", nullptr, nullptr);
+
 	SpriteInfo info = {};
 	g_sprite = api->LoadSprite_a("fire.spr");
 	if (g_sprite != INVALID_HANDLE && api->GetSpriteInfo_a(g_sprite, &info) && info.frameCount > 0)
@@ -103,7 +107,7 @@ void RenderTriangle(float alpha)
 {
 	(void)alpha; // Sprite frames switch discretely, nothing to interpolate
 
-	// Centered, half the screen tall, keeping the image's aspect ratio
+	// Centered, game_sprite_scale of the screen tall, keeping the image's aspect ratio
 	i32 screenWidth = 0;
 	i32 screenHeight = 0;
 	api->GetScreenSize_a(&screenWidth, &screenHeight);
@@ -112,7 +116,7 @@ void RenderTriangle(float alpha)
 		return;
 	}
 
-	const float h = screenHeight * 0.5f;
+	const float h = screenHeight * api->GetCvarFloat_a("game_sprite_scale");
 	const float w = h * static_cast<float>(g_imageWidth) / static_cast<float>(g_imageHeight);
 	const float x = (screenWidth - w) * 0.5f;
 	const float y = (screenHeight - h) * 0.5f;

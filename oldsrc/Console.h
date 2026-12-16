@@ -1,8 +1,8 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 class Input;
@@ -28,8 +28,8 @@ public:
 	// Returns true if the character was consumed
 	bool OnChar(unsigned int codepoint);
 
-	// Register a command (e.g., "help", "clear", "echo")
-	void RegisterCommand(const std::string& name, CommandCallback callback);
+	// Register a command (e.g., "help", "clear", "echo"); the description shows up in cmdlist
+	void RegisterCommand(const std::string& name, CommandCallback callback, const std::string& description = "");
 
 	// Append messages to the output log
 	// These go through the engine logger, so they also reach oldsrc.log and the debugger.
@@ -53,6 +53,8 @@ private:
 
 	void ExecuteCommand(const std::string& rawInput);
 	static std::vector<std::string> Tokenize(const std::string& input);
+	// Handles "name" (print) and "name value" (set) for cvars; false if no cvar has that name
+	bool HandleCvarCommand(const std::vector<std::string>& tokens);
 
 	static int InputCallbackStub(struct ImGuiInputTextCallbackData* data);
 	int OnInputCallback(struct ImGuiInputTextCallbackData* data);
@@ -78,5 +80,11 @@ private:
 	bool m_autoScroll = true;
 	bool m_scrollToBottom = false;
 
-	std::unordered_map<std::string, CommandCallback> m_commands;
+	struct CommandEntry
+	{
+		CommandCallback callback;
+		std::string description;
+	};
+	// Sorted, so help/cmdlist print in name order
+	std::map<std::string, CommandEntry> m_commands;
 };

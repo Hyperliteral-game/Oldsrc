@@ -62,6 +62,26 @@ typedef f32 (*GetSpriteFrameIntervalFunc_a)(SpriteHandle, u32 frame);
 typedef void (*DrawSpriteFunc_a)(SpriteHandle, u32 frame, f32 x, f32 y, f32 w, f32 h, Color4f tint);
 typedef void (*FreeSpriteFunc_a)(SpriteHandle);
 
+// Console variables, shared with the engine console ("name" prints it, "name value" sets it).
+// Registering an existing name keeps its current value (for example one loaded from config.cfg)
+// and attaches the callback. Callbacks into the game are dropped when game.dll is unloaded.
+enum CvarFlags : u32
+{
+    CVAR_NONE = 0,
+    CVAR_ARCHIVE = 1 << 0,  // saved to config.cfg on quit
+    CVAR_CHEAT = 1 << 1,    // console can only change it while sv_cheats is 1
+    CVAR_READONLY = 1 << 2, // console cannot change it, code still can
+};
+typedef void (*CvarChangedFunc_a)(const char* name, const char* value, void* userData);
+typedef bool (*RegisterCvarFunc_a)(const char* name, const char* defaultValue, u32 flags,
+    const char* description, CvarChangedFunc_a onChange, void* userData);
+typedef bool (*SetCvarFunc_a)(const char* name, const char* value);
+typedef f32 (*GetCvarFloatFunc_a)(const char* name);  // 0 if the cvar does not exist
+typedef i32 (*GetCvarIntFunc_a)(const char* name);
+typedef bool (*GetCvarBoolFunc_a)(const char* name);
+// Copies the value (always null-terminated) and returns its full length, 0 if the cvar does not exist
+typedef u32 (*GetCvarStringFunc_a)(const char* name, char* outBuffer, u32 bufferSize);
+
 struct EngineAPI
 {
     PrintFunc_a Print_a;
@@ -80,11 +100,18 @@ struct EngineAPI
     GetSpriteFrameIntervalFunc_a GetSpriteFrameInterval_a;
     DrawSpriteFunc_a DrawSprite_a;
     FreeSpriteFunc_a FreeSprite_a;
+
+    RegisterCvarFunc_a RegisterCvar_a;
+    SetCvarFunc_a SetCvar_a;
+    GetCvarFloatFunc_a GetCvarFloat_a;
+    GetCvarIntFunc_a GetCvarInt_a;
+    GetCvarBoolFunc_a GetCvarBool_a;
+    GetCvarStringFunc_a GetCvarString_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
 // game.dll built against another version instead of calling through a stale layout.
-constexpr u32 ENGINE_API_VERSION = 3;
+constexpr u32 ENGINE_API_VERSION = 4;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 struct GameInfo
