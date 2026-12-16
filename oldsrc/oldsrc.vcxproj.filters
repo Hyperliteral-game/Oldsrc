@@ -101,6 +101,12 @@
     <ClCompile Include="Collision.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
+    <ClCompile Include="Player.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="PlayerMove.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="WorldCollision.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
@@ -209,6 +215,12 @@
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Collision.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Player.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="PlayerMove.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="WorldCollision.h">

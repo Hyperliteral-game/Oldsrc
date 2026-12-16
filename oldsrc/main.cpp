@@ -7,6 +7,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapRender.h"
+#include "Player.h"
 #include "StudioModel.h"
 #include "GameModule.h"
 #include "Render2D.h"
@@ -239,6 +240,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		FS_RegisterCommands(*app.console);
 		Wad_RegisterCommands(*app.console);
 		Camera_RegisterCommands(*app.console);
+		Player_RegisterCommands(*app.console);
 		Map_RegisterCommands(*app.console);
 		Studio_RegisterCommands(*app.console);
 	}
@@ -369,8 +371,10 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			app.console->Update(deltaTime);
 		}
 		// Models are drawn without a map too (mdl_spawn, the game's models), and need a camera
-		// that can be moved to look at them
-		Camera_Update(app, deltaTime, Map_GetCurrent() != nullptr || Studio_HasVisibleInstances());
+		// that can be moved to look at them. On a map the player walks and carries the camera,
+		// unless noclip lets it fly.
+		Camera_Update(app, deltaTime, Map_GetCurrent() != nullptr || Studio_HasVisibleInstances(), !Player_IsWalking());
+		Player_Update(deltaTime);
 		if (Map_GetCurrent())
 		{
 			// Hear the map from where it is seen. Before the game's tick, so a game that places

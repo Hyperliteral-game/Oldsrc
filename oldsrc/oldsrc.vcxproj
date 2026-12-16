@@ -171,6 +171,8 @@
     <ClCompile Include="MapRender.cpp" />
     <ClCompile Include="MdlGS.cpp" />
     <ClCompile Include="Miniaudio.cpp" />
+    <ClCompile Include="Player.cpp" />
+    <ClCompile Include="PlayerMove.cpp" />
     <ClCompile Include="Render2D.cpp" />
     <ClCompile Include="Screenshot.cpp" />
     <ClCompile Include="Sound.cpp" />
@@ -214,6 +216,8 @@
     <ClInclude Include="MapRender.h" />
     <ClInclude Include="MdlGS.h" />
     <ClInclude Include="MiniaudioConfig.h" />
+    <ClInclude Include="Player.h" />
+    <ClInclude Include="PlayerMove.h" />
     <ClInclude Include="Render2D.h" />
     <ClInclude Include="Screenshot.h" />
     <ClInclude Include="Sound.h" />
