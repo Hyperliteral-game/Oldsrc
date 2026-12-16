@@ -150,7 +150,8 @@ from there, to the end or to the length of the cue's "mark" label; other sounds 
 the game asks for it.
 
 Sounds play on `snd_maxchannels` channels (32 by default). When all are busy, a new sound takes
-over the channel of the quietest one, or is dropped if every playing sound is louder. Volume
+over the channel of the quietest one, or is dropped if every playing sound is louder; loops the
+game started are never taken over, even when out of earshot. Volume
 fades with distance the GoldSrc way: `1 - distance * attenuation / 1000`, so a normal sound
 (`ATTN_NORM`, 0.8) is silent at 1250 units; it is panned towards the ear on its side. Sounds are
 heard from one listener, which the camera sets every frame through `Sound_SetListener` (the game

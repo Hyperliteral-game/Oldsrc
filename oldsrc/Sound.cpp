@@ -238,6 +238,8 @@ namespace
 	// A free channel, or the one to steal for a new sound this loud. The quietest sound is given
 	// up first, and between equally quiet ones a sound about to end before a looping one. When
 	// every channel is louder than the new sound, the new one is dropped instead.
+	// A loop the game started is never given up: the game keeps its handle and does not start it
+	// again, so a stolen ambient would stay silent for good. Out of range it plays at gain 0.
 	Channel* PickChannel(float newPriority)
 	{
 		const int count = MaxChannels();
@@ -248,6 +250,10 @@ namespace
 			if (!channel.active)
 			{
 				return &channel;
+			}
+			if (channel.gameOwned && channel.looping)
+			{
+				continue;
 			}
 			if (!victim)
 			{
@@ -294,7 +300,7 @@ namespace
 		{
 			if (ShowEvents())
 			{
-				Log_Printf(LogLevel::Info, "snd: %s dropped, all %d channels play louder sounds", sample.name.c_str(), MaxChannels());
+				Log_Printf(LogLevel::Info, "snd: %s dropped, all %d channels play louder sounds or game loops", sample.name.c_str(), MaxChannels());
 			}
 			return INVALID_HANDLE;
 		}
