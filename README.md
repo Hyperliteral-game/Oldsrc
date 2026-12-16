@@ -19,7 +19,7 @@ An MSVC v143 solution in `oldsrc/` compiles every project. Each folder is a proj
 | `Game/` | `Game.dll`, the game code. For now a sprite/texture demo in `triangle.cpp`. |
 | `shared/` | Headers used by all projects, most importantly `api.h` (the engine/game interface). |
 | `tools/` | `make_test_assets.py`, `make_test_bsp.py` and `make_test_mdl.py`, which write synthetic test assets (see below). |
-| `Tests/` | `ParserFuzz`, a robustness test for the WAD and SPR parsers. |
+| `Tests/` | `ParserFuzz`, a robustness test for the WAD, SPR and TGA parsers. |
 
 ## Building
 
@@ -97,7 +97,28 @@ height (28 units above it).
   dropped, as GoldSrc does) and looked up through the search paths, so copy the WADs into
   `valve/`. A texture that cannot be found is drawn as a magenta and black checker, with one
   warning in the log. `disconnect` unmounts the map's WADs again, but not the ones added with
-  `wad_add`. Sky faces are drawn in a flat colour for now.
+  `wad_add`.
+- **Sky**: the worldspawn's `skyname` (default `desert`) names six TGA images,
+  `gfx/env/<skyname>rt.tga`, `bk`, `lf`, `ft`, `up` and `dn` (24 or 32 bits, plain or
+  run-length encoded), loaded through the search paths. They are drawn as a cube around the
+  camera before anything else, with the engine's side layout: `rt` faces +X, `lf` -X, `bk`
+  +Y, `ft` -Y, the top of every wall image is up, and the top of `up` faces -X. Faces with the
+  `sky` texture are not drawn themselves: they only write depth, so the sky shows through them
+  and hides whatever lies behind them. Missing images are drawn in a flat colour, with one
+  warning listing them.
+- **Animated textures**: `+0name` ... `+9name` are the frames of an animation, shown at 5 frames
+  per second (each frame for 0.2 s) on one clock, so every face of the animation shows the same
+  frame whichever one it names. `+aname` ... `+jname` are a second frame set: a brush entity
+  with a non-zero `frame` key shows the other set (for example a button that is switched on).
+  `-0name` ... `-9name` are random tiling variants: each face keeps one variant, picked from a
+  fixed table by its position in texture space, so large floors do not repeat. As in GoldSrc,
+  only the frames in the map's own texture list count, and they must be numbered without gaps
+  (frames after a gap are left out, with a warning).
+- **Gamma**: `gamma` (default 2.5, 1.8 to 3), `brightness` (0 to 2, default 0), `texgamma`
+  (2.0) and `lightgamma` (2.5) follow GoldSrc's gamma tables: textures are raised to
+  `texgamma / gamma`, lightmaps are turned into linear light with `lightgamma`, lifted in the
+  dark range by `brightness`, then put back with `1 / gamma`. They are applied in the pixel
+  shaders, so a change shows on the next frame.
 - **Lighting**: every face's lightmap goes into one atlas texture (one layer per light style
   slot), and up to four light styles per face are added together in the pixel shader with
   each style's current brightness. Styles 0 to 12 are the standard GoldSrc patterns (flicker,
@@ -134,18 +155,25 @@ comparable screenshots.
 `tools/make_test_bsp.py` writes `test_box.bsp`, a closed room split into 40 leaves with a
 `func_wall`, generated lightmaps (colour gradients across every face, so their alignment is
 easy to check) and a made-up visibility table where each leaf only sees the three leaves on
-either side. It also writes `oldsrc_test.wad`, the WAD the map names, and a manifest that
-`BspParseTest` compares the parser with:
+either side. The end walls are an animated lava texture (red `0`, yellow `1` and magenta `2`
+frames, plus a green `A` alternate frame), the floor uses two random tiling variants (light
+and dark tiles), a second `func_wall` with the `{fence` texture stands across the room, the
+ceiling is sky and light entities set styles 32 (flickering) and 33 (off). Every sky side has
+its own colour and its name written on it, with a white bar along the image's top edge, so
+the orientation of each side can be checked. It also writes `oldsrc_test.wad`, the WAD the
+map names, the sky images and a manifest that `BspParseTest` compares the parser with:
 
 ```
 python tools/make_test_bsp.py test_assets
 copy test_assets\test_box.bsp oldsrc\x64\Release\valve\maps\
 copy test_assets\oldsrc_test.wad oldsrc\x64\Release\valve\
+xcopy /s /i test_assets\gfx oldsrc\x64\Release\valve\gfx
 Launcher.exe +map test_box +r_speeds 1
 ```
 
 `--wall-rendermode`, `--wall-renderamt`, `--wall-texture` (for example `{grate`, which is in
-the WAD) and `--name` write variants of the map for testing the brush entity render modes.
+the WAD, or `+0lava`), `--wall-frame` (1 shows the alternate frames) and `--name` write
+variants of the map for testing the brush entity render modes.
 
 ## Console
 
