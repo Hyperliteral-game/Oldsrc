@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -27,8 +28,18 @@ namespace
 
 	void ParseValue(Cvar& cvar)
 	{
-		cvar.floatValue = static_cast<float>(std::strtod(cvar.value.c_str(), nullptr));
-		cvar.intValue = static_cast<int>(cvar.floatValue);
+		const double parsed = std::strtod(cvar.value.c_str(), nullptr);
+		cvar.floatValue = static_cast<float>(parsed);
+		// Converting an out-of-range value to int is undefined (MSVC gives INT_MIN, so
+		// "con_maxlines 3e9" would mean the minimum); clamp it instead, NaN reads as 0
+		if (parsed != parsed)
+			cvar.intValue = 0;
+		else if (parsed >= static_cast<double>(INT_MAX))
+			cvar.intValue = INT_MAX;
+		else if (parsed <= static_cast<double>(INT_MIN))
+			cvar.intValue = INT_MIN;
+		else
+			cvar.intValue = static_cast<int>(parsed);
 	}
 }
 
