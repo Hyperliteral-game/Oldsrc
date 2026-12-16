@@ -29,5 +29,8 @@ struct AppContext
 	Console* console = nullptr;
 };
 
+// The engine's single AppContext (engine side only; the game never sees it).
+AppContext& GetAppContext();
+
 bool InitApp(AppContext& app);
 void ShutdownApp(AppContext& app);

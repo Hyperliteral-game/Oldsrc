@@ -71,6 +71,9 @@
     <ClCompile Include="Texture.cpp">
       <Filter>Sources\formats</Filter>
     </ClCompile>
+    <ClCompile Include="Render2D.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="Console.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
@@ -118,8 +121,19 @@
     <ClInclude Include="Log.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
+    <ClInclude Include="Render2D.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
     <ClInclude Include="Input.h">
       <Filter>Sources\Platform\GLFW</Filter>
     </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <FxCompile Include="SpritePS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
+    <FxCompile Include="SpriteVS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
   </ItemGroup>
 </Project>

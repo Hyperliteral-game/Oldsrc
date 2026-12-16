@@ -1,43 +1,90 @@
 // api.h
 #pragma once
 
+// Everything here crosses the engine/game DLL boundary, so it uses plain C types only:
+// no STL containers, no D3D11 objects, no engine structs. Resources are opaque u32 handles
+// owned by the engine, which keeps the game independent of the renderer and the CRT layout.
+
 #include "defines.h"
 #include <utilities.h>
-#include "../oldsrc/WadGS.h"
-#include "../oldsrc/SprGS.h"
-#include "../oldsrc/exports_log.h"
 
-struct AppContext;
+// Severity passed to Engine_Print / EngineAPI::Print_a; the engine logger maps it
+// to info, warning or error (colour in the in-game console, tag in oldsrc.log).
+enum SysErrCode : int
+{
+    SYS_OK = 0,
+    SYS_WARNING = 1,
+    SYS_ERROR = 2,
+    SYS_FATAL = 3,
+};
+
+// 0 is never a valid handle. Handles of freed resources are rejected rather than reused,
+// so a stale handle draws nothing instead of drawing someone else's texture.
+typedef u32 TextureHandle;
+typedef u32 SpriteHandle;
+constexpr u32 INVALID_HANDLE = 0;
+
+struct Color4f
+{
+    f32 r, g, b, a;
+};
+
+struct SpriteInfo
+{
+    u32 frameCount;
+    u32 maxWidth;   // pixels, largest frame
+    u32 maxHeight;
+    u32 texFormat;  // SPR texture format: 0 normal, 1 additive, 2 index alpha, 3 alpha test
+};
 
 typedef int(*PrintFunc_a)(const char*, enum SysErrCode);
 typedef void(*PrintIntFunc_a)(i32);
 typedef void* (*GetWindowFunc_a)();
-typedef bool (*LoadWad3TextureByNameFunc_a)(const char*, const char*, IndexedTexture8&);
-typedef void (*ShutdownAppFunc_a)(AppContext&);
-typedef bool (*CreateSprGSBlendStateFunc_a)(ID3D11Device*, SprTexFormat, ID3D11BlendState**);
-typedef bool (*LoadSprGSFromFileFunc_a)(const char*, SpriteGS&);
-typedef bool (*CreateTexture2DFromIndexed8Func_a)(
-    ID3D11Device*,
-    const IndexedTexture8&,
-    ID3D11Texture2D**,
-    ID3D11ShaderResourceView**);
+typedef void (*GetScreenSizeFunc_a)(i32* outWidth, i32* outHeight);
+
+// Textures. Draw calls take pixel coordinates, origin at the top-left of the window,
+// and are only valid while the game is rendering a frame.
+typedef TextureHandle (*LoadWad3TextureByNameFunc_a)(const char* wadPath, const char* textureName);
+typedef TextureHandle (*CreateTextureIndexed8Func_a)(
+    u32 width,
+    u32 height,
+    const u8* indices,      // width * height palette indices
+    const u8* palette,      // 256 RGB triplets
+    bool transparentMask);  // index 255 is transparent, like '{' WAD textures
+typedef bool (*GetTextureSizeFunc_a)(TextureHandle, u32* outWidth, u32* outHeight);
+typedef void (*DrawTextureFunc_a)(TextureHandle, f32 x, f32 y, f32 w, f32 h, Color4f tint);
+typedef void (*FreeTextureFunc_a)(TextureHandle);
+
+// Sprites (.spr): every frame lives in the engine; the game picks which frame to draw.
+typedef SpriteHandle (*LoadSpriteFunc_a)(const char* sprPath);
+typedef bool (*GetSpriteInfoFunc_a)(SpriteHandle, SpriteInfo* outInfo);
+typedef f32 (*GetSpriteFrameIntervalFunc_a)(SpriteHandle, u32 frame);
+typedef void (*DrawSpriteFunc_a)(SpriteHandle, u32 frame, f32 x, f32 y, f32 w, f32 h, Color4f tint);
+typedef void (*FreeSpriteFunc_a)(SpriteHandle);
 
 struct EngineAPI
 {
     PrintFunc_a Print_a;
     PrintIntFunc_a PrintInt_a;
     GetWindowFunc_a GetWindow_a;
+    GetScreenSizeFunc_a GetScreenSize_a;
+
     LoadWad3TextureByNameFunc_a LoadWad3TextureByName_a;
-    CreateTexture2DFromIndexed8Func_a CreateTexture2DFromIndexed8_a;
-    ShutdownAppFunc_a ShutdownApp_a;
-    AppContext* appcontext_s;
-    LoadSprGSFromFileFunc_a LoadSprGSFromFile_a;
-    CreateSprGSBlendStateFunc_a CreateSprGSBlendState_a;
+    CreateTextureIndexed8Func_a CreateTextureIndexed8_a;
+    GetTextureSizeFunc_a GetTextureSize_a;
+    DrawTextureFunc_a DrawTexture_a;
+    FreeTextureFunc_a FreeTexture_a;
+
+    LoadSpriteFunc_a LoadSprite_a;
+    GetSpriteInfoFunc_a GetSpriteInfo_a;
+    GetSpriteFrameIntervalFunc_a GetSpriteFrameInterval_a;
+    DrawSpriteFunc_a DrawSprite_a;
+    FreeSpriteFunc_a FreeSprite_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
 // game.dll built against another version instead of calling through a stale layout.
-constexpr u32 ENGINE_API_VERSION = 1;
+constexpr u32 ENGINE_API_VERSION = 2;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 struct GameInfo

@@ -3,6 +3,7 @@
 #include "Console.h"
 #include "Log.h"
 #include "GameModule.h"
+#include "Render2D.h"
 #include <defines.h>
 #include <windows.h>
 #include <api.h>
@@ -41,13 +42,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		return 1;
 	}
 
-	if (!engineApi->appcontext_s)
-	{
-		LogError("Engine appcontext is null!");
-		return 1;
-	}
-
-	AppContext& app = *engineApi->appcontext_s;
+	AppContext& app = GetAppContext();
 	if (!InitApp(app))
 	{
 		LogError("Failed to initialize app!");
@@ -62,10 +57,18 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	Log_Printf(LogLevel::Info, "App initialized: %dx%d", app.width, app.height);
 
+	if (!Render2D_Init(app))
+	{
+		LogError("Failed to initialize the 2D renderer!");
+		ShutdownApp(app);
+		return 1;
+	}
+
 	GameModule game;
 	if (!GameModule_Load(game, L"game.dll"))
 	{
 		LogError("Failed to load game.dll, see oldsrc.log for the reason");
+		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
 	}
@@ -75,6 +78,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		LogError("Game_Init failed!");
 		game.shutdown();
 		GameModule_Unload(game);
+		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
 	}
@@ -111,6 +115,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			app.console->Update(deltaTime);
 		}
 
+		Render2D_BeginFrame();
 		game.frame(deltaTime);
 
 		if (app.context && app.renderTargetView)
@@ -143,6 +148,11 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	game.shutdown();
 	GameModule_Unload(game);
+	if (const u32 leaked = Render2D_FreeAll())
+	{
+		Log_Printf(LogLevel::Warning, "Game left %u textures/sprites allocated; freed them", leaked);
+	}
+	Render2D_Shutdown();
 	ShutdownApp(app);
 	Log_Write(LogLevel::Info, "Shutdown complete");
 	Log_Shutdown();

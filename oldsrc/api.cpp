@@ -1,5 +1,7 @@
 #include "api.h"
 #include "AppContext.h"
+#include "exports_log.h"
+#include "Render2D.h"
 
 namespace
 {
@@ -10,6 +12,11 @@ namespace
 		static EngineAPI instance{};
 		return instance;
 	}
+}
+
+AppContext& GetAppContext()
+{
+	return g_engineAppContext;
 }
 
 extern "C" DLL_EXPORT
@@ -25,9 +32,8 @@ void InitializeEngineAPI()
 	/*
 	Global
 	*/
-	eng.ShutdownApp_a = ShutdownApp;
 	eng.GetWindow_a = Engine_GetWindow_Impl;
-	eng.appcontext_s = &g_engineAppContext;
+	eng.GetScreenSize_a = Render2D_GetScreenSize;
 
 	/*
 	Logging
@@ -38,8 +44,18 @@ void InitializeEngineAPI()
 	/*
 	Texture
 	*/
-	eng.LoadWad3TextureByName_a = LoadWad3TextureByName;
-	eng.CreateTexture2DFromIndexed8_a = CreateTexture2DFromIndexed8;
-	eng.LoadSprGSFromFile_a = LoadSprGSFromFile;
-	eng.CreateSprGSBlendState_a = CreateSprGSBlendState;
+	eng.LoadWad3TextureByName_a = Render2D_LoadWad3TextureByName;
+	eng.CreateTextureIndexed8_a = Render2D_CreateTextureIndexed8;
+	eng.GetTextureSize_a = Render2D_GetTextureSize;
+	eng.DrawTexture_a = Render2D_DrawTexture;
+	eng.FreeTexture_a = Render2D_FreeTexture;
+
+	/*
+	Sprite
+	*/
+	eng.LoadSprite_a = Render2D_LoadSprite;
+	eng.GetSpriteInfo_a = Render2D_GetSpriteInfo;
+	eng.GetSpriteFrameInterval_a = Render2D_GetSpriteFrameInterval;
+	eng.DrawSprite_a = Render2D_DrawSprite;
+	eng.FreeSprite_a = Render2D_FreeSprite;
 }

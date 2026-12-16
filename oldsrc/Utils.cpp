@@ -6,12 +6,5 @@
 
 extern "C" DLL_EXPORT void* Engine_GetWindow_Impl()
 {
-    if (EngineAPI* engineApi = GetEngineAPI())
-    {
-        if (engineApi->appcontext_s)
-        {
-            return engineApi->appcontext_s->g_window;
-        }
-    }
-    return nullptr;
+    return GetAppContext().g_window;
 }
