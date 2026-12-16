@@ -1,8 +1,9 @@
 Hello, welcome to the oldsrc repo.
 
 oldsrc is a small hobby engine in the spirit of GoldSrc, written in C++ for Windows with
-Direct3D 11, GLFW and Dear ImGui. It reads GoldSrc file formats (WAD3 textures and `.spr`
-sprites so far), has a GoldSrc-style developer console, and runs the game code from a
+Direct3D 11, GLFW and Dear ImGui. It reads GoldSrc file formats (WAD3 textures, `.spr`
+sprites and BSP v30 maps, which it draws with their lightmaps and visibility data), has a
+GoldSrc-style developer console, and runs the game code from a
 separate `Game.dll` that can be rebuilt and reloaded while the engine is running.
 
 ![oldsrc running with the synthetic test assets: console open, an IndexAlpha sprite over the checkerboard and a '{' WAD texture with its mips](docs/screenshot.png)
@@ -17,7 +18,7 @@ An MSVC v143 solution in `oldsrc/` compiles every project. Each folder is a proj
 | `oldsrc/` | The engine (`oldsrc.dll`): window, D3D11 2D renderer, console, cvars, file system, WAD/SPR loaders, game DLL host. Also holds `oldsrc.sln` and the vendored GLFW and ImGui in `oldsrc/vendor/`. |
 | `Game/` | `Game.dll`, the game code. For now a sprite/texture demo in `triangle.cpp`. |
 | `shared/` | Headers used by all projects, most importantly `api.h` (the engine/game interface). |
-| `tools/` | `make_test_assets.py`, which writes synthetic test assets (see below). |
+| `tools/` | `make_test_assets.py`, `make_test_bsp.py` and `make_test_mdl.py`, which write synthetic test assets (see below). |
 | `Tests/` | `ParserFuzz`, a robustness test for the WAD and SPR parsers. |
 
 ## Building
@@ -84,6 +85,68 @@ Launcher.exe +game_sprite test_indexalpha.spr +game_background 1 +wad_add test.w
 
 That is the command used for the screenshot above (plus `-console` and `+r_drawfps 1`).
 
+## Maps
+
+`map <name>` loads `maps/<name>.bsp` (GoldSrc BSP version 30) through the search paths,
+`maps [filter]` lists the maps there and `disconnect` unloads the current one. The console
+closes when a map starts and the camera is put at the map's `info_player_start`, at eye
+height (28 units above it).
+
+- **Textures**: textures embedded in the BSP are used first. The others come from the WADs
+  in the worldspawn's `wad` key: only the file name is kept (the mapper's folders are
+  dropped, as GoldSrc does) and looked up through the search paths, so copy the WADs into
+  `valve/`. A texture that cannot be found is drawn as a magenta and black checker, with one
+  warning in the log. `disconnect` unmounts the map's WADs again, but not the ones added with
+  `wad_add`. Sky faces are drawn in a flat colour for now.
+- **Lighting**: every face's lightmap goes into one atlas texture (one layer per light style
+  slot), and up to four light styles per face are added together in the pixel shader with
+  each style's current brightness. Styles 0 to 12 are the standard GoldSrc patterns (flicker,
+  pulse, candle, strobe ...), animated at 10 letters per second; `light` and `light_spot`
+  entities with a `style` of 32 or more set their style from their `pattern` key (or switch
+  it off with spawnflag 1). `lightstyle <n> [pattern]` shows or changes a style. As in
+  GoldSrc, the light is doubled and clamped (overbright), so a lightmap value of 128 shows a
+  texture at its full brightness.
+- **Visibility**: the leaf the camera is in decides, through the map's PVS, which leaves are
+  drawn; nodes and leaves outside the view are skipped as well, and faces turned away from
+  the camera are not sent to the GPU. `r_novis 1` ignores the PVS. `r_speeds 1` shows the
+  drawn faces, leaves and draw calls in the top-left corner and logs them when they change.
+- **Brush entities** (`func_wall`, `func_door` ... any entity with `"model" "*N"`) are drawn at
+  their `origin` and `angles`. `rendermode` 0 (normal) and 4 (solid) are opaque, 2 (texture)
+  blends with `renderamt` as the opacity and 5 (additive) adds the brush times `renderamt`.
+  The transparent texels of `{` textures are cut out in every mode. Translucent brushes are drawn
+  without their lightmap and after everything else, as in GoldSrc. `trigger_*` brushes are
+  not drawn.
+- `fov` (default 90) is the horizontal field of view on a 4:3 screen; wider windows keep its
+  vertical angle and see more to the sides. `r_lightmap 1` draws the lighting without textures.
+
+### Free camera
+
+While a map is loaded the camera flies freely (noclip): the mouse looks around (scaled by
+`sensitivity`) while the console is closed and the window has focus, and `+forward`,
+`+back`, `+moveleft`, `+moveright`, `+moveup` and `+movedown` move it at `noclip_speed`
+units per second. On the first start (no `config.cfg` yet) W, S, A, D, Space and Ctrl are
+bound to them. `getpos` prints the camera's position and angles as a `setpos x y z;setang
+pitch yaw roll` line, which can be pasted back to return to the same view, for example for
+comparable screenshots.
+
+### Test map
+
+`tools/make_test_bsp.py` writes `test_box.bsp`, a closed room split into 40 leaves with a
+`func_wall`, generated lightmaps (colour gradients across every face, so their alignment is
+easy to check) and a made-up visibility table where each leaf only sees the three leaves on
+either side. It also writes `oldsrc_test.wad`, the WAD the map names, and a manifest that
+`BspParseTest` compares the parser with:
+
+```
+python tools/make_test_bsp.py test_assets
+copy test_assets\test_box.bsp oldsrc\x64\Release\valve\maps\
+copy test_assets\oldsrc_test.wad oldsrc\x64\Release\valve\
+Launcher.exe +map test_box +r_speeds 1
+```
+
+`--wall-rendermode`, `--wall-renderamt`, `--wall-texture` (for example `{grate`, which is in
+the WAD) and `--name` write variants of the map for testing the brush entity render modes.
+
 ## Console
 
 - Press `~` (the key below Esc) to open and close the console, Esc also closes it. Tab
@@ -107,6 +170,7 @@ That is the command used for the screenshot above (plus `-console` and `+r_drawf
 - **Screenshots**: `screenshot [name]` saves the next frame, console included, to
   `<game folder>/screenshots/<name>.bmp` (`shotNNNN.bmp` without a name).
 - `wad_add <file.wad>` mounts a WAD for texture lookups, `wadlist` lists the mounted ones.
+- `map`, `maps`, `disconnect`, `setpos`, `setang` and `getpos`: see [Maps](#maps).
 - `wait [frames]` pauses the command buffer, `quit` exits (and saves `config.cfg`).
 
 ### Command line
