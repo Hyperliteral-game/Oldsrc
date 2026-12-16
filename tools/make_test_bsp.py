@@ -30,6 +30,11 @@ What the map shows, for checking the renderer:
     left one with skin 0 and body 0, the right one with skin 1 (red), body 1 (an extra
     post) and framerate 0.5. A monster_scientist without a "model" key stands between
     them and must not be drawn.
+  - entities for the entity system (see TRIGGER_ENTITIES): the first wall is a func_door,
+    the fence a func_wall_toggle, and a trigger_once fires a multi_manager that hides the
+    fence, shows an env_sprite and opens the door. Behind the fence: a monster_oldsrc_test
+    whose model comes from oldsrc_test.fgd (copied next to the map), a game_spinner and an
+    animated additive env_sprite.
 
 Usage: python make_test_bsp.py [output_dir] [--wall-rendermode N] [--wall-renderamt N]
                                [--wall-texture NAME] [--wall-frame N] [--wall-class NAME]
@@ -40,8 +45,9 @@ Usage: python make_test_bsp.py [output_dir] [--wall-rendermode N] [--wall-render
     --wall-texture      texture of the func_wall instead of brick, looked up in the WAD
                         (for example {grate, or +0lava to see its animation)
     --wall-frame        func_wall "frame"; non-zero shows the alternate (+a..+j) frames
-    --wall-class        classname of the first wall instead of func_wall, for example
-                        func_breakable, which keeps its pitch and roll where func_wall clears them
+    --wall-class        classname of the first wall instead of func_door (only a func_door gets the
+                        door's keys), for example func_wall, or func_breakable, which keeps its pitch
+                        and roll where func_wall clears them
     --wall-angles       "angles" of the first wall: "pitch yaw roll". The wall has no origin brush,
                         so it turns about the map origin, like any brush entity without one
     --name              file name of the map and manifest without extension, default test_box
@@ -50,6 +56,7 @@ Usage: python make_test_bsp.py [output_dir] [--wall-rendermode N] [--wall-render
 import argparse
 import math
 import os
+import shutil
 import struct
 import sys
 
@@ -85,6 +92,29 @@ FENCE_MIN = (-160, -96, 0)
 FENCE_MAX = (-156, 96, 112)
 
 SKY_NAME = "oldsrc_testsky"
+
+# The first wall is a func_door by default (--wall-class): named "door", it slides 54 units
+# towards +Y (angle 90: its 64 unit width less 2 and the lip of 8) and stays open.
+DOOR_KEYS = '"targetname" "door"\n"angle" "90"\n"speed" "64"\n"lip" "8"\n"wait" "-1"\n'
+
+# Entities for testing the entity system. Walking into the trigger_once (x -32..32, the whole
+# width of the room) fires the multi_manager "mm", which at once hides the fence (a
+# func_wall_toggle) and shows the "glow" env_sprite, and half a second later opens the door.
+# "ent_fire relay" does the same through a trigger_relay. Behind the fence stand a
+# monster_oldsrc_test without a "model" key, whose model comes from tools/oldsrc_test.fgd, a
+# game_spinner (a class of the demo game.dll) that turns its model, and an always animating
+# env_sprite with the 4-frame additive test sprite.
+TRIGGER_ENTITIES = (
+    '{\n"classname" "trigger_once"\n"origin" "0 0 64"\n"mins" "-32 -128 -64"\n"maxs" "32 128 64"\n"target" "mm"\n}\n'
+    '{\n"classname" "multi_manager"\n"targetname" "mm"\n"origin" "0 0 16"\n"fence" "0"\n"glow" "0"\n"door" "0.5"\n}\n'
+    '{\n"classname" "trigger_relay"\n"targetname" "relay"\n"target" "mm"\n"origin" "0 0 24"\n}\n'
+    '{\n"classname" "env_sprite"\n"targetname" "glow"\n"model" "test_indexalpha.spr"\n"origin" "40 0 64"\n'
+    '"scale" "0.75"\n"rendermode" "0"\n}\n'
+    '{\n"classname" "env_sprite"\n"model" "test_additive.spr"\n"origin" "-60 -100 96"\n"framerate" "4"\n'
+    '"rendermode" "5"\n"renderamt" "255"\n"scale" "0.5"\n}\n'
+    '{\n"classname" "monster_oldsrc_test"\n"origin" "-60 -64 0"\n"angles" "0 180 0"\n}\n'
+    '{\n"classname" "game_spinner"\n"targetname" "spinner"\n"origin" "-60 64 0"\n"speed" "120"\n}\n'
+)
 
 # Engine hull sizes for hulls 1..3 (standing, large, crouching).
 HULL_SIZES = {
@@ -268,7 +298,7 @@ def box_faces(b, mins, maxs, inward, tex_for, styles_for, x_splits=None):
     return groups
 
 
-def build(wall_keys="", wall_texture="brick", wall_class="func_wall"):
+def build(wall_keys="", wall_texture="brick", wall_class="func_door"):
     b = Builder()
 
     # World faces, slab-split so every face stays inside one leaf and under 256 texels.
@@ -411,8 +441,9 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_wall"):
         '"message" "Box room {test}"\n"mapversion" "220"\n}\n'
         '{\n"classname" "info_player_start"\n"origin" "-320 0 37"\n"angle" "0"\n}\n'
         '{\n"classname" "light"\n"origin" "0 0 100"\n"_light" "255 240 200 300"\n}\n'
-        '{\n"classname" "' + wall_class + '"\n"model" "*1"\n' + (wall_keys or '"rendermode" "0"\n') + '}\n'
-        '{\n"classname" "func_wall"\n"model" "*2"\n"rendermode" "4"\n"renderamt" "255"\n}\n'
+        '{\n"classname" "' + wall_class + '"\n"model" "*1"\n' + (wall_keys or '"rendermode" "0"\n') +
+        (DOOR_KEYS if wall_class == "func_door" else '') + '}\n'
+        '{\n"classname" "func_wall_toggle"\n"targetname" "fence"\n"model" "*2"\n"rendermode" "4"\n"renderamt" "255"\n}\n'
         '{\n"classname" "light"\n"origin" "560 0 64"\n"_light" "255 128 64 200"\n"style" "32"\n'
         '"pattern" "mmamammmmammamamaaamammma"\n}\n'
         '{\n"classname" "light"\n"origin" "0 100 64"\n"_light" "128 160 255 200"\n"style" "33"\n'
@@ -422,6 +453,7 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_wall"):
         '{\n"classname" "cycler"\n"model" "models/oldsrc_test.mdl"\n"origin" "-232 48 0"\n"angles" "0 180 0"\n'
         '"sequence" "1"\n"skin" "1"\n"body" "1"\n"framerate" "0.5"\n}\n'
         '{\n"classname" "monster_scientist"\n"origin" "-232 0 0"\n"angles" "0 180 0"\n}\n'
+        + TRIGGER_ENTITIES
     )
 
     return b, dict(entities=entities, visibility=bytes(visibility), models=models, pvs_rows=pvs_rows,
@@ -658,7 +690,7 @@ def write_sky(out_dir):
     return paths
 
 
-def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall_class="func_wall"):
+def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall_class="func_door"):
     if wall_texture not in TEX_INDEX:
         # An extra texture slot that only stores the name: the pixels come from the WAD
         TEXTURES.append((wall_texture, 64, 64, False))
@@ -770,6 +802,9 @@ def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall
     wad_path = write_test_wad(out_dir)
     sky_paths = write_sky(out_dir)
     make_test_mdl.write_show_model(out_dir)
+    # The entity definitions the map was made with: the engine loads every .fgd in the game folder
+    shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oldsrc_test.fgd"),
+                    os.path.join(out_dir, "oldsrc_test.fgd"))
     print(f"wrote {bsp_path} ({len(data)} bytes), {manifest_path}, {wad_path} and {len(sky_paths)} sky sides in "
           f"{os.path.dirname(sky_paths[0])}")
 
@@ -781,7 +816,7 @@ if __name__ == "__main__":
     parser.add_argument("--wall-renderamt", type=int, default=255)
     parser.add_argument("--wall-texture", default="brick")
     parser.add_argument("--wall-frame", type=int, default=0)
-    parser.add_argument("--wall-class", default="func_wall")
+    parser.add_argument("--wall-class", default="func_door")
     parser.add_argument("--wall-angles", default=None)
     parser.add_argument("--name", default="test_box")
     args = parser.parse_args()
