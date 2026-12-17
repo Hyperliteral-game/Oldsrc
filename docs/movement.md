@@ -466,7 +466,9 @@ line back into the console to return to the same view, for example for comparabl
 The main loop (`main.cpp`) then runs the entity ticks at a fixed 60 Hz (`kGameTickRate` in
 `FrameTiming.h`). If
 at least one tick ran, it calls `Player_UpdateEye` again, so a push or ride from a mover shows
-in the same frame.
+in the same frame. `Player_UpdateEye` does nothing when the camera was teleported since the
+player was placed (a new map's start, `setpos`): the player is still where it was, and the
+next `Player_Update` places it under the camera instead of the camera going back to it.
 
 ## Level changes
 
@@ -487,7 +489,10 @@ camera's angles, and gives the origin (the centre of the box). After the new map
 
 In noclip only the view and the eye's position (the origin plus 28) carry over. When the new
 map has no matching landmark, nothing is restored: the map start puts the camera at
-`info_player_start` and the player is placed there as after `map`.
+`info_player_start` and the player is placed there on the next frame, as after `map` (the
+`Player_UpdateEye` after the ticks leaves the camera there). The frame clock restarts after
+the load, so a player that arrived with its velocity does not move on for the load's time
+before the new map is drawn.
 
 ## Triggers, doors and other entities
 

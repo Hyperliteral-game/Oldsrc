@@ -61,7 +61,7 @@ is missing:
 
 | Export | Typedef | When it is called |
 |--------|---------|-------------------|
-| `void Game_LevelChanged(const char* previousMap, const char* map, const char* landmark)` | `GameLevelChangedFunc` | After a level change (`trigger_changelevel`, `changelevel`, `ChangeLevel_a`) loaded the new map and placed the player, before the first tick on it. `landmark` is the landmark the player arrived by, `""` when it started at `info_player_start`. Never `nullptr`. Not called for the `map` command. |
+| `void Game_LevelChanged(const char* previousMap, const char* map, const char* landmark)` | `GameLevelChangedFunc` | After a level change (`trigger_changelevel`, `changelevel`, `ChangeLevel_a`) loaded the new map and placed the player, before the first tick on it. `landmark` is the landmark the player arrived by, `""` when it started at `info_player_start`. `map` is `""` when the new map failed after the old one was already unloaded (its renderer data could not be built): no map is loaded and every entity handle is stale. Never `nullptr`. Not called for the `map` command. |
 
 ### Frame order and timing
 
@@ -437,20 +437,22 @@ built-in table and how such entities spawn.
 | Field | Signature | Description |
 |-------|-----------|-------------|
 | `SetEntityClassDefaults_a` | `bool (const char* classname, const EntityClassDefaults* defaults)` | Replaces the built-in entry of `classname` (case-insensitive) or adds a class. `nullptr` removes the game's entry, so the built-in one, if any, is used again. Entities spawned afterwards use it. `false` for an empty classname. The strings are cut at their array size. Every entry the game set is forgotten when `Game.dll` unloads. |
-| `GetEntityClassDefaults_a` | `bool (const char* classname, EntityClassDefaults* outDefaults)` | Copies the entry in use: the game's, else the built-in one. `false` when there is none or `outDefaults` is `nullptr`. |
+| `GetEntityClassDefaults_a` | `bool (const char* classname, EntityClassDefaults* outDefaults)` | Copies the entry in use: the game's, else the built-in one. `false` when there is none or `outDefaults` is `nullptr`. A built-in box that depends on the map's model (`monster_generic`) is given as the box for any model other than `models/player.mdl`. |
 
 | `EntityClassDefaults` field | Type | Meaning |
 | --- | --- | --- |
 | `model` | `char[64]` | Model path given as the `model` key. `""` leaves it to the map (`monster_generic`). |
 | `mins`, `maxs` | `Vec3f` | The box, relative to the origin, given as `mins`/`maxs` when `ENTITY_DEFAULTS_SIZE` is set. |
-| `flags` | `u32` | `ENTITY_DEFAULTS_MONSTER` (1): a monster (`FL_MONSTER`, `SOLID_SLIDEBOX`, idle by activity); without it an item (`SOLID_TRIGGER`, not animated). `ENTITY_DEFAULTS_SIZE` (2): `mins`/`maxs` are given. `ENTITY_DEFAULTS_NO_DROP` (4): flies, swims or hangs, so it does not drop to the floor. |
+| `flags` | `u32` | `ENTITY_DEFAULTS_MONSTER` (1): a monster (`FL_MONSTER`, `SOLID_SLIDEBOX`, idle by activity); without it an item (`SOLID_TRIGGER`, playing sequence 0 or the one given). `ENTITY_DEFAULTS_SIZE` (2): `mins`/`maxs` are given. `ENTITY_DEFAULTS_NO_DROP` (4): flies, swims or hangs, so it does not drop to the floor. `ENTITY_DEFAULTS_FROZEN` (8): `framerate` 0, holding the first frame of its sequence (corpses, items, weapons). `ENTITY_DEFAULTS_SCIENTIST_SKIN` (16): skin 1 with body 2 (Luther's head), else skin 0. |
 | `body` | `i32` | 0 or more replaces the map's `body`; -1 keeps it. |
 | `randomBodies` | `i32` | More than 0: a map `body` of -1 picks one of 0 .. `randomBodies` - 1. |
 | `sequence` | `i32` | 0 or more: always this sequence instead of an idle. -1 otherwise. |
-| `sequenceNames` | `char[128]` | A fixed sequence by name instead of an idle. Several names separated by commas: the entity's `pose` key picks one. `""` picks an idle. |
+| `sequenceNames` | `char[128]` | A fixed sequence by name instead of an idle. Several names separated by commas: the entity's `pose` key picks one. `name+N`: that sequence or one of the N after it, picked per entity. `""` picks an idle. |
 
 Only an entity with no game or engine class is spawned by the class defaults. A game class for
 the same name gets the entry's `model`, `mins` and `maxs` as keys and does the rest itself.
+After a hot reload, entities that got keys from an entry or were spawned by the class
+defaults are spawned again with the new game's entries.
 
 ## Other declarations in api.h
 

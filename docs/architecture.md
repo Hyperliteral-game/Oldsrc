@@ -108,6 +108,7 @@ while accumulator >= 1/60 and ticks < 10:
     EntityWorld_Tick(1/60)
     GameHost_Update(1/60)               Game_Update
 ChangeLevel_RunPending()                a level change asked for this frame: new map, player placed
+lastTime = glfwGetTime()                if a map was loaded this frame, so its load time is not game time
 Player_UpdateEye()                      if any tick ran (movers may have pushed the player)
 Sound_Update()
 if minimised: Log_FlushToConsole, Sleep(10), next iteration

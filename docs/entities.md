@@ -240,11 +240,17 @@ For an entity without a game or engine class, from the first of:
 
 1. The map's own `model` key.
 2. The FGD class's `studio("...")` / `model("...")` (see [How defaults apply](#how-defaults-apply)).
-3. The class defaults entry `Game.dll` set with `SetEntityClassDefaults_a`.
-4. The built-in table in `oldsrc/EntityDefaults.cpp`.
+3. The class's entry: the one `Game.dll` set with `SetEntityClassDefaults_a`, else the
+   built-in table in `oldsrc/EntityDefaults.cpp`.
+
+Only one entry is used, whole: a game entry replaces the built-in one rather than filling in
+what it leaves out. A game entry whose `model` is `""` leaves the model to the map's key, so
+the entity has no model if the map gives none, even when the built-in row has one.
 
 The box follows the same order: the map's `mins`/`maxs`, the FGD's `size()`, then the entry
-(when it has `ENTITY_DEFAULTS_SIZE`). Both are appended as keys, after the FGD defaults, and
+(when it has `ENTITY_DEFAULTS_SIZE`). A built-in box can depend on the model the map gives:
+`monster_generic` has `VEC_HULL` (-16 -16 -36)..(16 16 36) around its origin, and the human
+hull (-16 -16 0)..(16 16 72) only with `models/player.mdl`, as `CGenericMonster` does. Both are appended as keys, after the FGD defaults, and
 marked `(class default)` in `ent_info`. An entity with a game or engine class still gets the
 model and box keys from its entry, but its own spawn function decides what to do with them.
 
@@ -252,12 +258,18 @@ model and box keys from its entry, but its own spawn function decides what to do
 
 | Group | Classes | Model and box |
 | --- | --- | --- |
-| Monsters | `monster_alien_controller`, `monster_alien_grunt`, `monster_alien_slave`, `monster_vortigaunt`, `monster_apache`, `monster_babycrab`, `monster_barnacle`, `monster_barney`, `monster_bigmomma`, `monster_bloater`, `monster_bullchicken`, `monster_cockroach`, `monster_flyer`, `monster_gargantua`, `monster_babygarg`, `monster_gman`, `monster_headcrab`, `monster_houndeye`, `monster_human_assassin`, `monster_human_grunt`, `monster_ichthyosaur`, `monster_leech`, `monster_miniturret`, `monster_nihilanth`, `monster_osprey`, `monster_rat`, `monster_scientist`, `monster_sentry`, `monster_sitting_scientist`, `monster_snark`, `monster_tentacle`, `monster_turret`, `monster_zombie` | The model and hull the game sets. Flying, swimming and mounted ones (controller, apache, barnacle, bloater, flyer, ichthyosaur, leech, miniturret, nihilanth, osprey, sentry, tentacle, turret) do not drop. |
-| Corpses | `monster_scientist_dead`, `monster_barney_dead`, `monster_hgrunt_dead`, `monster_hevsuit_dead` | The living monster's model playing the dead pose the `pose` key picks. |
-| Scenery | `monster_generic`, `monster_furniture` | No model: they use the map's `model` key. Both drop. `monster_generic` idles with the human hull, `monster_furniture` plays sequence 0. |
+| Monsters | `monster_alien_controller`, `monster_alien_grunt`, `monster_alien_slave`, `monster_vortigaunt`, `monster_apache`, `monster_babycrab`, `monster_barnacle`, `monster_barney`, `monster_bigmomma`, `monster_bloater`, `monster_bullchicken`, `monster_cockroach`, `monster_flyer`, `monster_gargantua`, `monster_babygarg`, `monster_gman`, `monster_headcrab`, `monster_houndeye`, `monster_human_assassin`, `monster_human_grunt`, `monster_ichthyosaur`, `monster_leech`, `monster_miniturret`, `monster_nihilanth`, `monster_osprey`, `monster_rat`, `monster_scientist`, `monster_sentry`, `monster_sitting_scientist`, `monster_snark`, `monster_tentacle`, `monster_turret`, `monster_zombie` | The model and hull the game sets (`monster_flyer`: `models/boid.mdl`). Flying, swimming and mounted ones (controller, apache, barnacle, bloater, flyer, ichthyosaur, leech, miniturret, nihilanth, osprey, sentry, tentacle, turret) do not drop. `monster_sitting_scientist` sits in `sitlookleft` or one of the four sequences after it, picked per entity. |
+| Corpses | `monster_scientist_dead`, `monster_barney_dead`, `monster_hgrunt_dead`, `monster_hevsuit_dead` | The living monster's model holding the first frame of the dead pose the `pose` key picks. `monster_hevsuit_dead` always wears `player.mdl` body 1. |
+| Scenery | `monster_generic`, `monster_furniture` | No model: they use the map's `model` key. Both drop. `monster_generic` idles, with `VEC_HULL` (the human hull with `models/player.mdl`), `monster_furniture` plays sequence 0. |
+| Mounted tripmine | `monster_tripmine` | `v_tripmine.mdl` body 3, sequence 7 (`TRIPMINE_WORLD`), box (-8 -8 -8)..(8 8 8), held where the map put it (on a wall). |
+| Xen | `xen_plantlight`, `xen_hair`, `xen_tree`, `xen_spore_small`, `xen_spore_medium`, `xen_spore_large` | `light.mdl`, `hair.mdl`, `tree.mdl`, `fungus(small).mdl`, `fungus.mdl`, `fungus(large).mdl`, in place and animated. `xen_tree` idles by activity like a monster; the others play sequence 0. The plant light, hair and tree have the game's boxes, the spores none. The random frame and speed the game gives the hair, tree and spores are not copied. |
 | Weapons | `weapon_crowbar`, `weapon_9mmhandgun`, `weapon_glock`, `weapon_357`, `weapon_python`, `weapon_9mmAR`, `weapon_mp5`, `weapon_shotgun`, `weapon_crossbow`, `weapon_rpg`, `weapon_gauss`, `weapon_egon`, `weapon_hornetgun`, `weapon_handgrenade`, `weapon_satchel`, `weapon_tripmine`, `weapon_snark`, `weaponbox` | The world model (`w_*.mdl`), no box. `weapon_tripmine` uses `v_tripmine.mdl` body 3, sequence 8, as the game does. |
-| Ammo | `ammo_9mmclip`, `ammo_glockclip`, `ammo_9mmAR`, `ammo_mp5clip`, `ammo_9mmbox`, `ammo_ARgrenades`, `ammo_mp5grenades`, `ammo_buckshot`, `ammo_357`, `ammo_crossbow`, `ammo_rpgclip`, `ammo_gaussclip` | The `w_*` model and the item box (-16 -16 0)..(16 16 16). |
-| Items | `item_healthkit`, `item_battery`, `item_suit`, `item_longjump`, `item_security`, `item_antidote`, `item_airtank`, `item_sodacan` | As ammo; `item_airtank` and `item_sodacan` have no box. |
+| Ammo | `ammo_9mmclip`, `ammo_glockclip`, `ammo_9mmAR`, `ammo_mp5clip`, `ammo_9mmbox`, `ammo_ARgrenades`, `ammo_mp5grenades`, `ammo_buckshot`, `ammo_357`, `ammo_crossbow`, `ammo_rpgclip`, `ammo_gaussclip`, `ammo_egonclip` | The `w_*` model and the item box (-16 -16 0)..(16 16 16). |
+| Items | `item_healthkit`, `item_battery`, `item_suit`, `item_longjump`, `item_security`, `item_antidote`, `item_airtank`, `item_sodacan` | As ammo. `item_airtank` has the box (-16 -16 0)..(16 16 36) and stays where the map put it (it flies in the game); `item_sodacan` has no box. |
+
+The table is the classes a Half-Life map places and whose model only the game code gives, not
+every class the game has: ones spawned only by other entities or by the game (grenades,
+gibs, `monster_flyer_flock`'s flyers ...) are not in it.
 
 `ent_info <classname>` prints a class's entry (`class defaults: monster, model ..., box ...`)
 even when no FGD has the class. To support another class, add a row to the table.
@@ -271,19 +283,30 @@ code leaves it before any AI runs (`Entity_SpawnWithDefaults`):
   that do not drop). They face their `angles`. On their first tick, once every brush entity
   exists, they drop to the floor: the box is traced up to 256 units straight down and moved to
   where it stops (`DROP_TO_FLOOR`). One that starts inside a solid or finds nothing below stays
-  where the map put it, with a warning, where Half-Life would remove it.
+  where the map put it, with a warning, where Half-Life would remove it. A monster is lifted one
+  unit first, as `StartMonster` does, so one the map sank slightly into the floor still lands
+  on it; items are not.
 - **Idle**: a monster plays a sequence picked by activity `ACT_IDLE` (1), weighted by each
   sequence's activity weight, as Half-Life's `LookupActivity` does. The random numbers come
   from a seed made of the entity index, so a map looks the same every time it loads, and two
-  monsters of the same model usually pick differently. Without an `ACT_IDLE` sequence it plays
-  the first sequence whose name contains `idle`, else sequence 0. A looping idle loops; when a
-  non-looping one ends, the monster picks again (possibly the same one) and restarts it from
-  frame 0 (`sequenceStarts`).
+  monsters of the same model usually pick differently. As in Half-Life's `MonsterThink`, the
+  next idle is picked whenever one ends, a looping one at the end of every pass: after a loop
+  by the same weighted pick, which may start a fidget (an idle that does not loop), and after a
+  fidget the idle with the highest weight (`LookupActivityHeaviest`), usually the subtle loop.
+  A new pick restarts from frame 0 (`sequenceStarts`); the same loop picked again goes on
+  without a restart. Without an `ACT_IDLE` sequence it plays the first sequence whose name
+  contains `idle`, else sequence 0; that one loops if it loops, else restarts when it ends.
 - **Body and skin** come from the map keys. A `body` of -1 on a class with `randomBodies`
   (the scientists' four heads) picks one of them with the entity's seed. An entry with a body
-  of its own (`weapon_tripmine`) replaces the map's.
+  of its own (`weapon_tripmine`, `monster_hevsuit_dead`) replaces the map's. The scientists
+  (`ENTITY_DEFAULTS_SCIENTIST_SKIN`) then get skin 1 with body 2 (Luther's head, whose skin
+  darkens the hands) and skin 0 with every other head, whatever the map's `skin`.
 - **Items, weapons and ammo** are `SOLID_TRIGGER` and `MOVETYPE_TOSS`, and drop to the floor
-  the same way. They are not animated.
+  the same way (`item_airtank` does not).
+- **Frozen**: corpses, items, weapons, ammo and the mounted tripmine
+  (`ENTITY_DEFAULTS_FROZEN`) get `framerate` 0, whatever the map gives, so they hold the first
+  frame of their sequence as Half-Life's do (`MonsterInitDead`, items never advancing frames).
+  Monsters and the Xen plants are animated.
 
 Moving, attacking, talking and following are game code and not done. A `Game.dll` that wants
 them registers its own class (see [A game class](#a-game-class)).
@@ -314,7 +337,10 @@ if (api->GetEntityClassDefaults_a("monster_barney", &defaults))
 
 Entities spawned afterwards use it; set entries in `Game_Init`, before a map loads. The game's
 entries are forgotten when `Game.dll` unloads (also on a hot reload, before `Game_Init` runs
-again).
+again). After a hot reload every entity on the map that the class defaults spawned, or whose
+keys came from an entry, is spawned again from its keys with the entries in use then: the
+model and box keys of the old entry are replaced, and the body, sequence and animation are
+chosen again (an entity held by a `scripted_sequence` is let go).
 
 A `Game.dll` that has its own monster code registers a class for the `monster_*` name, which
 then spawns instead of the engine's idle behaviour. It still receives the entry's `model`,
@@ -521,19 +547,24 @@ one) stays until it has walked out and comes back in.
 **The change** happens in `ChangeLevel_RunPending`, called by the main loop after the frame's
 entity and game ticks (see [architecture.md](architecture.md#frame-loop)):
 
-1. The request is dropped if another map was loaded since it was made (a `map` command in between).
+1. The request is dropped if a map was loaded or unloaded since it was made (a `map`,
+   `restart` or `disconnect` in between), even the same map again (`Map_GetChangeCount`).
 2. `Player_SaveForLevelChange` keeps the player's state and gives its origin (the box centre).
    The first `info_landmark` whose `targetname` is the landmark name gives the old landmark
    origin (GoldSrc's `FindLandmark`; targetnames compare exactly). If there is none, a warning
    is logged.
-3. `Map_Load(map)`. If the map does not load, the old one keeps running (the file was already
-   checked to exist when the request was queued).
+3. `Map_Load(map)`. If the map does not parse, the old one keeps running (the file was already
+   checked to exist when the request was queued). If it parsed but its renderer data could not
+   be built, the old map is already unloaded: no map is loaded, an error is logged and
+   `Game_LevelChanged(previousMap, "", "")` tells the game.
 4. If both maps have the landmark, the player is put at
    `new landmark origin + (old player origin - old landmark origin)` with its view angles,
    velocity and duck state (see [movement.md](movement.md#level-changes)), and the log says
    `Arrived on <map> by landmark "<name>": player x y z (was x y z on <old map>)`. Otherwise it
    starts at `info_player_start` as after `map`, with `Arrived on <map> at info_player_start`
-   (and a warning naming the map without the landmark when the old map had it).
+   (and a warning naming the map without the landmark when the old map had it). The player is
+   placed there on the next frame, from the camera `Map_Load` put at the spawn point; until
+   then nothing moves the camera back to where the player was on the old map.
 5. `Game_LevelChanged(previousMap, map, landmark)` runs in `Game.dll`, if it exports it
    (see [game-api.md](game-api.md#game-exports)).
 6. With a `changetarget`, a `fireanddie` entity is spawned with `target` = changetarget and
@@ -543,7 +574,9 @@ entity and game ticks (see [architecture.md](architecture.md#frame-loop)):
 
 Only one change waits at a time; a second request in the same frame is refused with a warning.
 Once one is waiting, the player runs no more movement commands that frame, so it leaves from
-where it touched the trigger.
+where it touched the trigger. The time the load takes is not counted as game time: the frame
+clock starts again after it, so the player does not run on with its velocity for up to 0.25 s
+before the new map is first drawn.
 
 The same change is available as the console command `changelevel <map> [landmark]` and to the
 game as `ChangeLevel_a(map, landmark)` (no changetarget). Both check that a map is loaded and
@@ -617,8 +650,12 @@ with no AI.
 - `m_iszIdle`: the monster plays it, looping, from one second after the map loads until the
   script is used.
 - A script without a `targetname` starts by itself one second after the map loads.
+- Both look for their monster again every second until it is there (and free of another
+  script's action), as `CineThink` does, so a monster that spawns later is found. The missing
+  monster is logged once.
 - Without spawnflag 4 the script is removed when it ends; with it, every use plays again. A use
-  while the action plays is ignored.
+  while the action plays is ignored, unless its monster was removed in the meantime: the script
+  is then free to play again.
 
 The monster does not walk or turn to the script first (`m_fMoveTo`), and there is no
 interruption, sentence or `m_iszEntity` matching by class pattern. A `Game.dll` class for the
