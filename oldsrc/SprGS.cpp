@@ -1,7 +1,8 @@
 #include "SprGS.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
-#include <fstream>
 
 namespace
 {
@@ -33,35 +34,47 @@ namespace
 	};
 #pragma pack(pop)
 
-	bool ReadExact(std::ifstream& file, void* dst, size_t bytes, size_t fileSize)
+	// Sequential reads from the file's bytes; every read is bounds checked
+	struct ByteReader
+	{
+		const uint8_t* data;
+		size_t size;
+		size_t pos;
+	};
+
+	bool ReadExact(ByteReader& reader, void* dst, size_t bytes)
 	{
 		if (bytes == 0)
 		{
 			return true;
 		}
-		const std::streampos cur = file.tellg();
-		if (cur < 0)
+		if (reader.pos > reader.size || bytes > reader.size - reader.pos)
 		{
 			return false;
 		}
-		const size_t pos = static_cast<size_t>(cur);
-		if (pos > fileSize || bytes > fileSize - pos)
-		{
-			return false;
-		}
-		return static_cast<bool>(file.read(reinterpret_cast<char*>(dst), static_cast<std::streamsize>(bytes)));
+		std::memcpy(dst, reader.data + reader.pos, bytes);
+		reader.pos += bytes;
+		return true;
 	}
 
+	size_t Remaining(const ByteReader& reader)
+	{
+		return reader.pos < reader.size ? reader.size - reader.pos : 0;
+	}
+
+	// The smallest a frame can be in the file: its header and one pixel
+	constexpr size_t kMinFrameBytes = sizeof(SprFrameHeader) + 1;
+
 	bool ParseSingleFrame(
-		std::ifstream& file,
-		size_t fileSize,
+		ByteReader& reader,
 		const uint8_t palette[256 * 3],
 		bool useAlphaTestMask,
+		bool useIndexAlpha,
 		float interval,
 		SpriteFrameGS& outFrame)
 	{
 		SprFrameHeader fh = {};
-		if (!ReadExact(file, &fh, sizeof(fh), fileSize))
+		if (!ReadExact(reader, &fh, sizeof(fh)))
 		{
 			return false;
 		}
@@ -71,8 +84,13 @@ namespace
 		}
 
 		const size_t pixelCount = static_cast<size_t>(fh.width) * static_cast<size_t>(fh.height);
+		// Checked before allocating: a corrupt header would otherwise cost up to 16 MB per frame
+		if (pixelCount > Remaining(reader))
+		{
+			return false;
+		}
 		std::vector<uint8_t> indices(pixelCount);
-		if (!ReadExact(file, indices.data(), pixelCount, fileSize))
+		if (!ReadExact(reader, indices.data(), pixelCount))
 		{
 			return false;
 		}
@@ -83,6 +101,7 @@ namespace
 		outFrame.texture.width = fh.width;
 		outFrame.texture.height = fh.height;
 		outFrame.texture.transparentMask = useAlphaTestMask;
+		outFrame.texture.indexAlpha = useIndexAlpha;
 		outFrame.texture.indices = std::move(indices);
 		outFrame.texture.mipIndices.clear();
 		std::memcpy(outFrame.texture.palette, palette, sizeof(outFrame.texture.palette));
@@ -90,29 +109,16 @@ namespace
 	}
 }
 
-bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
+bool ParseSprGS(const uint8_t* data, size_t size, SpriteGS& outSprite)
 {
-	if (!sprPath || sprPath[0] == '\0')
+	if (!data || size < sizeof(SprHeader) + sizeof(uint16_t))
 	{
 		return false;
 	}
 
-	std::ifstream file(sprPath, std::ios::binary | std::ios::ate);
-	if (!file)
-	{
-		return false;
-	}
-
-	const std::streamsize fileSizeSigned = file.tellg();
-	if (fileSizeSigned < static_cast<std::streamsize>(sizeof(SprHeader) + sizeof(uint16_t)))
-	{
-		return false;
-	}
-	const size_t fileSize = static_cast<size_t>(fileSizeSigned);
-
-	file.seekg(0, std::ios::beg);
+	ByteReader reader = { data, size, 0 };
 	SprHeader header = {};
-	if (!ReadExact(file, &header, sizeof(header), fileSize))
+	if (!ReadExact(reader, &header, sizeof(header)))
 	{
 		return false;
 	}
@@ -123,7 +129,7 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 	}
 
 	uint16_t paletteSize = 0;
-	if (!ReadExact(file, &paletteSize, sizeof(paletteSize), fileSize))
+	if (!ReadExact(reader, &paletteSize, sizeof(paletteSize)))
 	{
 		return false;
 	}
@@ -134,12 +140,13 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 
 	uint8_t palette[256 * 3] = {};
 	const size_t paletteBytes = static_cast<size_t>(paletteSize) * 3u;
-	if (!ReadExact(file, palette, paletteBytes, fileSize))
+	if (!ReadExact(reader, palette, paletteBytes))
 	{
 		return false;
 	}
 
 	const bool useAlphaTestMask = (static_cast<SprTexFormat>(header.texFormat) == SprTexFormat::AlphaTest);
+	const bool useIndexAlpha = (static_cast<SprTexFormat>(header.texFormat) == SprTexFormat::IndexAlpha);
 
 	SpriteGS result;
 	result.type = static_cast<SprType>(header.type);
@@ -149,12 +156,14 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 	result.maxHeight = header.maxHeight;
 	result.beamLength = header.beamLength;
 	result.syncType = static_cast<SprSyncType>(header.syncType);
-	result.frames.reserve(header.numFrames);
+	// Counts come from the file: never reserve more frames than the remaining bytes can hold,
+	// or a corrupt count (up to 4 billion) throws bad_alloc out of the loader
+	result.frames.reserve(std::min<size_t>(header.numFrames, Remaining(reader) / (sizeof(uint32_t) + kMinFrameBytes)));
 
 	for (uint32_t i = 0; i < header.numFrames; ++i)
 	{
 		uint32_t frameType = 0;
-		if (!ReadExact(file, &frameType, sizeof(frameType), fileSize))
+		if (!ReadExact(reader, &frameType, sizeof(frameType)))
 		{
 			return false;
 		}
@@ -162,7 +171,7 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 		if (frameType == 0u) // Single frame
 		{
 			SpriteFrameGS frame;
-			if (!ParseSingleFrame(file, fileSize, palette, useAlphaTestMask, 0.1f, frame))
+			if (!ParseSingleFrame(reader, palette, useAlphaTestMask, useIndexAlpha, 0.1f, frame))
 			{
 				return false;
 			}
@@ -171,21 +180,34 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 		else if (frameType == 1u) // Frame group
 		{
 			SprGroupHeader group = {};
-			if (!ReadExact(file, &group, sizeof(group), fileSize) || group.numFrames == 0)
+			if (!ReadExact(reader, &group, sizeof(group)) || group.numFrames == 0 ||
+				group.numFrames > Remaining(reader) / (sizeof(float) + kMinFrameBytes))
 			{
 				return false;
 			}
 
 			std::vector<float> intervals(group.numFrames, 0.1f);
-			if (!ReadExact(file, intervals.data(), sizeof(float) * group.numFrames, fileSize))
+			if (!ReadExact(reader, intervals.data(), sizeof(float) * group.numFrames))
 			{
 				return false;
 			}
 
+			// The file stores when each frame ends, counted from the start of the group
+			// (0.15, 0.30, 0.45 ...); frames keep how long they are shown. A time that does not
+			// move forward is invalid (GoldSrc refuses it), so that frame gets the default.
+			float groupTime = 0.0f;
 			for (uint32_t g = 0; g < group.numFrames; ++g)
 			{
+				const float endTime = intervals[g];
+				const float duration = endTime - groupTime;
+				const bool valid = std::isfinite(endTime) && duration > 0.0f;
+				if (valid)
+				{
+					groupTime = endTime;
+				}
+
 				SpriteFrameGS frame;
-				if (!ParseSingleFrame(file, fileSize, palette, useAlphaTestMask, intervals[g], frame))
+				if (!ParseSingleFrame(reader, palette, useAlphaTestMask, useIndexAlpha, valid ? duration : 0.1f, frame))
 				{
 					return false;
 				}
@@ -199,90 +221,5 @@ bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite)
 	}
 
 	outSprite = std::move(result);
-	return true;
-}
-
-bool LoadSprGSFromFile(const std::string& sprPath, SpriteGS& outSprite)
-{
-	return LoadSprGSFromFile(sprPath.c_str(), outSprite);
-}
-
-bool CreateSprGSBlendState(
-	ID3D11Device* device,
-	SprTexFormat texFormat,
-	ID3D11BlendState** outBlendState)
-{
-	if (!device || !outBlendState)
-	{
-		return false;
-	}
-
-	*outBlendState = nullptr;
-
-	D3D11_BLEND_DESC desc = {};
-	desc.AlphaToCoverageEnable = FALSE;
-	desc.IndependentBlendEnable = FALSE;
-
-	D3D11_RENDER_TARGET_BLEND_DESC& rt = desc.RenderTarget[0];
-	rt.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-
-	switch (texFormat)
-	{
-	case SprTexFormat::Additive:
-		rt.BlendEnable = TRUE;
-		rt.SrcBlend = D3D11_BLEND_SRC_ALPHA;
-		rt.DestBlend = D3D11_BLEND_ONE;
-		rt.BlendOp = D3D11_BLEND_OP_ADD;
-		rt.SrcBlendAlpha = D3D11_BLEND_ONE;
-		rt.DestBlendAlpha = D3D11_BLEND_ONE;
-		rt.BlendOpAlpha = D3D11_BLEND_OP_ADD;
-		break;
-
-	case SprTexFormat::IndexAlpha:
-		// Uses source alpha derived from palette index / per-pixel alpha
-		rt.BlendEnable = TRUE;
-		rt.SrcBlend = D3D11_BLEND_SRC_ALPHA;
-		rt.DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-		rt.BlendOp = D3D11_BLEND_OP_ADD;
-		rt.SrcBlendAlpha = D3D11_BLEND_ONE;
-		rt.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-		rt.BlendOpAlpha = D3D11_BLEND_OP_ADD;
-		break;
-
-	case SprTexFormat::AlphaTest:
-		// Binary cutout (alpha = 0 for index 255, 255 otherwise); uses alpha-to-coverage or shader discard
-		desc.AlphaToCoverageEnable = TRUE;
-		rt.BlendEnable = FALSE;
-		rt.SrcBlend = D3D11_BLEND_ONE;
-		rt.DestBlend = D3D11_BLEND_ZERO;
-		rt.BlendOp = D3D11_BLEND_OP_ADD;
-		rt.SrcBlendAlpha = D3D11_BLEND_ONE;
-		rt.DestBlendAlpha = D3D11_BLEND_ZERO;
-		rt.BlendOpAlpha = D3D11_BLEND_OP_ADD;
-		break;
-
-	case SprTexFormat::Normal:
-	default:
-		rt.BlendEnable = FALSE;
-		rt.SrcBlend = D3D11_BLEND_ONE;
-		rt.DestBlend = D3D11_BLEND_ZERO;
-		rt.BlendOp = D3D11_BLEND_OP_ADD;
-		rt.SrcBlendAlpha = D3D11_BLEND_ONE;
-		rt.DestBlendAlpha = D3D11_BLEND_ZERO;
-		rt.BlendOpAlpha = D3D11_BLEND_OP_ADD;
-		break;
-	}
-
-	const HRESULT hr = device->CreateBlendState(&desc, outBlendState);
-	if (FAILED(hr) || !*outBlendState)
-	{
-		if (*outBlendState)
-		{
-			(*outBlendState)->Release();
-			*outBlendState = nullptr;
-		}
-		return false;
-	}
-
 	return true;
 }

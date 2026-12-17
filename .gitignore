@@ -1,3 +1,5 @@
 tools/out/
 x64/
 .vs/
+# Output of tools/make_test_assets.py (generated, never committed)
+/test_assets/

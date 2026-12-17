@@ -12,6 +12,7 @@ EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "BspParseTest", "..\Tests\BspParseTest\BspParseTest.vcxproj", "{010C74BA-F358-4F9D-B813-0CC260E3CF53}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "MdlParseTest", "..\Tests\MdlParseTest\MdlParseTest.vcxproj", "{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}"
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ParserFuzz", "..\Tests\ParserFuzz\ParserFuzz.vcxproj", "{08E510AA-F3C3-4088-8169-DEAD7992D105}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -45,20 +46,12 @@ Global
 		{0DAE6AF9-BBF1-4685-B413-AA6BADF8C4AD}.Release|x64.Build.0 = Release|x64
 		{0DAE6AF9-BBF1-4685-B413-AA6BADF8C4AD}.Release|x86.ActiveCfg = Release|Win32
 		{0DAE6AF9-BBF1-4685-B413-AA6BADF8C4AD}.Release|x86.Build.0 = Release|Win32
-		{010C74BA-F358-4F9D-B813-0CC260E3CF53}.Debug|x64.ActiveCfg = Debug|x64
-		{010C74BA-F358-4F9D-B813-0CC260E3CF53}.Debug|x64.Build.0 = Debug|x64
-		{010C74BA-F358-4F9D-B813-0CC260E3CF53}.Debug|x86.ActiveCfg = Debug|x64
-		{010C74BA-F358-4F9D-B813-0CC260E3CF53}.Release|x64.ActiveCfg = Release|x64
-		{010C74BA-F358-4F9D-B813-0CC260E3CF53}.Release|x64.Build.0 = Release|x64
-		{010C74BA-F358-4F9D-B813-0CC260E3CF53}.Release|x86.ActiveCfg = Release|x64
-		{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}.Debug|x64.ActiveCfg = Debug|x64
-		{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}.Debug|x64.Build.0 = Debug|x64
-		{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}.Debug|x86.ActiveCfg = Debug|Win32
-		{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}.Debug|x86.Build.0 = Debug|Win32
-		{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}.Release|x64.ActiveCfg = Release|x64
-		{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}.Release|x64.Build.0 = Release|x64
-		{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}.Release|x86.ActiveCfg = Release|Win32
-		{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}.Release|x86.Build.0 = Release|Win32
+		{08E510AA-F3C3-4088-8169-DEAD7992D105}.Debug|x64.ActiveCfg = Debug|x64
+		{08E510AA-F3C3-4088-8169-DEAD7992D105}.Debug|x64.Build.0 = Debug|x64
+		{08E510AA-F3C3-4088-8169-DEAD7992D105}.Debug|x86.ActiveCfg = Debug|x64
+		{08E510AA-F3C3-4088-8169-DEAD7992D105}.Release|x64.ActiveCfg = Release|x64
+		{08E510AA-F3C3-4088-8169-DEAD7992D105}.Release|x64.Build.0 = Release|x64
+		{08E510AA-F3C3-4088-8169-DEAD7992D105}.Release|x86.ActiveCfg = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

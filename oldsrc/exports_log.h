@@ -1,6 +1,7 @@
 #pragma once
 
 #include "defines.h"
+#include "api.h"
 #include <windows.h>
 
 // Engine exports

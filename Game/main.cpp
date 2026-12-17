@@ -1,51 +1,44 @@
-#include "AppContext.h"
 #include "api.h"
 #include <defines.h>
 
-extern "C" {
-DLL_EXPORT bool InitTriangle(AppContext& app);
-DLL_EXPORT void RenderTriangle(AppContext& app);
-DLL_EXPORT void ShutdownTriangle(void);
-}
-
 EngineAPI* api = nullptr;
 
-extern "C" __declspec(dllexport) void SetEngineAPI(EngineAPI* engineApi)
+// The sprite demo in triangle.cpp is the current game content.
+bool InitTriangle();
+void UpdateTriangle(float dt);
+void RenderTriangle(float alpha);
+void ShutdownTriangle();
+
+extern "C" DLL_EXPORT void GetGameInfo(GameInfo* outInfo)
 {
-    api = engineApi;
+	outInfo->apiVersion = ENGINE_API_VERSION;
+	outInfo->engineApiSize = sizeof(EngineAPI);
 }
 
-extern "C" __declspec(dllexport) int WINAPI EntryGame(
-	HINSTANCE hInstance,
-	HINSTANCE hPrevInstance,
-	LPSTR lpCmdLine,
-	int nShowCmd,
-	EngineAPI* engineApi)
+extern "C" DLL_EXPORT bool Game_Init(EngineAPI* engineApi)
 {
-	(void)hInstance;
-	(void)hPrevInstance;
-	(void)lpCmdLine;
-	(void)nShowCmd;
-
 	api = engineApi;
-
-	if (!api || !api->appcontext_s || !api->appcontext_s->device)
+	if (!api)
 	{
-		return -1;
+		return false;
 	}
+	return InitTriangle();
+}
 
-	AppContext& app = *api->appcontext_s;
+// Game logic: called at a fixed rate (dt is always the same), possibly several times per frame
+extern "C" DLL_EXPORT void Game_Update(float dt)
+{
+	UpdateTriangle(dt);
+}
 
-	if (!InitTriangle(app))
-	{
-		ShutdownTriangle();
-		if (api->ShutdownApp_a)
-		{
-			api->ShutdownApp_a(app);
-		}
-		return -1;
-	}
+// Drawing: once per rendered frame. alpha (0..1) is how far real time is past the last update,
+// for interpolating moving things between their previous and current state.
+extern "C" DLL_EXPORT void Game_Render(float alpha)
+{
+	RenderTriangle(alpha);
+}
 
+extern "C" DLL_EXPORT void Game_Shutdown()
+{
 	ShutdownTriangle();
-	return 0;
 }

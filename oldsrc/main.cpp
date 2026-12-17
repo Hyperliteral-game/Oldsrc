@@ -1,39 +1,189 @@
 #include "AppContext.h"
 #include "Input.h"
 #include "Console.h"
+#include "Cvar.h"
+#include "FileSystem.h"
+#include "Log.h"
+#include "GameModule.h"
+#include "Render2D.h"
+#include "FrameTiming.h"
+#include "Screenshot.h"
+#include "WadManager.h"
 #include <defines.h>
 #include <windows.h>
 #include <api.h>
+#include <cctype>
+#include <cmath>
 #include <cstdio>
-#include <stdarg.h>
+#include <cstdlib>
+#include <string>
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
 #include <imgui_impl_glfw.h>
 
-static FILE* g_log = nullptr;
-
-static void Log(const char* fmt, ...)
+static void LogError(const char* msg)
 {
-	if (!g_log)
-	{
-		fopen_s(&g_log, "oldsrc.log", "w");
-	}
-	if (g_log)
-	{
-		va_list args;
-		va_start(args, fmt);
-		vfprintf(g_log, fmt, args);
-		va_end(args);
-		fflush(g_log);
-	}
+	Log_Write(LogLevel::Error, msg);
+	MessageBoxA(NULL, msg, "Error", MB_ICONERROR);
 }
 
-static void LogError(const wchar_t* msg)
+namespace
 {
-	Log("[ERROR] %ls\n", msg);
-	OutputDebugStringW(msg);
-	OutputDebugStringW(L"\n");
-	MessageBoxW(NULL, msg, L"Error", MB_ICONERROR);
+	const Cvar* g_drawFps = nullptr;
+
+	void RegisterEngineCvars(AppContext& app)
+	{
+		Cvar_Register("fps_max", "0", CVAR_ARCHIVE, "Frame rate cap (10 or more), 0 = no cap (waits for vsync)",
+			[](Cvar& cvar) { FrameTiming_SetFpsMax(cvar.floatValue); });
+		Cvar_Register("sensitivity", "3", CVAR_ARCHIVE, "Mouse look sensitivity");
+		g_drawFps = Cvar_Register("r_drawfps", "0", CVAR_ARCHIVE, "Draw the frame rate in the top-right corner");
+
+		// Not archived: the start mode comes from the command line (-fullscreen / -windowed)
+		AppContext* appPtr = &app;
+		Cvar* fullscreen = Cvar_Register("vid_fullscreen", "0", CVAR_NONE,
+			"1 = borderless window covering the monitor, 0 = window (Alt+Enter toggles)",
+			[appPtr](Cvar& cvar) { SetFullscreen(*appPtr, cvar.intValue != 0); });
+		Cvar_Set(*fullscreen, app.fullscreen ? "1" : "0", false);
+	}
+
+	void RegisterEngineCommands(AppContext& app)
+	{
+		Console& console = *app.console;
+		GLFWwindow* window = app.g_window;
+
+		console.RegisterCommand("quit", [window](const std::vector<std::string>&)
+			{
+				// Ends the frame loop normally, so config.cfg is written and everything shut down
+				glfwSetWindowShouldClose(window, GLFW_TRUE);
+			}, "Exit the engine");
+
+		console.RegisterCommand("screenshot", [](const std::vector<std::string>& args)
+			{
+				Screenshot_Request(args.size() > 1 ? args[1] : "");
+			}, "Save the next frame to screenshots/<name>.bmp: screenshot [name]");
+
+		AppContext* appPtr = &app;
+		console.RegisterCommand("vid_size", [appPtr](const std::vector<std::string>& args)
+			{
+				if (args.size() < 3)
+				{
+					Log_Printf(LogLevel::Info, "Back buffer %dx%d (%s). Usage: vid_size <width> <height>",
+						appPtr->width, appPtr->height, appPtr->fullscreen ? "fullscreen" : "windowed");
+					return;
+				}
+				const int width = atoi(args[1].c_str());
+				const int height = atoi(args[2].c_str());
+				if (width < 320 || height < 200)
+				{
+					Log_Write(LogLevel::Warning, "vid_size: the smallest window is 320x200");
+					return;
+				}
+				if (appPtr->fullscreen)
+				{
+					// Used when leaving fullscreen
+					appPtr->windowedWidth = width;
+					appPtr->windowedHeight = height;
+					return;
+				}
+				// The swap chain follows on the next frame, when the main loop sees the new size
+				glfwSetWindowSize(appPtr->g_window, width, height);
+			}, "Set the window size: vid_size <width> <height>");
+	}
+
+	// -width/-w N, -height/-h N, -fullscreen/-full and -windowed/-window pick the startup window
+	void ParseVideoOptions(const char* commandLine, AppContext& app)
+	{
+		const std::vector<std::string> tokens = Console::Tokenize(commandLine ? commandLine : "");
+		for (size_t i = 0; i < tokens.size(); ++i)
+		{
+			const char* token = tokens[i].c_str();
+			const bool hasValue = i + 1 < tokens.size();
+			if ((_stricmp(token, "-width") == 0 || _stricmp(token, "-w") == 0) && hasValue)
+				app.width = atoi(tokens[++i].c_str());
+			else if ((_stricmp(token, "-height") == 0 || _stricmp(token, "-h") == 0) && hasValue)
+				app.height = atoi(tokens[++i].c_str());
+			else if (_stricmp(token, "-fullscreen") == 0 || _stricmp(token, "-full") == 0)
+				app.fullscreen = true;
+			else if (_stricmp(token, "-windowed") == 0 || _stricmp(token, "-window") == 0)
+				app.fullscreen = false;
+		}
+	}
+
+	// GoldSrc-style command line: "+cmd arg arg" queues "cmd arg arg" (up to the next + or -name
+	// token), so "+exec test.cfg +wait 60 +screenshot a +quit" scripts a whole run.
+	// -console starts with the console open. Returns that flag.
+	bool QueueCommandLine(const char* commandLine, Console& console)
+	{
+		bool openConsole = false;
+		std::string command;
+		auto flush = [&]()
+			{
+				if (!command.empty())
+					console.AddText(command);
+				command.clear();
+			};
+
+		std::vector<bool> quoted;
+		const std::vector<std::string> tokens = Console::Tokenize(commandLine ? commandLine : "", &quoted);
+		for (size_t i = 0; i < tokens.size(); ++i)
+		{
+			const std::string& token = tokens[i];
+			// A quoted token is always an argument, so +bind mouse1 "+attack" keeps its "+attack"
+			const bool isCommand = !quoted[i] && token.size() > 1 && token[0] == '+';
+			// "-name" ends a command, "-1" is a negative number argument
+			const bool isOption = !quoted[i] && token.size() > 1 && token[0] == '-' && !(std::isdigit(static_cast<unsigned char>(token[1])) || token[1] == '.');
+			if (isCommand)
+			{
+				flush();
+				command = token.substr(1);
+			}
+			else if (isOption)
+			{
+				flush();
+				if (_stricmp(token.c_str(), "-console") == 0)
+					openConsole = true;
+			}
+			else if (!command.empty())
+			{
+				// Re-quote arguments that the command buffer would otherwise split or cut at "//"
+				command += " " + Console::QuoteArgument(token);
+			}
+		}
+		flush();
+		return openConsole;
+	}
+
+	void DrawFpsOverlay(float deltaTime)
+	{
+		// Averaged over half a second: a per-frame value flickers too fast to read
+		static float s_elapsed = 0.0f;
+		static int s_frames = 0;
+		static float s_shownFps = 0.0f;
+		s_elapsed += deltaTime;
+		++s_frames;
+		if (s_elapsed >= 0.5f)
+		{
+			s_shownFps = static_cast<float>(s_frames) / s_elapsed;
+			s_elapsed = 0.0f;
+			s_frames = 0;
+		}
+
+		char text[64];
+		if (s_shownFps > 0.0f)
+			snprintf(text, sizeof(text), "%.0f fps (%.2f ms)", s_shownFps, 1000.0f / s_shownFps);
+		else
+			snprintf(text, sizeof(text), "-- fps");
+
+		// Foreground draw list: stays on top of the console and never takes focus or input
+		const ImGuiViewport* viewport = ImGui::GetMainViewport();
+		const ImVec2 size = ImGui::CalcTextSize(text);
+		const ImVec2 padding(6.0f, 3.0f);
+		const ImVec2 boxMax(viewport->WorkPos.x + viewport->WorkSize.x - 8.0f, viewport->WorkPos.y + 8.0f + size.y + padding.y * 2.0f);
+		const ImVec2 boxMin(boxMax.x - size.x - padding.x * 2.0f, viewport->WorkPos.y + 8.0f);
+		ImDrawList* drawList = ImGui::GetForegroundDrawList();
+		drawList->AddRectFilled(boxMin, boxMax, IM_COL32(0, 0, 0, 160), 3.0f);
+		drawList->AddText(ImVec2(boxMin.x + padding.x, boxMin.y + padding.y), IM_COL32(255, 255, 255, 255), text);
+	}
 }
 
 extern "C" DLL_EXPORT int WINAPI Entry(
@@ -44,7 +194,6 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 {
 	(void)hInstance;
 	(void)hPrevInstance;
-	(void)lpCmdLine;
 	(void)nShowCmd;
 
 	AllocConsole();
@@ -56,84 +205,82 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	EngineAPI* engineApi = GetEngineAPI();
 	if (!engineApi)
 	{
-		LogError(L"GetEngineAPI() returned null!");
+		LogError("GetEngineAPI() returned null!");
 		return 1;
 	}
 
-	if (!engineApi->appcontext_s)
-	{
-		LogError(L"Engine appcontext is null!");
-		return 1;
-	}
+	// Before anything loads a file: -game picks the folders config.cfg and assets come from
+	FS_Init(lpCmdLine);
 
-	AppContext& app = *engineApi->appcontext_s;
+	AppContext& app = GetAppContext();
+	ParseVideoOptions(lpCmdLine, app);
 	if (!InitApp(app))
 	{
-		LogError(L"Failed to initialize app!");
+		LogError("Failed to initialize app!");
 		return 1;
 	}
 	if (!app.g_window)
 	{
-		LogError(L"Failed to create window!");
+		LogError("Failed to create window!");
 		ShutdownApp(app);
 		return 1;
 	}
 
-	wprintf(L"[INFO] App initialized: %dx%d\n", app.width, app.height);
-	Log("[INFO] App initialized: %dx%d\n", app.width, app.height);
-
-	HMODULE hAppDll = LoadLibraryW(L"game.dll");
-	if (!hAppDll)
+	Log_Printf(LogLevel::Info, "App initialized: %dx%d", app.width, app.height);
+	RegisterEngineCvars(app);
+	if (app.console)
 	{
-		LogError(L"Failed to load game.dll");
-		ShutdownApp(app);
-		return 1;
+		RegisterEngineCommands(app);
+		FS_RegisterCommands(*app.console);
+		Wad_RegisterCommands(*app.console);
 	}
 
-	using InitTriangleFunc = bool(*)(AppContext&);
-	using RenderTriangleFunc = void(*)(AppContext&);
-	using ShutdownTriangleFunc = void(*)(void);
-	using SetEngineAPIFunc = void(*)(EngineAPI*);
-
-	auto pSetEngineAPI = reinterpret_cast<SetEngineAPIFunc>(GetProcAddress(hAppDll, "SetEngineAPI"));
-	auto pInitTriangle = reinterpret_cast<InitTriangleFunc>(GetProcAddress(hAppDll, "InitTriangle"));
-	auto pRenderTriangle = reinterpret_cast<RenderTriangleFunc>(GetProcAddress(hAppDll, "RenderTriangle"));
-	auto pShutdownTriangle = reinterpret_cast<ShutdownTriangleFunc>(GetProcAddress(hAppDll, "ShutdownTriangle"));
-
-	if (!pSetEngineAPI)
+	if (!Render2D_Init(app))
 	{
-		LogError(L"game.dll missing SetEngineAPI export!");
-		FreeLibrary(hAppDll);
+		LogError("Failed to initialize the 2D renderer!");
 		ShutdownApp(app);
 		return 1;
 	}
-	pSetEngineAPI(engineApi);
-	Log("[INFO] EngineAPI set on game.dll\n");
 
-	if (!pInitTriangle)
+	if (!GameHost_Start(engineApi))
 	{
-		LogError(L"game.dll missing InitTriangle export!");
-		FreeLibrary(hAppDll);
+		LogError("Failed to start game.dll, see oldsrc.log for the reason");
+		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
 	}
-	if (!pInitTriangle(app))
+	Log_Write(LogLevel::Info, "Game initialized");
+
+	// After the game is loaded, so its archived cvars are registered when config.cfg sets them
+	if (app.console)
 	{
-		LogError(L"Failed to initialize game/triangle!");
-		if (pShutdownTriangle) pShutdownTriangle();
-		FreeLibrary(hAppDll);
-		ShutdownApp(app);
-		return 1;
+		app.console->RunStartupConfigs();
+
+		// Queued after the configs so command line settings win; they run from the first frame
+		if (QueueCommandLine(lpCmdLine, *app.console))
+		{
+			app.console->SetOpen(true);
+		}
 	}
-	Log("[INFO] Game/triangle initialized\n");
 
 	double lastTime = glfwGetTime();
+	double tickAccumulator = 0.0;
+	bool wasMinimised = false;
+	// A size the swap chain could not be resized to is not tried again every frame (each try
+	// logs an error); the next different size, or a restore after a minimise, tries again
+	int failedResizeWidth = 0;
+	int failedResizeHeight = 0;
 
 	while (!glfwWindowShouldClose(app.g_window))
 	{
 		const double now = glfwGetTime();
-		const float deltaTime = static_cast<float>(now - lastTime);
+		float deltaTime = static_cast<float>(now - lastTime);
 		lastTime = now;
+		if (deltaTime > 0.25f)
+		{
+			// Clamp after a breakpoint or a long stall so game code never sees a huge step
+			deltaTime = 0.25f;
+		}
 
 		if (app.input)
 		{
@@ -141,6 +288,37 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		}
 
 		glfwPollEvents();
+
+		// Follow the window size (dragged edges, maximise, vid_size, fullscreen). A minimised
+		// window reports 0x0, which the swap chain cannot have, so drawing pauses instead.
+		int framebufferWidth = 0;
+		int framebufferHeight = 0;
+		glfwGetFramebufferSize(app.g_window, &framebufferWidth, &framebufferHeight);
+		const bool minimised = framebufferWidth <= 0 || framebufferHeight <= 0;
+		if (minimised != wasMinimised)
+		{
+			Log_Write(LogLevel::Info, minimised ? "Minimised, rendering paused" : "Restored, rendering resumed");
+			wasMinimised = minimised;
+		}
+		if (minimised)
+		{
+			failedResizeWidth = failedResizeHeight = 0;
+		}
+		// No render target also counts: ResizeBuffers worked but the new view could not be made
+		const bool needsResize = framebufferWidth != app.width || framebufferHeight != app.height || !app.renderTargetView;
+		const bool failedBefore = framebufferWidth == failedResizeWidth && framebufferHeight == failedResizeHeight;
+		if (!minimised && needsResize && !failedBefore)
+		{
+			if (ResizeSwapChain(app, framebufferWidth, framebufferHeight))
+			{
+				failedResizeWidth = failedResizeHeight = 0;
+			}
+			else
+			{
+				failedResizeWidth = framebufferWidth;
+				failedResizeHeight = framebufferHeight;
+			}
+		}
 
 		ImGuiIO& io = ImGui::GetIO();
 		if (app.input)
@@ -153,10 +331,38 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			app.console->Update(deltaTime);
 		}
 
-		if (pRenderTriangle)
+		GameHost_Poll(now);
+
+		// Fixed timestep: run as many whole game ticks as real time allows, carry the rest over
+		tickAccumulator += deltaTime;
+		int ticks = 0;
+		while (tickAccumulator >= kGameTickSeconds && ticks < kMaxGameTicksPerFrame)
 		{
-			pRenderTriangle(app);
+			GameHost_Update(static_cast<float>(kGameTickSeconds));
+			tickAccumulator -= kGameTickSeconds;
+			++ticks;
 		}
+		if (tickAccumulator >= kGameTickSeconds)
+		{
+			// Too far behind: drop the backlog (keeping the phase) instead of spiralling
+			tickAccumulator = fmod(tickAccumulator, kGameTickSeconds);
+		}
+
+		if (minimised)
+		{
+			// Game logic and the console keep running; just don't spin the CPU with no vsync.
+			// Messages still move into the console's capped log instead of piling up in the
+			// logger's queue until the window comes back.
+			if (app.console)
+			{
+				Log_FlushToConsole();
+			}
+			Sleep(10);
+			continue;
+		}
+
+		Render2D_BeginFrame();
+		GameHost_Render(static_cast<float>(tickAccumulator / kGameTickSeconds));
 
 		if (app.context && app.renderTargetView)
 		{
@@ -169,7 +375,13 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 		if (app.console)
 		{
+			// Pull in messages logged since the last frame (including from other threads)
+			Log_FlushToConsole();
 			app.console->Render();
+		}
+		if (g_drawFps && g_drawFps->intValue != 0)
+		{
+			DrawFpsOverlay(deltaTime);
 		}
 
 		ImGui::Render();
@@ -177,19 +389,28 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		{
 			ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 		}
+		Screenshot_CaptureIfRequested(app);
 
 		if (app.swapChain)
 		{
-			app.swapChain->Present(1, 0);
+			app.swapChain->Present(FrameTiming_GetSyncInterval(), 0);
 		}
+		FrameTiming_LimitFrameRate();
 	}
 
-	if (pShutdownTriangle)
+	if (app.console)
 	{
-		pShutdownTriangle();
+		app.console->WriteConfig();
 	}
 
-	FreeLibrary(hAppDll);
+	Screenshot_Shutdown();
+	GameHost_Stop();
+	Render2D_Shutdown();
+	FrameTiming_Shutdown();
+	Wad_Shutdown();
+	FS_Shutdown();
 	ShutdownApp(app);
+	Log_Write(LogLevel::Info, "Shutdown complete");
+	Log_Shutdown();
 	return 0;
 }
