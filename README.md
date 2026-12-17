@@ -8,6 +8,11 @@ game code from a separate `Game.dll` that can be rebuilt and reloaded while the 
 
 ![oldsrc running with the synthetic test assets: console open, an IndexAlpha sprite over the checkerboard and a '{' WAD texture with its mips](docs/screenshot.png)
 
+## Documentation
+
+The full documentation is in [docs/index.md](docs/index.md): building, architecture, console,
+file system, file formats, rendering, sound, entities, movement, the game API and testing.
+
 ## Project layout
 
 An MSVC v143 solution in `oldsrc/` compiles every project. Each folder is a project:
