@@ -1,6 +1,6 @@
 // The engine's own entity classes: what GoldSrc's game DLL does for the classes every map uses
-// (spawn points, lights, walls, triggers, relays, doors, sprites, cyclers). game.dll can replace
-// any of them by registering a class of the same name.
+// (spawn points, lights, walls, triggers, level changes, relays, doors, sprites, cyclers).
+// game.dll can replace any of them by registering a class of the same name.
 
 #include "Entity.h"
 
@@ -38,6 +38,7 @@ namespace
 	constexpr int SF_SPRITE_STARTON = 1;
 	constexpr int SF_SPRITE_ONCE = 2;
 	constexpr int SF_MODEL_START_OFF = 1;
+	constexpr int SF_CHANGELEVEL_USEONLY = 2;
 
 	// Sprites and cyclers animate in steps of this, as GoldSrc's AnimateThink
 	constexpr double kAnimateInterval = 0.1;
@@ -321,6 +322,128 @@ namespace
 		if (wait == 0.0f)
 			wait = 0.2f;
 		InitTrigger(self, wait);
+	}
+
+	// ---- Level changes ----
+
+	// How often a trigger_changelevel the player arrived in looks whether the player has left it
+	constexpr double kChangeLevelLeaveCheck = 0.1;
+
+	struct ChangeLevelData : EntityClassData
+	{
+		std::string map;
+		std::string landmark;
+		std::string changeTarget;
+		float changeDelay = 0.0f;
+		// A touch only counts once the player has been seen outside the volume. A player who
+		// arrives inside one (a landmark offset that lands in the way back, a changelevel typed
+		// while standing in it, a spawn point inside one) would otherwise be sent straight back.
+		// GoldSrc relies on the mapper placing the way back just outside the arrival spot.
+		bool armed = false;
+		double firedAt = -1.0;
+	};
+
+	// Runs from the first tick of the map, when the player stands where it arrived: arms the
+	// trigger once the player is not in it
+	void ChangeLevelArmThink(Entity& self)
+	{
+		ChangeLevelData* data = static_cast<ChangeLevelData*>(self.classData.get());
+		const Entity* player = Entity_ByIndex(ENTITY_PLAYER);
+		if (data && player && !player->IsRemoved() && Entity_IsInTrigger(self, *player))
+		{
+			self.nextthink = Entity_Time() + kChangeLevelLeaveCheck;
+			return;
+		}
+		if (data)
+			data->armed = true;
+		self.think = nullptr;
+	}
+
+	// GoldSrc's ChangeLevelNow, minus the transition volume: only the player goes to the new map
+	void ChangeLevelNow(Entity& self, Entity* activator)
+	{
+		ChangeLevelData* data = static_cast<ChangeLevelData*>(self.classData.get());
+		if (!data)
+			return;
+		// Touched again in the same tick (several commands per tick): one request is enough
+		if (data->firedAt == Entity_Time())
+			return;
+		if (data->map.empty())
+		{
+			Entity_Printf(1, "trigger_changelevel without a map; ignored");
+			return;
+		}
+		data->firedAt = Entity_Time();
+		if (self.touch)
+		{
+			// Should the change fail (a missing map), the player has to step out and in again
+			// rather than asking for it on every tick
+			data->armed = false;
+			self.think = ChangeLevelArmThink;
+			self.nextthink = Entity_Time() + kChangeLevelLeaveCheck;
+		}
+		Entity_UseTargets(self, activator, USE_TOGGLE, 0.0f);
+		if (Entity_GetHost().changeLevel)
+			Entity_GetHost().changeLevel(data->map.c_str(), data->landmark.c_str(), data->changeTarget.c_str(), data->changeDelay);
+	}
+
+	void TouchChangeLevel(Entity& self, Entity& other)
+	{
+		const ChangeLevelData* data = static_cast<const ChangeLevelData*>(self.classData.get());
+		if (!(other.flags & FL_CLIENT) || !data || !data->armed)
+			return;
+		ChangeLevelNow(self, &other);
+	}
+
+	void UseChangeLevel(Entity& self, Entity* activator, Entity*, int, float)
+	{
+		ChangeLevelNow(self, activator);
+	}
+
+	void SpawnChangeLevel(Entity& self)
+	{
+		auto data = std::make_unique<ChangeLevelData>();
+		if (const std::string* map = Entity_FindKey(self, "map"))
+			data->map = *map;
+		if (const std::string* landmark = Entity_FindKey(self, "landmark"))
+			data->landmark = *landmark;
+		if (const std::string* changeTarget = Entity_FindKey(self, "changetarget"))
+			data->changeTarget = *changeTarget;
+		data->changeDelay = Entity_KeyFloat(self, "changedelay", 0.0f);
+		if (data->map.empty())
+			Entity_Printf(1, "a trigger_changelevel doesn't have a map");
+		else if (data->landmark.empty())
+			Entity_Printf(1, "trigger_changelevel to %s doesn't have a landmark", data->map.c_str());
+
+		InitTrigger(self, -1.0f);
+		self.classData = std::move(data);
+		// GoldSrc only lets a named trigger_changelevel be used. It is never toggled on and off.
+		self.use = self.targetname.empty() ? nullptr : UseChangeLevel;
+		if (self.spawnflags & SF_CHANGELEVEL_USEONLY)
+		{
+			self.touch = nullptr;
+			return;
+		}
+		self.touch = TouchChangeLevel;
+		self.think = ChangeLevelArmThink;
+		self.nextthink = Entity_Time();
+	}
+
+	// GoldSrc's CFireAndDie: made on the new map after a level change, fires its target ("delay"
+	// later, through Entity_UseTargets) and goes away
+	void FireAndDieThink(Entity& self)
+	{
+		Entity_UseTargets(self, &self, USE_TOGGLE, 0.0f);
+		Entity_Remove(self);
+	}
+
+	void SpawnFireAndDie(Entity& self)
+	{
+		self.solid = SOLID_NOT;
+		self.movetype = MOVETYPE_NONE;
+		self.think = FireAndDieThink;
+		// The first tick of the map, so every entity spawned and the player has arrived
+		self.nextthink = Entity_Time();
 	}
 
 	// ---- trigger_relay ----
@@ -814,6 +937,9 @@ LINK_ENTITY_TO_CLASS(func_door, SpawnDoor);
 LINK_ENTITY_TO_CLASS(trigger_once, SpawnTriggerOnce);
 LINK_ENTITY_TO_CLASS(trigger_multiple, SpawnTriggerMultiple);
 LINK_ENTITY_TO_CLASS(trigger_relay, SpawnRelay);
+LINK_ENTITY_TO_CLASS(trigger_changelevel, SpawnChangeLevel);
+LINK_ENTITY_TO_CLASS(info_landmark, SpawnPoint);
+LINK_ENTITY_TO_CLASS(fireanddie, SpawnFireAndDie);
 LINK_ENTITY_TO_CLASS(multi_manager, SpawnMultiManager);
 LINK_ENTITY_TO_CLASS(env_sprite, SpawnEnvSprite);
 LINK_ENTITY_TO_CLASS(cycler_sprite, SpawnCyclerSprite);

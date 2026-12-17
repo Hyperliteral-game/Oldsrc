@@ -48,6 +48,7 @@ namespace
 	};
 
 	std::unique_ptr<MapData> g_map;
+	unsigned g_mapChanges = 0; // see Map_GetChangeCount
 	std::string g_lightStyles[MAP_MAX_LIGHTSTYLES];
 	// WADs this map mounted, so disconnect takes out only those and keeps any from wad_add
 	std::vector<std::string> g_mountedWads;
@@ -201,6 +202,7 @@ bool Map_Load(const char* name)
 		return false;
 	}
 	g_map = std::move(map);
+	++g_mapChanges;
 
 	if (EntityWorld_GetSpawnPoint(g_map->spawnOrigin, g_map->spawnAngles))
 	{
@@ -240,11 +242,22 @@ void Map_Unload()
 	UnmountMapWads();
 	Log_Printf(LogLevel::Info, "Unloaded map %s", g_map->name.c_str());
 	g_map.reset();
+	++g_mapChanges;
 }
 
 const MapData* Map_GetCurrent()
 {
 	return g_map.get();
+}
+
+unsigned Map_GetChangeCount()
+{
+	return g_mapChanges;
+}
+
+std::string Map_BaseName(const char* name)
+{
+	return MapBaseName(name ? name : "");
 }
 
 void Map_GetLightStyleValues(double time, float outValues[256])

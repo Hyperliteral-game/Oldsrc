@@ -459,11 +459,40 @@ line back into the console to return to the same view, for example for comparabl
   angles are the camera's.
 - The eye is interpolated between the origin before and after the last command, with
   `alpha = leftover time / 0.01`, so it moves smoothly at any frame rate.
+- Once a level change is waiting (a command touched a `trigger_changelevel`), the rest of the
+  frame's commands are skipped, so the player leaves from where it touched the trigger and not
+  from up to 25 commands further on.
 
 The main loop (`main.cpp`) then runs the entity ticks at a fixed 60 Hz (`kGameTickRate` in
 `FrameTiming.h`). If
 at least one tick ran, it calls `Player_UpdateEye` again, so a push or ride from a mover shows
-in the same frame.
+in the same frame. `Player_UpdateEye` does nothing when the camera was teleported since the
+player was placed (a new map's start, `setpos`): the player is still where it was, and the
+next `Player_Update` places it under the camera instead of the camera going back to it.
+
+## Level changes
+
+A level change (see [entities.md](entities.md#level-changes)) carries the player over to the
+next map. Before the old map is unloaded, `Player_SaveForLevelChange` keeps the whole
+`PlayerState` (velocity, hull, `ducked`, `inDuck`, duck timer, view height, held jump) and the
+camera's angles, and gives the origin (the centre of the box). After the new map loaded,
+`Player_RestoreAfterLevelChange(origin)` puts that state at the landmark-relative origin:
+
+- `groundSolid` is cleared (solid indices belong to the old map); the next command finds the
+  ground again.
+- If the box does not fit there, `PlayerMove_Unstick` moves it to the nearest free spot, else a
+  warning says the two maps' landmarks do not line up.
+- The eye is set without interpolation and the camera takes the saved angles. That
+  `Camera_Set` is a teleport, but the player marks it as seen, so it is not placed afresh
+  (which would lose the velocity and the crouch).
+- The player entity is synced and touches the triggers it is in, as after any command.
+
+In noclip only the view and the eye's position (the origin plus 28) carry over. When the new
+map has no matching landmark, nothing is restored: the map start puts the camera at
+`info_player_start` and the player is placed there on the next frame, as after `map` (the
+`Player_UpdateEye` after the ticks leaves the camera there). The frame clock restarts after
+the load, so a player that arrived with its velocity does not move on for the load's time
+before the new map is drawn.
 
 ## Triggers, doors and other entities
 

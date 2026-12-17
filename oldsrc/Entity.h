@@ -71,6 +71,9 @@ struct Entity
 	int sequence = 0;
 	float frame = 0.0f; // studio: where the sequence starts (0..256 of its length); sprite: current frame
 	float framerate = 1.0f;
+	// Changes every time a class starts its sequence again from the first frame, so the renderer
+	// restarts it even when the sequence number stays the same (an idle chosen twice in a row)
+	u32 sequenceStarts = 0;
 	int skin = 0;
 	int body = 0;
 	float scale = 1.0f;
@@ -118,6 +121,10 @@ struct Entity
 	// keyValues[fgdFirstDefault .. fgdFirstDefault + fgdDefaults)
 	int fgdDefaults = 0;
 	int fgdFirstDefault = 0;
+	// The keys the class defaults filled in (EntityDefaults.h): the model and the box,
+	// keyValues[classFirstDefault .. classFirstDefault + classDefaults)
+	int classDefaults = 0;
+	int classFirstDefault = 0;
 
 	// Renderer state, owned by EntityWorld.cpp: the studio instance or sprite drawn for the
 	// model, and the model it was made for
@@ -127,6 +134,26 @@ struct Entity
 
 	EntityHandle Handle() const { return (serial << ENTITY_INDEX_BITS) | index; }
 	bool IsRemoved() const { return !used || (flags & FL_KILLME) != 0; }
+};
+
+// One sequence of a studio model, as classes need it to pick and time animations
+struct EntitySequenceInfo
+{
+	std::string name;
+	int activity = 0; // ACT_* number studiomdl stored
+	int activityWeight = 0; // odds among the sequences of the same activity
+	int frameCount = 0;
+	float fps = 0.0f;
+	bool looping = false;
+};
+
+// Where a box moving from start to end stops (EntityHost::traceBox)
+struct EntityTrace
+{
+	bool allSolid = false; // the whole move was inside solid
+	bool startSolid = false;
+	float fraction = 1.0f; // 1 = nothing hit
+	float endPos[3] = {};
 };
 
 // What the entity system needs from the engine. Unset functions mean "not available".
@@ -140,6 +167,12 @@ struct EntityHost
 	bool (*brushModelHasBox)(int model, const float origin[3], const float angles[3], const float boxMins[3], const float boxMaxs[3]) = nullptr;
 	// Frames of a sprite (loading it if needed), 0 if it cannot be loaded
 	int (*spriteFrameCount)(const char* path) = nullptr;
+	// The sequences of a studio model (loading it if needed); false if it cannot be loaded, which
+	// the host reports once per model rather than once per entity
+	bool (*studioSequences)(const char* path, std::vector<EntitySequenceInfo>& outSequences) = nullptr;
+	// Moves a box (mins and maxs relative to the position) from start to end through the world
+	// and the solid brush entities, as GoldSrc's SV_Move does for monsters. Unset: nothing to hit.
+	void (*traceBox)(const float start[3], const float end[3], const float mins[3], const float maxs[3], EntityTrace& out) = nullptr;
 	void (*setLightStyle)(int style, const char* pattern) = nullptr;
 	// light_environment: the sky light's colour (0..255) and the direction it comes from
 	void (*setSkyLight)(const float color[3], const float direction[3]) = nullptr;
@@ -154,6 +187,11 @@ struct EntityHost
 	bool (*pushEntities)(Entity& pusher, const float move[3], const float amove[3], EntityHandle* outBlocker) = nullptr;
 	// An entity is about to be freed or changed its model: release what was made for it
 	void (*releaseRender)(Entity& entity) = nullptr;
+	// trigger_changelevel fired: go to map, keeping the player's place relative to the
+	// info_landmark named landmark, then fire changeTarget there after changeDelay seconds.
+	// Only queued: the entities of this map are freed by the change, so it must not happen
+	// inside the touch or use that asked for it. Unset: level changes are ignored.
+	void (*changeLevel)(const char* map, const char* landmark, const char* changeTarget, float changeDelay) = nullptr;
 	// Messages (0 info, 1 warning, 2 error); dropped when unset
 	void (*print)(int level, const char* text) = nullptr;
 };
@@ -246,6 +284,9 @@ void Entity_Impact(Entity& a, Entity& b);
 void Entity_TouchTriggers(const float absmin[3], const float absmax[3], Entity& toucher);
 // The same with the mover's own bounds
 void Entity_TouchTriggers(Entity& mover);
+// Whether the mover's box is in the trigger's volume, as Entity_TouchTriggers decides it, whether
+// or not the trigger can be touched right now
+bool Entity_IsInTrigger(const Entity& trigger, const Entity& mover);
 // Whether two world-space boxes overlap, touching faces included
 bool Entity_BoxesOverlap(const float minsA[3], const float maxsA[3], const float minsB[3], const float maxsB[3]);
 // GoldSrc's SUB_UseTargets: waits self.delay (through a DelayedUse entity), then removes the
@@ -291,7 +332,8 @@ struct EntityClassRegistrar
 
 // game.dll's classes win over the engine's of the same name
 bool Entity_RegisterGameClass(const char* classname, EntitySpawnFunc_a spawn);
-bool Entity_HasClass(const char* classname); // engine or game
+bool Entity_HasClass(const char* classname); // engine, game or class defaults (EntityDefaults.h)
+bool Entity_HasEngineClass(const char* classname); // LINK_ENTITY_TO_CLASS only
 bool Entity_IsGameClass(const char* classname);
 // Visits every registered class name with whether game.dll registered it
 void Entity_ForEachClass(const std::function<void(const std::string& name, bool game)>& visit);

@@ -19,7 +19,7 @@ These pages describe the code as it is. The [README](../README.md) is the short 
 | [formats.md](formats.md) | What each parser (WAD3, SPR, TGA, WAV, BSP, MDL, FGD) supports and how it validates input. |
 | [rendering.md](rendering.md) | D3D11 device, frame order, camera, world, sky, brush entities, sprites, studio models, 2D layer, render cvars. |
 | [sound.md](sound.md) | miniaudio backend, sample cache, looping, channels, positional sound, listener, sound API. |
-| [entities.md](entities.md) | The entity struct, keys, handles, spawning, class registry, think/touch/use, target firing, built-in classes, FGD files. |
+| [entities.md](entities.md) | The entity struct, keys, handles, spawning, class registry, think/touch/use, target firing, built-in classes, level changes, FGD files. |
 | [movement.md](movement.md) | Player state, clip hulls, collision traces, movement steps, movement cvars, triggers, doors and movers. |
 | [game-api.md](game-api.md) | `shared/api.h`: game exports, version handshake, every EngineAPI function, hot reload, a minimal Game.dll. |
 | [testing.md](testing.md) | Console test programs, AddressSanitizer, asset generators in `tools/`, scripted engine runs. |

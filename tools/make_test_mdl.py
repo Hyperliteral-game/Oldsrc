@@ -144,10 +144,10 @@ def anim_block(channels, num=len(BONES)):
     return bytes(out + values)
 
 
-def seqdesc(label, fps, flags, activity, numevents, eventindex, numframes, linear, animindex, seqgroup):
+def seqdesc(label, fps, flags, activity, numevents, eventindex, numframes, linear, animindex, seqgroup, weight=1):
     return struct.pack(
         "<32sf4i i i2i ii3f ii 3f3f ii 2i2f2f i i 3i i",
-        fixed(label, 32), fps, flags, activity, 1, numevents, eventindex,
+        fixed(label, 32), fps, flags, activity, weight, numevents, eventindex,
         numframes, 0, 0,
         0, 0, *linear,
         0, 0,
@@ -344,15 +344,19 @@ def show_textures():
     ]
 
 
-def show_submodel_geometry(part, sub):
+def show_submodel_geometry(part, sub, pieces=None, textures=None, smooth_skin=2):
     """Vertices, normals (with bones) and per skin reference triangle commands of one submodel.
-    Faces are wound clockwise seen from outside, like studiomdl output."""
+    Faces are wound clockwise seen from outside, like studiomdl output. pieces and textures
+    default to the rendering test model's; boxes of skin reference smooth_skin get one normal
+    per corner (its chrome cube)."""
+    pieces = SHOW_PIECES if pieces is None else pieces
+    textures = show_textures() if textures is None else textures
     verts, vert_bones, norms, norm_bones = [], [], [], []
     commands = {}
-    for p, s, bone, lo, hi, skin in SHOW_PIECES:
+    for p, s, bone, lo, hi, skin in pieces:
         if (p, s) != (part, sub):
             continue
-        tex_w, tex_h = show_textures()[skin][2:4]
+        tex_w, tex_h = textures[skin][2:4]
         vbase = len(verts)
         for i in range(8):
             verts.append((hi[0] if i & 1 else lo[0], hi[1] if i & 2 else lo[1], hi[2] if i & 4 else lo[2]))
@@ -360,7 +364,7 @@ def show_submodel_geometry(part, sub):
         cmds = commands.setdefault(skin, bytearray())
         # The chrome cube gets one normal per corner, pointing away from its centre, so its
         # environment mapping changes across each face instead of being one texel per face
-        smooth = skin == 2
+        smooth = skin == smooth_skin
         if smooth:
             nbase = len(norms)
             for i in range(8):
@@ -483,6 +487,172 @@ def build_show_model():
     }
 
 
+# Monster and weapon models for the class defaults (models/scientist.mdl, models/w_crowbar.mdl):
+# the test map places a monster_scientist and a weapon_crowbar without a "model" key, so the
+# engine has to find these by the names Half-Life's game code uses. Everything in them is made up.
+
+ACTOR_ROT_SCALE = 0.001  # radians per raw animation unit
+ACT_IDLE = 1
+ACT_WALK = 3
+
+# A standing figure 72 units tall on its origin, facing +X
+ACTOR_BONES = [
+    # name, parent, controllers, value (pos xyz, rot xyz), scale
+    ("root", -1, [-1] * 6, [0, 0, 0, 0, 0, 0], [1, 1, 1] + [ACTOR_ROT_SCALE] * 3),
+    ("torso", 0, [-1] * 6, [0, 0, 36, 0, 0, 0], [1, 1, 1] + [ACTOR_ROT_SCALE] * 3),
+    ("head", 1, [-1] * 6, [0, 0, 26, 0, 0, 0], [1, 1, 1] + [ACTOR_ROT_SCALE] * 3),
+    ("arm_left", 1, [-1] * 6, [0, 12, 24, 0, 0, 0], [1, 1, 1] + [ACTOR_ROT_SCALE] * 3),
+    ("arm_right", 1, [-1] * 6, [0, -12, 24, 0, 0, 0], [1, 1, 1] + [ACTOR_ROT_SCALE] * 3),
+]
+# Skin references: 0 coat, 1 face, 2 trousers, 3 hair
+ACTOR_PIECES = [
+    # body part, submodel, bone, mins, maxs, skin reference
+    (0, 0, 0, (-3, 2, 0), (3, 8, 36), 2),          # left leg
+    (0, 0, 0, (-3, -8, 0), (3, -2, 36), 2),        # right leg
+    (0, 0, 1, (-5, -10, 0), (5, 10, 26), 0),       # torso
+    (0, 0, 3, (-2, -1, -24), (2, 3, 2), 0),        # left arm, hanging from the shoulder
+    (0, 0, 4, (-2, -3, -24), (2, 1, 2), 0),        # right arm
+    # Four heads (body 0..3), as many as the scientist has
+    (1, 0, 2, (-4, -4, 0), (4, 4, 10), 1),         # round
+    (1, 1, 2, (-4, -4, 0), (4, 4, 14), 1),         # tall
+    (1, 2, 2, (-6, -5, 0), (6, 5, 9), 1),          # wide
+    (1, 2, 2, (-6, -6, 8), (6, 6, 11), 3),         # with a hat
+    (1, 3, 2, (-4, -4, 0), (4, 4, 10), 1),         # with hair
+    (1, 3, 2, (-5, -5, 7), (5, 5, 12), 3),
+]
+ACTOR_BODY_PARTS = [("body", ["body"]), ("heads", ["round", "tall", "hat", "hair"])]
+
+
+def solid_texture(name, w, h, color, stripe):
+    """A flat colour with a darker stripe every 8 texels, so the shading and the texture both show."""
+    palette = bytearray(256 * 3)
+    palette[0:3] = bytes(color)
+    palette[3:6] = bytes(stripe)
+    pixels = bytes(1 if (y % 8) < 2 else 0 for y in range(h) for x in range(w))
+    return (name, 0, w, h, pixels, bytes(palette))
+
+
+ACTOR_TEXTURES = [
+    solid_texture("coat.bmp", 16, 16, (235, 235, 225), (170, 170, 160)),
+    solid_texture("face.bmp", 16, 16, (225, 180, 140), (200, 150, 110)),
+    solid_texture("trousers.bmp", 16, 16, (70, 80, 110), (50, 55, 80)),
+    solid_texture("hair.bmp", 16, 16, (90, 60, 30), (60, 40, 20)),
+]
+
+
+def wave(frames, amplitude, cycles=1.0):
+    return [int(round(amplitude * math.sin(2 * math.pi * cycles * k / (frames - 1)) / ACTOR_ROT_SCALE)) for k in range(frames)]
+
+
+def ramp(frames, peak):
+    """0 up to peak in the middle and back to 0, in raw units."""
+    half = (frames - 1) / 2.0
+    return [int(round(peak * (1 - abs(k - half) / half) / ACTOR_ROT_SCALE)) for k in range(frames)]
+
+
+# Channels are 3 XR, 4 YR, 5 ZR. Looping sequences end on a copy of their first frame.
+ACTOR_SEQUENCES = [
+    # label, fps, looping, activity, weight, frames, {bone: {channel: raw values}}
+    # 0: arms swing and the head turns, over and over
+    ("idle1", 6.0, True, ACT_IDLE, 1, 13, {2: {5: wave(13, 0.5)}, 3: {4: wave(13, 0.35)}, 4: {4: wave(13, -0.35)}}),
+    # 1: the torso turns to look aside and back once, then the monster picks another idle
+    ("idle2", 8.0, False, ACT_IDLE, 1, 13, {1: {5: ramp(13, 0.7)}}),
+    # 2: walking in place, never picked as an idle
+    ("walk", 10.0, True, ACT_WALK, 1, 9, {3: {4: wave(9, 0.6)}, 4: {4: wave(9, -0.6)}}),
+    # 3: raises the right arm and waves for two seconds (what the test map's scripted_sequence plays)
+    ("wave", 6.0, False, 0, 0, 13, {4: {3: [int(round(v)) for v in
+                                           [min(k, 3) / 3.0 * -2600 + (300 * math.sin(k * 1.6) if 3 <= k <= 10 else 0)
+                                            for k in range(13)]]}}),
+]
+
+# Half-Life's world model for the crowbar is a bar lying on the floor
+CROWBAR_BONES = [("bar", -1, [-1] * 6, [0, 0, 0, 0, 0, 0], [1, 1, 1] + [ACTOR_ROT_SCALE] * 3)]
+CROWBAR_PIECES = [
+    (0, 0, 0, (-14, -1.5, 0), (12, 1.5, 3), 0),
+    (0, 0, 0, (12, -1.5, 0), (15, 1.5, 7), 0),  # the hook
+]
+CROWBAR_TEXTURES = [solid_texture("crowbar.bmp", 16, 16, (200, 30, 30), (120, 20, 20))]
+CROWBAR_SEQUENCES = [("idle", 10.0, True, 0, 0, 1, {})]
+
+
+def build_single_file_model(name, bones, pieces, body_parts, textures, sequences, bbox):
+    """A model with everything in one file: textures, one skin family, every sequence in group 0."""
+    blob = Blob(b"\0" * 244)
+    counts = {}
+    num_bones = len(bones)
+    bone_off = blob.add(b"".join(
+        struct.pack("<32sii6i6f6f", fixed(n, 32), parent, 0, *ctl, *val, *scale)
+        for n, parent, ctl, val, scale in bones))
+    counts.update(numbones=num_bones, boneindex=bone_off)
+    hb_off = blob.add(b"".join(struct.pack("<ii3f3f", bone, 0, *lo, *hi) for _, _, bone, lo, hi, _ in pieces))
+    counts.update(numhitboxes=len(pieces), hitboxindex=hb_off)
+    grp_off = blob.add(struct.pack("<32s64sii", fixed("default", 32), fixed("", 64), 0, 0))
+    counts.update(numseqgroups=1, seqgroupindex=grp_off)
+
+    descs = b""
+    for label, fps, looping, activity, weight, frames, channels in sequences:
+        anim = blob.add(anim_block({bone: {ch: [(values, len(values))] for ch, values in chans.items()}
+                                    for bone, chans in channels.items()}, num_bones))
+        descs += seqdesc(label, fps, 1 if looping else 0, activity, 0, 0, frames, (0, 0, 0), anim, 0, weight)
+    seq_off = blob.add(descs)
+    counts.update(numseq=len(sequences), seqindex=seq_off)
+
+    part_models = []
+    for part, (part_name, sub_names) in enumerate(body_parts):
+        model_structs = b""
+        for sub, sub_name in enumerate(sub_names):
+            verts, vert_bones, norms, norm_bones, commands = show_submodel_geometry(part, sub, pieces, textures, None)
+            vinfo_off = blob.add(bytes(vert_bones))
+            v_off = blob.add(b"".join(struct.pack("<3f", *v) for v in verts))
+            ninfo_off = blob.add(bytes(norm_bones))
+            n_off = blob.add(b"".join(struct.pack("<3f", *n) for n in norms))
+            meshes = b""
+            for skin, cmds in sorted(commands.items()):
+                tri_off = blob.add(bytes(cmds + struct.pack("<h", 0)))
+                num_faces = len(cmds) // (2 + 4 * 8)
+                meshes += struct.pack("<5i", num_faces * 2, tri_off, skin, len(norms), 0)
+            mesh_off = blob.add(meshes) if meshes else 0
+            model_structs += struct.pack(
+                "<64sifiiiiiiiiii", fixed(sub_name, 64), 0, 48.0, len(commands), mesh_off,
+                len(verts), vinfo_off, v_off, len(norms), ninfo_off, n_off, 0, 0)
+        part_models.append(blob.add(model_structs))
+    bp = b""
+    base = 1
+    for (part_name, sub_names), model_off in zip(body_parts, part_models):
+        bp += struct.pack("<64siii", fixed(part_name, 64), len(sub_names), base, model_off)
+        base *= len(sub_names)
+    bp_off = blob.add(bp)
+    counts.update(numbodyparts=len(body_parts), bodypartindex=bp_off)
+
+    tex_off = blob.add(b"\0" * (80 * len(textures)))
+    skin_off = blob.add(struct.pack("<%dh" % len(textures), *range(len(textures))))
+    headers = b""
+    for tex_name, flags, w, h, pixels, palette in textures:
+        data_off = blob.add(pixels + palette)
+        headers += struct.pack("<64s4i", fixed(tex_name, 64), flags, w, h, data_off)
+    blob.data[tex_off:tex_off + len(headers)] = headers
+    counts.update(numtextures=len(textures), textureindex=tex_off, texturedataindex=tex_off + len(headers),
+                  numskinref=len(textures), numskinfamilies=1, skinindex=skin_off)
+
+    blob.align()
+    header = bytearray(studio_header(name, len(blob.data), counts))
+    lo, hi = bbox
+    struct.pack_into("<15f", header, 76, 0, 0, hi[2] - 8, *lo, *hi, *lo, *hi)
+    blob.data[0:244] = header
+    return bytes(blob.data)
+
+
+def build_class_default_models():
+    """{file name: bytes} for the models the test map's monster_scientist and weapon_crowbar get
+    from the class defaults."""
+    return {
+        "scientist.mdl": build_single_file_model("scientist.mdl", ACTOR_BONES, ACTOR_PIECES, ACTOR_BODY_PARTS,
+                                                 ACTOR_TEXTURES, ACTOR_SEQUENCES, ((-16, -16, 0), (16, 16, 72))),
+        "w_crowbar.mdl": build_single_file_model("w_crowbar.mdl", CROWBAR_BONES, CROWBAR_PIECES, [("body", ["crowbar"])],
+                                                 CROWBAR_TEXTURES, CROWBAR_SEQUENCES, ((-16, -4, 0), (16, 4, 8))),
+    }
+
+
 def write_files(out_dir, files):
     os.makedirs(out_dir, exist_ok=True)
     for file_name, data in files.items():
@@ -496,6 +666,11 @@ def write_show_model(out_dir):
     write_files(os.path.join(out_dir, "models"), build_show_model())
 
 
+def write_class_default_models(out_dir):
+    """Writes models/scientist.mdl and models/w_crowbar.mdl into <out_dir>/models."""
+    write_files(os.path.join(out_dir, "models"), build_class_default_models())
+
+
 def main():
     out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 
@@ -505,6 +680,7 @@ def main():
     files["splitT.mdl"] = build_texture_file("splitT.mdl")
     write_files(out_dir, files)
     write_show_model(out_dir)
+    write_class_default_models(out_dir)
 
 
 if __name__ == "__main__":

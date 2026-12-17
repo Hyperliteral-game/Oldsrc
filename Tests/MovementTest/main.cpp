@@ -3,6 +3,9 @@
 // commands per second, and checks what GoldSrc's movement rules say should happen: walking
 // speed, jump height, stairs, ramps, ledges, crouching under the beam, air strafing and fast
 // moves that must not pass through thin walls. Everything is deterministic.
+// When the map has a trigger_changelevel and the map it names lies next to it (make_test_bsp.py
+// --second-map), the walk through it and back is checked too: where the player arrives by the
+// landmark offset must be free and outside the other map's trigger_changelevel.
 //
 // Usage: MovementTest [test_box.bsp]
 //   default: ..\valve\maps\test_box.bsp next to the test's folder (oldsrc\x64\<Config>\valve)
@@ -112,6 +115,122 @@ namespace
 	float HorizontalSpeed(const PlayerState& state)
 	{
 		return std::sqrt(state.velocity[0] * state.velocity[0] + state.velocity[1] * state.velocity[1]);
+	}
+
+	struct LevelLink
+	{
+		std::string map;
+		float landmark[3] = {};
+		float triggerMins[3] = {};
+		float triggerMaxs[3] = {};
+		float triggerCentre[3] = {};
+	};
+
+	bool ReadVector(const BspEntity& entity, const char* key, float out[3])
+	{
+		const std::string* text = entity.Find(key);
+		return text && sscanf_s(text->c_str(), "%f %f %f", &out[0], &out[1], &out[2]) == 3;
+	}
+
+	// The map's first trigger_changelevel (a point entity with mins and maxs, as the test maps
+	// have them) and the info_landmark it names
+	bool FindLevelLink(const BspFile& bsp, LevelLink& out)
+	{
+		for (const BspEntity& trigger : bsp.entities)
+		{
+			const std::string* classname = trigger.Find("classname");
+			const std::string* map = trigger.Find("map");
+			const std::string* landmark = trigger.Find("landmark");
+			float origin[3], mins[3], maxs[3];
+			if (!classname || *classname != "trigger_changelevel" || !map || !landmark || !ReadVector(trigger, "origin", origin) ||
+				!ReadVector(trigger, "mins", mins) || !ReadVector(trigger, "maxs", maxs))
+				continue;
+			for (const BspEntity& point : bsp.entities)
+			{
+				const std::string* pointClass = point.Find("classname");
+				const std::string* name = point.Find("targetname");
+				if (pointClass && *pointClass == "info_landmark" && name && *name == *landmark && ReadVector(point, "origin", out.landmark))
+				{
+					out.map = *map;
+					for (int i = 0; i < 3; ++i)
+					{
+						out.triggerMins[i] = origin[i] + mins[i];
+						out.triggerMaxs[i] = origin[i] + maxs[i];
+						out.triggerCentre[i] = origin[i];
+					}
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	// As the engine touches triggers: the bounds of both grow by a unit on every side
+	bool InTrigger(const PlayerState& state, const LevelLink& link)
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			if (state.origin[i] + kCollisionHullMins[state.hull][i] - 2.0f > link.triggerMaxs[i] ||
+				state.origin[i] + kCollisionHullMaxs[state.hull][i] + 2.0f < link.triggerMins[i])
+				return false;
+		}
+		return true;
+	}
+
+	// Walks towards the trigger_changelevel of from (along x) until the player touches it, then
+	// moves the player to the other map by the landmark offset, as ChangeLevel.cpp does
+	bool WalkThroughLevelChange(PlayerState& state, const World& from, const LevelLink& fromLink, const LevelLink& toLink, const char* what)
+	{
+		const float yaw = fromLink.triggerCentre[0] > state.origin[0] ? 0.0f : 180.0f;
+		const PlayerCommand cmd = Command(yaw, kForwardSpeed, 0.0f, 0);
+		int commands = 0;
+		while (!InTrigger(state, fromLink) && commands < 500)
+		{
+			PlayerMove_Run(state, cmd, PlayerMoveVars(), from.move);
+			++commands;
+		}
+		Check(InTrigger(state, fromLink), what, state.origin[0]);
+		if (!InTrigger(state, fromLink))
+			return false;
+		for (int i = 0; i < 3; ++i)
+			state.origin[i] = toLink.landmark[i] + (state.origin[i] - fromLink.landmark[i]);
+		state.groundSolid = -1;
+		return true;
+	}
+
+	void TestLevelChange(const World& world, const std::string& path)
+	{
+		LevelLink link;
+		if (!FindLevelLink(world.bsp, link))
+			return;
+		const size_t slash = path.find_last_of("\\/");
+		const std::string nextPath = (slash == std::string::npos ? std::string() : path.substr(0, slash + 1)) + link.map + ".bsp";
+		World next;
+		if (!LoadWorld(nextPath.c_str(), next))
+		{
+			std::printf("-- level change: %s not found, skipped\n", nextPath.c_str());
+			return;
+		}
+		std::printf("-- level change to %s and back\n", link.map.c_str());
+		LevelLink back;
+		Check(FindLevelLink(next.bsp, back), "the next map has a trigger_changelevel and the landmark");
+		if (back.map.empty())
+			return;
+
+		// From 128 units on the room's side of the trigger, walking straight at it
+		PlayerState state = PlayerAt(link.triggerCentre[0] - (link.triggerCentre[0] > 0.0f ? 128.0f : -128.0f), 0.0f, kOnFloor);
+		if (!WalkThroughLevelChange(state, world, link, back, "walking in reaches the trigger_changelevel"))
+			return;
+		Check(PlayerMove_TestPosition(state, next.move, state.origin), "the player fits where it arrives", state.origin[0]);
+		Check(!InTrigger(state, back), "it arrives outside the next map's trigger_changelevel", state.origin[0]);
+		Check(std::fabs(state.velocity[0]) > 200.0f, "it arrives still walking", state.velocity[0]);
+		// A moment on the new map, then the way back
+		Run(state, Command(0.0f, 0.0f, 0.0f, 0), next, 0.5f);
+		if (!WalkThroughLevelChange(state, next, back, link, "walking back reaches the next map's trigger_changelevel"))
+			return;
+		Check(PlayerMove_TestPosition(state, world.move, state.origin), "back on the first map the player fits", state.origin[0]);
+		Check(!InTrigger(state, link), "and is outside the trigger it came through", state.origin[0]);
+		Check(back.map + ".bsp" == path.substr(slash + 1), "the next map leads back to this one");
 	}
 
 	void TestTraces(const World& world)
@@ -414,6 +533,7 @@ int main(int argc, char** argv)
 	TestDuck(world);
 	TestAirStrafe(world);
 	TestTunnelling(world);
+	TestLevelChange(world, path);
 
 	std::printf("%d checks, %d failures\n%s\n", g_Checks, g_Failures, g_Failures ? "FAIL" : "PASS");
 	return g_Failures ? 1 : 0;

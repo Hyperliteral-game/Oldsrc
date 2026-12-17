@@ -314,6 +314,60 @@ typedef bool (*TraceHullFunc_a)(Vec3f start, Vec3f end, i32 hull, TraceInfo* out
 // placed at the box's bottom corner, so other sizes collide as that hull does.
 typedef bool (*TraceBoxFunc_a)(Vec3f start, Vec3f end, Vec3f mins, Vec3f maxs, TraceInfo* out);
 
+// Level changes, as GoldSrc's changelevel: loads maps/<map>.bsp and keeps the player where it
+// stands relative to the info_landmark whose targetname is landmark (in both maps), with its
+// view, velocity and crouch. Without a landmark, or one missing from either map, the player
+// starts at info_player_start. The change is queued and happens at the end of the frame's game
+// ticks, so it is safe to ask from a think, touch or use callback; entity handles of the old
+// map are stale afterwards. False when no map is loaded, map is empty or not found, or another
+// change is already waiting. The game hears of the change through Game_LevelChanged.
+typedef bool (*ChangeLevelFunc_a)(const char* map, const char* landmark);
+
+// Class defaults: what a map entity of a class gets when neither the map nor an FGD gives it,
+// standing in for what Half-Life's game code sets in each class's Spawn(): the model, the box,
+// and how it is placed and animated. The engine has a built-in table for Half-Life's monsters,
+// items and weapons (monster_scientist gets models/scientist.mdl, item_battery
+// models/w_battery.mdl ...). The game can replace an entry or add classes. The model goes in
+// as the entity's "model" key, after the map's own and the FGD's (studio()/model()); the box as
+// "mins"/"maxs" when neither the map nor the FGD's size() gave one.
+enum EntityClassDefaultsFlags : u32
+{
+    // A monster: FL_MONSTER, SOLID_SLIDEBOX, faces its angles and loops an idle sequence picked
+    // by activity. Without it the class is an item: SOLID_TRIGGER, playing sequence 0 (or the
+    // one given) unless ENTITY_DEFAULTS_FROZEN.
+    ENTITY_DEFAULTS_MONSTER = 1 << 0,
+    ENTITY_DEFAULTS_SIZE = 1 << 1,    // mins and maxs are given
+    ENTITY_DEFAULTS_NO_DROP = 1 << 2, // flies, swims or hangs: stays where the map put it instead of dropping to the floor
+    // Holds the first frame of its sequence (framerate 0), as Half-Life's corpses
+    // (MonsterInitDead), items and weapons do, whatever framerate the map gives
+    ENTITY_DEFAULTS_FROZEN = 1 << 3,
+    // The scientist's heads: once body is resolved, body 2 (Luther, HEAD_LUTHER) wears skin 1
+    // for his darker hands and every other head skin 0, as the scientist classes set it
+    ENTITY_DEFAULTS_SCIENTIST_SKIN = 1 << 4,
+};
+
+struct EntityClassDefaults
+{
+    char model[64];          // "" leaves the model to the map's "model" key (monster_generic)
+    Vec3f mins;              // with ENTITY_DEFAULTS_SIZE, relative to the origin
+    Vec3f maxs;
+    u32 flags;               // EntityClassDefaultsFlags
+    i32 body;                // >= 0 replaces the map's body; -1 keeps it
+    i32 randomBodies;        // > 0: a body of -1 picks one of 0 .. randomBodies - 1 (the scientist's heads)
+    i32 sequence;            // >= 0: always this sequence instead of an idle
+    // A fixed sequence by name instead of an idle; with several names separated by commas the
+    // entity's "pose" key picks one (corpses). "name+N" is that sequence or one of the N after
+    // it, picked at random per entity (the sitting scientist's poses). "" picks an idle.
+    char sequenceNames[128];
+};
+
+// Replaces the built-in entry of classname, or adds a class; defaults nullptr removes the game's
+// entry again. Entities spawned from then on use it. False for an empty classname. The game's
+// entries are forgotten when game.dll is unloaded.
+typedef bool (*SetEntityClassDefaultsFunc_a)(const char* classname, const EntityClassDefaults* defaults);
+// The entry in use for classname (the game's, else the built-in one); false when there is none
+typedef bool (*GetEntityClassDefaultsFunc_a)(const char* classname, EntityClassDefaults* outDefaults);
+
 struct EngineAPI
 {
     PrintFunc_a Print_a;
@@ -387,6 +441,11 @@ struct EngineAPI
     TraceLineFunc_a TraceLine_a;
     TraceHullFunc_a TraceHull_a;
     TraceBoxFunc_a TraceBox_a;
+
+    ChangeLevelFunc_a ChangeLevel_a;
+
+    SetEntityClassDefaultsFunc_a SetEntityClassDefaults_a;
+    GetEntityClassDefaultsFunc_a GetEntityClassDefaults_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
@@ -394,8 +453,10 @@ struct EngineAPI
 // Branches that each bump it must not merge onto the same number: the one merged second takes
 // the next value, or two different layouts would pass the check under one version.
 // 7 added the entities on one branch and the traces (PointContents_a .. TraceBox_a) on another;
-// 8 has both; 9 names the entity a trace hit (TraceInfo::hitEntity).
-constexpr u32 ENGINE_API_VERSION = 9;
+// 8 has both; 9 names the entity a trace hit (TraceInfo::hitEntity); 10 adds level changes
+// (ChangeLevel_a and the optional Game_LevelChanged export); 11 adds class defaults
+// (SetEntityClassDefaults_a, GetEntityClassDefaults_a).
+constexpr u32 ENGINE_API_VERSION = 11;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this
@@ -414,6 +475,11 @@ typedef bool (*GameInitFunc)(EngineAPI*);     // "Game_Init": once after load, f
 typedef void (*GameUpdateFunc)(float);        // "Game_Update": game logic, 0..N times per frame at a fixed dt
 typedef void (*GameRenderFunc)(float);        // "Game_Render": once per frame, alpha = fraction of a tick since the last update
 typedef void (*GameShutdownFunc)();           // "Game_Shutdown": before the dll is unloaded
+// "Game_LevelChanged", optional: after a level change (trigger_changelevel, changelevel,
+// ChangeLevel_a) loaded the new map and placed the player, before the first game tick there.
+// landmark is the one the player arrived by, "" when it started at info_player_start. map is ""
+// when the new map failed after the old one was already unloaded: no map is loaded then.
+typedef void (*GameLevelChangedFunc)(const char* previousMap, const char* map, const char* landmark);
 
 extern EngineAPI* api;
 

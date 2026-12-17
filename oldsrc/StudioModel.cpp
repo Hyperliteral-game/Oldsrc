@@ -1222,6 +1222,28 @@ bool Studio_GetSequenceInfoForGame(ModelHandle model, u32 sequence, ModelSequenc
 	return true;
 }
 
+bool Studio_GetSequences(const char* path, std::vector<StudioSequenceSummary>& outSequences)
+{
+	outSequences.clear();
+	const std::shared_ptr<CachedModel> model = LoadModel(path);
+	if (!model)
+	{
+		return false;
+	}
+	for (const StudioSequenceGS& source : model->studio.sequences)
+	{
+		StudioSequenceSummary summary;
+		summary.name = source.label;
+		summary.activity = source.activity;
+		summary.activityWeight = source.actWeight;
+		summary.frameCount = source.numFrames;
+		summary.fps = source.fps;
+		summary.looping = (source.flags & StudioSeq_Looping) != 0;
+		outSequences.push_back(std::move(summary));
+	}
+	return true;
+}
+
 void Studio_FreeModelForGame(ModelHandle model)
 {
 	if (GameModel* slot = LookupSlot(g_gameModels, model))
@@ -1340,10 +1362,12 @@ void Studio_UpdateMapInstance(u32 handle, const StudioSpawnParams& params, bool 
 		return;
 	}
 	const std::vector<StudioSequenceGS>& sequences = found->model->studio.sequences;
-	if (params.sequence != found->params.sequence && params.sequence >= 0 && static_cast<size_t>(params.sequence) < sequences.size())
+	const bool restarted = params.sequence != found->params.sequence || params.sequenceStarts != found->params.sequenceStarts;
+	if (restarted && params.sequence >= 0 && static_cast<size_t>(params.sequence) < sequences.size())
 	{
 		// A new sequence starts from its first frame, as when GoldSrc's game code changes pev->sequence
 		found->params.sequence = params.sequence;
+		found->params.sequenceStarts = params.sequenceStarts;
 		found->params.frame = 0.0f;
 		found->params.frameIsCycle = false;
 		found->params.framerate = params.framerate;

@@ -21,7 +21,7 @@ From the repository root, after building `Debug|x64` (or `Release|x64`) of `olds
 
 ```bat
 python tools/make_test_assets.py
-python tools/make_test_bsp.py
+python tools/make_test_bsp.py --second-map test_box2
 python tools/make_test_mdl.py
 
 oldsrc\x64\Debug\Tests\ParserFuzz.exe test_assets
@@ -44,7 +44,7 @@ C++ console applications (toolset v143, `x64`).
 | --- | --- | --- | --- |
 | `ParserFuzz` | `oldsrc/x64/<Config>/Tests/ParserFuzz.exe` | `WadGS.cpp`, `SprGS.cpp`, `Tga.cpp` | yes |
 | `SoundTest` | `oldsrc/x64/<Config>/Tests/SoundTest.exe` | `WavGS.cpp`, `Miniaudio.cpp` (+ `SoundSpatial.h`) | yes |
-| `EntityTest` | `oldsrc/x64/<Config>/Tests/EntityTest.exe` | `Entity.cpp`, `EntityClasses.cpp`, `Fgd.cpp` | yes |
+| `EntityTest` | `oldsrc/x64/<Config>/Tests/EntityTest.exe` | `Entity.cpp`, `EntityClasses.cpp`, `EntityDefaults.cpp`, `EntityMonsters.cpp`, `Fgd.cpp` | yes |
 | `MovementTest` | `oldsrc/x64/<Config>/Tests/MovementTest.exe` | `BspGS.cpp`, `Collision.cpp`, `PlayerMove.cpp` | no |
 | `BspParseTest` | `oldsrc/x64/<Config>/BspParseTest.exe` | `BspGS.cpp` | no |
 | `MdlParseTest` | `oldsrc/x64/<Config>/MdlParseTest.exe` | `MdlGS.cpp` | no |
@@ -120,7 +120,10 @@ With a folder, each in-memory WAV is compared with `<folder>/sound/<name>.wav`. 
 ### EntityTest
 
 Runs the FGD parser and the entity system without a window, renderer or file system. A small
-host (`EntityHost`) supplies the bounds of three brush models shaped like the test map's.
+host (`EntityHost`) supplies the bounds of three brush models shaped like the test map's. For
+the class defaults tests it also answers `studioSequences` with made-up sequence lists (a
+scientist with two `ACT_IDLE` sequences, one not looping) and `traceBox` with a floor and a
+brush, so no model or map file is read.
 
 ```
 EntityTest [path to tools/oldsrc_test.fgd]
@@ -136,9 +139,14 @@ Test functions, in the order `main` calls them:
 | `TestKeyValues`, `TestHandles` | keyvalues, entity handles, slot reuse and stale handles |
 | `TestFiringOrder`, `TestDelayAndKill` | target firing order (`multi_manager`, `trigger_relay`), `delay`, `killtarget` |
 | `TestTriggers`, `TestBrushTrigger` | triggers touched by a box, brush triggers only where the brush is |
+| `TestChangeLevel` | `trigger_changelevel`: the player walking in asks the host (`EntityHost::changeLevel`, recorded by the test) once with `map`, `landmark`, `changetarget` and `changedelay`, and fires its own target; it does not ask again while the player stays inside, only after the player left and came back; a player standing in one from the start (where it arrived) does not set it off until it has left; spawnflag 2 ignores touches but a use changes the level; no `map`, no request; `info_landmark` is a named point; `fireanddie` fires its target `delay` after the first tick and goes away |
 | `TestDoorAndToggle`, `TestBlockedDoor` | a door's travel on its own clock, `func_wall_toggle`, a door blocked by something it cannot push |
 | `TestGameReload` | game classes spawned again after a reload, without doubling children |
 | `TestFgdDefaults` | FGD defaults applied at spawn; a missing `spawnflags` stays 0 |
+| `TestClassDefaults` | the built-in model and box of a monster, weapon and item without a `model` key; items, weapons and corpses not animated (`framerate` 0), monsters animated; `item_airtank` staying with its own box; the HEV corpse's body 1; the precedence map > FGD > `Game.dll` entry > built-in; a game entry adds a class and is forgotten when the game unloads; `weapon_tripmine`'s and `monster_tripmine`'s fixed body and sequence, `ammo_egonclip`, an animated Xen plant; `monster_generic`'s box by model; unknown classnames unchanged; after a game reload, the entities on the map take the new game's entries, and the built-in ones back when it has none |
+| `TestIdleChoice` | the idle is picked among `ACT_IDLE` sequences by weight (4000 seeds), the same one for the same entity on every load, the fallbacks (a sequence named like idle, else 0), sequence durations, a non-looping idle picked again when it ends, a looping idle that may fidget at the end of a pass and goes on without a restart otherwise, a fidget always followed by the heaviest idle, a `body` of -1 picking a head, Luther's skin, a corpse's `pose`, the sitting scientist's five poses, a missing model keeping the entity |
+| `TestDropToFloor` | a monster dropping onto a brush below and onto the floor, a swimming monster staying, an item dropping, entities with nothing below or stuck in a solid staying, a monster half a unit into the floor lifted onto it, an item not lifted |
+| `TestScriptedSequence` | a use plays `m_iszPlay` (any case) for its length, then the monster idles again and the script fires its target and goes; a repeatable script found by classname within the radius, with `m_iszIdle` until used; a missing sequence ends at once; a script finding a monster that spawned later; a repeatable script whose monster was removed mid-action playing again |
 
 Entities run at a fixed tick of 1/60 s (`kTick`). The class `test_recorder` records the
 order in which uses arrive. The last line is `EntityTest: all checks passed` or
@@ -168,6 +176,7 @@ loaded it prints how to write it and returns 1.
 | `TestDuck` | crouching under the beam, staying crouched with no room to stand, crouching in the air |
 | `TestAirStrafe` | air strafing gains speed, holding forward in the air does not |
 | `TestTunnelling` | 200-unit moves do not pass the 4-unit fence, fast falls stop on the step, 300 fast moves in changing directions never end inside a wall or outside the room |
+| `TestLevelChange` | only when the map has a `trigger_changelevel` whose `map` lies next to it (`make_test_bsp.py --second-map`): walking at it from 128 units away reaches it; moved by the landmark offset into the next map (as `ChangeLevel.cpp` does), the player fits there, is outside that map's `trigger_changelevel` and still walking; walking back reaches that one, and back on the first map the player fits and is outside the trigger it came through |
 
 Each check prints an `ok:` or `FAIL:` line with the measured value, so a failing run shows how
 far off it was. The last two lines are `<n> checks, <n> failures` and `PASS` or `FAIL`. The
@@ -199,7 +208,8 @@ Each manifest line is one check:
 | `contents` | `contents <hull> <model> <x> <y> <z> <contents>` | `GetBspHullPointContents` |
 
 The manifest must cover every face and every visible leaf. After the manifest the test checks
-the 17 entities and entity-tokenizer edge cases (`ParseBspEntities`), cross references between
+the 20 entities (22 for a map written with `--second-map`: the `info_landmark` and the
+`trigger_changelevel` follow) and entity-tokenizer edge cases (`ParseBspEntities`), cross references between
 lumps, a wrong version and a null buffer. It then parses every truncated length of the file and
 every shorter length of each lump in the header (all truncated files must be rejected), and
 applies seeded byte flips (seed `20261216`, a quarter of them in the header). Every buffer that
@@ -300,7 +310,8 @@ Default folder: `tools/out`. It writes:
   `-1tile`, `{fence`) and `{grate`;
 - `gfx/env/oldsrc_testsky<side>.tga` for the six sky sides;
 - `models/oldsrc_test.mdl`, `oldsrc_testT.mdl` and `oldsrc_test01.mdl` (through
-  `make_test_mdl.write_show_model`);
+  `make_test_mdl.write_show_model`), and `models/scientist.mdl` and `w_crowbar.mdl` (through
+  `make_test_mdl.write_class_default_models`);
 - a copy of `tools/oldsrc_test.fgd`.
 
 | Option | Default | Effect |
@@ -312,8 +323,10 @@ Default folder: `tools/out`. It writes:
 | `--wall-class NAME` | `func_door` | classname of the first wall; only a `func_door` gets the door's keys |
 | `--wall-angles "P Y R"` | not written | `angles` of the first wall; it has no origin brush, so it turns about the map origin |
 | `--name NAME` | `test_box` | file name of the map and manifest, without extension |
+| `--second-map NAME2` | not written | also write `NAME2.bsp` (the same room with other entities) and link both maps with an `info_landmark` + `trigger_changelevel` pair each, to walk from one to the other and back (see `LANDMARK_NAME` in the script) |
 
-The tests use the default map. The options write variants for looking at brush entity
+The tests use the default map, `--second-map test_box2` for `MovementTest`'s level change
+check. The options write variants for looking at brush entity
 rendering in the engine (see [rendering.md](rendering.md)). The room, its entities and the
 movement course are described in the docstring at the top of the script and in
 [entities.md](entities.md).
@@ -329,6 +342,16 @@ Default folder: `tools/out`. It writes the parser fixtures `test.mdl`, `split.md
 in `models/`, the rendering model `oldsrc_test.mdl` with `oldsrc_testT.mdl` and
 `oldsrc_test01.mdl`. The model layout is in the script's docstring; `MdlParseTest` mirrors it
 in `kBoxMin`, `kBoxMax`, `kRotScale` and the hand angles. Change both together.
+
+Also in `models/`, the two models the test map's `monster_scientist` and `weapon_crowbar` get
+from the class defaults, under the names Half-Life uses. They are made up, single files with
+embedded textures:
+
+- `scientist.mdl`: a 72-unit figure (5 bones, a body and a `heads` body part with 4 heads) with
+  sequences `idle1` (`ACT_IDLE`, looping), `idle2` (`ACT_IDLE`, not looping, the torso turns
+  and back), `walk` (`ACT_WALK`) and `wave` (no activity, not looping, the right arm waves; the
+  test map's `scripted_sequence` plays it).
+- `w_crowbar.mdl`: a red bar lying on the floor, one sequence.
 
 ### oldsrc_test.fgd
 
@@ -387,13 +410,18 @@ Launcher.exe -nosound +volume 0 +snd_show 2 +play test_loop +game_sound "test_to
 
 rem Test map with a studio model in front of the camera
 Launcher.exe +map test_box +mdl_spawn oldsrc_test.mdl 1
+
+rem Level change: walk east into test_box's trigger_changelevel; the log shows
+rem "Arrived on test_box2 by landmark "box_link"" and getpos the landmark-relative position
+Launcher.exe -nosound +map test_box +setpos 380 0 66 +setang 0 0 0 +wait 40 ++forward +wait 15 +-forward +getpos
 ```
 
 To put the test map where the engine finds it:
 
 ```bat
-python tools/make_test_bsp.py test_assets
+python tools/make_test_bsp.py test_assets --second-map test_box2
 copy test_assets\test_box.bsp oldsrc\x64\Release\valve\maps\
+copy test_assets\test_box2.bsp oldsrc\x64\Release\valve\maps\
 copy test_assets\oldsrc_test.wad oldsrc\x64\Release\valve\
 xcopy /s /i test_assets\gfx oldsrc\x64\Release\valve\gfx
 xcopy /s /i test_assets\models oldsrc\x64\Release\valve\models

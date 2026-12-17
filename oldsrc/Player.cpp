@@ -1,5 +1,6 @@
 #include "Player.h"
 #include "Camera.h"
+#include "ChangeLevel.h"
 #include "Console.h"
 #include "Cvar.h"
 #include "EntityWorld.h"
@@ -53,6 +54,10 @@ namespace
 	// Owner of what the player stands on after the last command (0 in the air or on nothing
 	// that has one), so a mover knows it carries the player
 	uint32_t g_groundOwner = 0;
+	// What Player_SaveForLevelChange kept for Player_RestoreAfterLevelChange
+	PlayerState g_savedPlayer;
+	float g_savedAngles[3] = {};
+	bool g_savedWalking = false;
 
 	float Value(const Cvar* cvar, float fallback)
 	{
@@ -224,6 +229,10 @@ void Player_Update(float deltaTime)
 	int commands = 0;
 	while (g_accumulator >= kCommandSeconds && commands < kMaxCommandsPerFrame)
 	{
+		// A trigger_changelevel was touched: the player leaves from where it touched it rather
+		// than walking on for the rest of a slow frame (up to kMaxCommandsPerFrame commands)
+		if (ChangeLevel_IsPending())
+			break;
 		RunCommand();
 		g_accumulator -= kCommandSeconds;
 		++commands;
@@ -241,6 +250,13 @@ void Player_UpdateEye()
 	{
 		return;
 	}
+	if (Camera_GetTeleportCount() != g_seenTeleports)
+	{
+		// The camera was put somewhere since the player was placed (a new map's
+		// info_player_start, setpos): the player is still where it was, possibly on the map
+		// before, and the next Player_Update places it under the camera instead
+		return;
+	}
 	// The eye between the last two commands, so movement looks smooth above 100 frames per second
 	const float alpha = static_cast<float>(g_accumulator / kCommandSeconds);
 	float eye[3];
@@ -253,6 +269,59 @@ void Player_UpdateEye()
 bool Player_IsWalking()
 {
 	return Map_GetCurrent() != nullptr && !g_noclip;
+}
+
+void Player_SaveForLevelChange(float outOrigin[3])
+{
+	const CameraState& camera = Camera_Get();
+	for (int i = 0; i < 3; ++i)
+		g_savedAngles[i] = camera.angles[i];
+	g_savedWalking = Player_IsWalking() && g_placed;
+	if (g_savedWalking)
+	{
+		g_savedPlayer = g_player;
+		for (int i = 0; i < 3; ++i)
+			outOrigin[i] = g_player.origin[i];
+		return;
+	}
+	g_savedPlayer = PlayerState();
+	for (int i = 0; i < 3; ++i)
+		outOrigin[i] = camera.origin[i];
+	outOrigin[2] -= PLAYER_VIEW_HEIGHT;
+}
+
+void Player_RestoreAfterLevelChange(const float origin[3])
+{
+	if (!Map_GetCurrent())
+		return;
+	if (!g_savedWalking)
+	{
+		// Flying (or not placed yet): only the eye and the view carry over
+		const float eye[3] = { origin[0], origin[1], origin[2] + PLAYER_VIEW_HEIGHT };
+		Camera_Set(eye, g_savedAngles);
+		return;
+	}
+	g_player = g_savedPlayer;
+	for (int i = 0; i < 3; ++i)
+		g_player.origin[i] = origin[i];
+	// Solids are numbered per map: what the player stood on is gone, the next move finds the ground
+	g_player.groundSolid = -1;
+	if (!PlayerMove_TestPosition(g_player, g_world, g_player.origin) && !PlayerMove_Unstick(g_player, g_world))
+		Log_Printf(LogLevel::Warning, "The player arrived inside solid at %.1f %.1f %.1f (the two maps' landmarks do not line up; noclip gets it out)",
+			g_player.origin[0], g_player.origin[1], g_player.origin[2]);
+	for (int i = 0; i < 3; ++i)
+		g_previousOrigin[i] = g_player.origin[i];
+	g_previousViewHeight = g_player.viewHeight;
+	g_accumulator = 0.0;
+	g_placed = true;
+	g_groundOwner = 0;
+	g_touchedSolids.clear();
+	const float eye[3] = { g_player.origin[0], g_player.origin[1], g_player.origin[2] + g_player.viewHeight };
+	Camera_Set(eye, g_savedAngles);
+	// Camera_Set counts as a teleport, which would place the player afresh under the eye and
+	// lose its velocity and crouch
+	g_seenTeleports = Camera_GetTeleportCount();
+	SyncEntity();
 }
 
 bool Player_PushedBy(const CollisionSolid& solid, const float move[3], const float amove[3])

@@ -1,4 +1,5 @@
 #include "Entity.h"
+#include "EntityDefaults.h"
 #include "Fgd.h"
 
 #include <algorithm>
@@ -199,6 +200,8 @@ namespace
 		fresh.keyValues = std::move(entity.keyValues);
 		fresh.fgdDefaults = entity.fgdDefaults;
 		fresh.fgdFirstDefault = entity.fgdFirstDefault;
+		fresh.classDefaults = entity.classDefaults;
+		fresh.classFirstDefault = entity.classFirstDefault;
 		fresh.renderHandle = entity.renderHandle;
 		fresh.renderModel = std::move(entity.renderModel);
 		fresh.renderFailed = entity.renderFailed;
@@ -378,6 +381,50 @@ namespace
 		}
 	}
 
+	// What the map and the FGD still leave out, from the class defaults: the model Half-Life's
+	// game code sets in Spawn() and its box. After the FGD, so the order is the map's keys, the
+	// FGD, then the game's entry or the built-in one.
+	void ApplyClassDefaults(Entity& entity)
+	{
+		EntityClassDefaults defaults;
+		const std::string* model = Entity_FindKey(entity, "model");
+		if (!EntityDefaults_Find(entity.classname.c_str(), defaults, model ? model->c_str() : nullptr))
+		{
+			return;
+		}
+		entity.classFirstDefault = static_cast<int>(entity.keyValues.size());
+		auto add = [&](const char* key, const std::string& value)
+			{
+				entity.keyValues.emplace_back(key, value);
+				++entity.classDefaults;
+			};
+		if (defaults.model[0] != '\0' && !Entity_FindKey(entity, "model"))
+		{
+			add("model", defaults.model);
+		}
+		if ((defaults.flags & ENTITY_DEFAULTS_SIZE) && !Entity_FindKey(entity, "mins") && !Entity_FindKey(entity, "maxs"))
+		{
+			const float mins[3] = { defaults.mins.x, defaults.mins.y, defaults.mins.z };
+			const float maxs[3] = { defaults.maxs.x, defaults.maxs.y, defaults.maxs.z };
+			add("mins", FormatVector(mins));
+			add("maxs", FormatVector(maxs));
+		}
+	}
+
+	// The keys ApplyClassDefaults added go, so it can add the ones of the entry in use now
+	void RemoveClassDefaults(Entity& entity)
+	{
+		const size_t first = static_cast<size_t>(entity.classFirstDefault);
+		const size_t count = static_cast<size_t>(entity.classDefaults);
+		if (count > 0 && first + count <= entity.keyValues.size())
+		{
+			entity.keyValues.erase(entity.keyValues.begin() + static_cast<std::ptrdiff_t>(first),
+				entity.keyValues.begin() + static_cast<std::ptrdiff_t>(first + count));
+		}
+		entity.classDefaults = 0;
+		entity.classFirstDefault = 0;
+	}
+
 	void CallSpawn(Entity& entity)
 	{
 		ClassRegistry& registry = Registry();
@@ -397,6 +444,12 @@ namespace
 		if (engine != registry.engine.end())
 		{
 			engine->second(entity);
+			return;
+		}
+		EntityClassDefaults defaults;
+		if (EntityDefaults_Find(entity.classname.c_str(), defaults))
+		{
+			Entity_SpawnWithDefaults(entity, defaults);
 			return;
 		}
 		SpawnGeneric(entity);
@@ -672,6 +725,7 @@ Entity* Entity_SpawnFromKeys(const EntityKeyValues& keys)
 	}
 	entity->keyValues = keys;
 	ApplyFgdDefaults(*entity);
+	ApplyClassDefaults(*entity);
 	ApplyKeys(*entity);
 	CallSpawn(*entity);
 	return entity;
@@ -1192,6 +1246,25 @@ namespace
 {
 	// absmin/absmax find the triggers near the toucher (with the one-unit margin of the bounds);
 	// boxMins/boxMaxs are the toucher's own box, tested against the shape of a trigger brush
+	bool TriggerHasBox(const Entity& trigger, const float absmin[3], const float absmax[3], const float boxMins[3], const float boxMaxs[3])
+	{
+		if (!Entity_BoxesOverlap(absmin, absmax, trigger.absmin, trigger.absmax))
+			return false;
+		// GoldSrc's SV_TouchLinks: a trigger brush's bounding box may hold a lot of empty space
+		// (a ramp, a diagonal corridor), so the box must also be inside the brush
+		return !(trigger.modelKind == EntityModelKind::Brush && trigger.brushModel > 0 && g_host.brushModelHasBox &&
+			!g_host.brushModelHasBox(trigger.brushModel, trigger.origin, trigger.angles, boxMins, boxMaxs));
+	}
+
+	void MoverBox(const Entity& mover, float boxMins[3], float boxMaxs[3])
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			boxMins[i] = mover.origin[i] + mover.mins[i];
+			boxMaxs[i] = mover.origin[i] + mover.maxs[i];
+		}
+	}
+
 	void TouchTriggersInBox(const float absmin[3], const float absmax[3], const float boxMins[3], const float boxMaxs[3], Entity& toucher)
 	{
 		if (!toucher.used || (toucher.flags & FL_KILLME) || toucher.solid == SOLID_NOT)
@@ -1201,12 +1274,7 @@ namespace
 			Entity& trigger = g_entities[i];
 			if (!trigger.used || (trigger.flags & FL_KILLME) || trigger.solid != SOLID_TRIGGER || &trigger == &toucher)
 				continue;
-			if (!Entity_BoxesOverlap(absmin, absmax, trigger.absmin, trigger.absmax))
-				continue;
-			// GoldSrc's SV_TouchLinks: a trigger brush's bounding box may hold a lot of empty space
-			// (a ramp, a diagonal corridor), so the box must also be inside the brush
-			if (trigger.modelKind == EntityModelKind::Brush && trigger.brushModel > 0 && g_host.brushModelHasBox &&
-				!g_host.brushModelHasBox(trigger.brushModel, trigger.origin, trigger.angles, boxMins, boxMaxs))
+			if (!TriggerHasBox(trigger, absmin, absmax, boxMins, boxMaxs))
 				continue;
 			Entity_Touch(trigger, toucher);
 			if (!toucher.used || (toucher.flags & FL_KILLME))
@@ -1225,12 +1293,17 @@ void Entity_TouchTriggers(Entity& mover)
 	const float absmin[3] = { mover.absmin[0], mover.absmin[1], mover.absmin[2] };
 	const float absmax[3] = { mover.absmax[0], mover.absmax[1], mover.absmax[2] };
 	float boxMins[3], boxMaxs[3];
-	for (int i = 0; i < 3; ++i)
-	{
-		boxMins[i] = mover.origin[i] + mover.mins[i];
-		boxMaxs[i] = mover.origin[i] + mover.maxs[i];
-	}
+	MoverBox(mover, boxMins, boxMaxs);
 	TouchTriggersInBox(absmin, absmax, boxMins, boxMaxs, mover);
+}
+
+bool Entity_IsInTrigger(const Entity& trigger, const Entity& mover)
+{
+	if (!trigger.used || !mover.used)
+		return false;
+	float boxMins[3], boxMaxs[3];
+	MoverBox(mover, boxMins, boxMaxs);
+	return TriggerHasBox(trigger, mover.absmin, mover.absmax, boxMins, boxMaxs);
 }
 
 void Entity_UseTargets(Entity& self, Entity* activator, int useType, float value)
@@ -1367,7 +1440,13 @@ bool Entity_HasClass(const char* classname)
 		return false;
 	const std::string lower = ToLower(classname);
 	const ClassRegistry& registry = Registry();
-	return registry.game.count(lower) != 0 || registry.engine.count(lower) != 0;
+	EntityClassDefaults defaults;
+	return registry.game.count(lower) != 0 || registry.engine.count(lower) != 0 || EntityDefaults_Find(classname, defaults);
+}
+
+bool Entity_HasEngineClass(const char* classname)
+{
+	return classname && Registry().engine.count(ToLower(classname)) != 0;
 }
 
 bool Entity_IsGameClass(const char* classname)
@@ -1390,6 +1469,7 @@ void Entity_ForEachClass(const std::function<void(const std::string& name, bool 
 void Entity_GameUnloading()
 {
 	Registry().game.clear();
+	EntityDefaults_ClearGame();
 	for (u32 i = 0; i < g_count; ++i)
 	{
 		Entity& entity = g_entities[i];
@@ -1436,12 +1516,19 @@ void Entity_GameLoaded()
 		}
 	}
 	// Only what was there before the reload, by handle: what the spawns below make is new and
-	// already spawned, even when it lands in a slot below the last one listed here
+	// already spawned, even when it lands in a slot below the last one listed here. Entities the
+	// engine spawned from class defaults come too: the new game.dll may give their class another
+	// model, box or animation, or none at all.
 	std::vector<EntityHandle> respawn;
+	EntityClassDefaults defaults;
 	for (u32 i = 0; i < count; ++i)
 	{
 		const Entity& entity = g_entities[i];
-		if (entity.used && !(entity.flags & FL_KILLME) && entity.gameClass)
+		if (!entity.used || (entity.flags & FL_KILLME))
+			continue;
+		const bool fromDefaults = !Entity_HasEngineClass(entity.classname.c_str()) &&
+			(entity.classDefaults > 0 || Entity_SpawnedWithDefaults(entity) || EntityDefaults_Find(entity.classname.c_str(), defaults));
+		if (entity.gameClass || fromDefaults)
 			respawn.push_back(entity.Handle());
 	}
 	for (const EntityHandle handle : respawn)
@@ -1449,8 +1536,11 @@ void Entity_GameLoaded()
 		Entity* entity = Entity_FromHandle(handle);
 		if (!entity || (entity->flags & FL_KILLME))
 			continue;
-		// From the keys again: the old game's state went with its dll
+		// From the keys again: the old game's state went with its dll, and so did its class
+		// defaults, whose model and box keys are replaced by the ones in use now
 		ResetFields(*entity);
+		RemoveClassDefaults(*entity);
+		ApplyClassDefaults(*entity);
 		ApplyKeys(*entity);
 		CallSpawn(*entity);
 	}

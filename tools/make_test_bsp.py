@@ -8,7 +8,8 @@ every texture, lightmap and visibility row is generated here.
 Besides the .bsp, a plain-text manifest with the values the parser must
 reproduce (counts, face lightmap layouts, decompressed PVS rows, point
 queries) is written next to it, so the C++ test does not trust its own math.
-It also writes the cyclers' model files into models/ (copy them to valve/models/)
+It also writes the cyclers' model files, and the models the class defaults give the
+monster_scientist and the weapon_crowbar, into models/ (copy them to valve/models/)
 and oldsrc_test.wad, the WAD named in the map's worldspawn, with the
 textures the map does not embed (-0tile, -1tile and {fence), so the engine can
 draw it, plus a see-through '{grate' texture for testing alpha-tested brushes,
@@ -28,8 +29,13 @@ What the map shows, for checking the renderer:
   - two cyclers with the studio model models/oldsrc_test.mdl (see make_test_mdl.py)
     between the player start and the fence, playing its looping "rotate" sequence: the
     left one with skin 0 and body 0, the right one with skin 1 (red), body 1 (an extra
-    post) and framerate 0.5. A monster_scientist without a "model" key stands between
-    them and must not be drawn.
+    post) and framerate 0.5. Between them, a monster_scientist "sci" without a "model" key, put
+    40 units above the floor with "body" -1: the engine's class defaults give it
+    models/scientist.mdl (see make_test_mdl.py), it drops to the floor, gets one of the four
+    heads and loops its idles. A weapon_crowbar without a "model" key lies in front of the
+    player start (put 24 units up, it drops too). Walking back from the player start into the
+    trigger_once behind it fires the scripted_sequence "sci_script", which makes the scientist
+    play "wave" once.
   - entities for the entity system (see TRIGGER_ENTITIES): the first wall is a func_door,
     the fence a func_wall_toggle, and a trigger_once fires a multi_manager that hides the
     fence, shows an env_sprite and opens the door. Behind the fence: a monster_oldsrc_test
@@ -39,6 +45,7 @@ What the map shows, for checking the renderer:
     start), see COURSE below: stairs of 16-unit steps up to a landing, a ledge to jump
     onto, a low beam to crouch under, a ramp the player can walk up and a steeper one
     (normal below 0.7) that it slides down.
+  - with --second-map, a level change: see LANDMARK_NAME below.
 
 Clip hulls: the course is solid in all four hulls. Hull 0 (the render tree) splits the
 slab leaves it lies in with the brushes' own planes. Hulls 1 to 3 are built like a map
@@ -49,7 +56,7 @@ brush. See expand_brush and clip_union.
 
 Usage: python make_test_bsp.py [output_dir] [--wall-rendermode N] [--wall-renderamt N]
                                [--wall-texture NAME] [--wall-frame N] [--wall-class NAME]
-                               [--wall-angles "P Y R"] [--name NAME]
+                               [--wall-angles "P Y R"] [--name NAME] [--second-map NAME2]
     output_dir          default: tools/out
     --wall-rendermode   func_wall "rendermode" (0 normal, 2 texture, 4 solid, 5 additive), default 0
     --wall-renderamt    func_wall "renderamt" (0..255), only written with --wall-rendermode
@@ -62,6 +69,9 @@ Usage: python make_test_bsp.py [output_dir] [--wall-rendermode N] [--wall-render
     --wall-angles       "angles" of the first wall: "pitch yaw roll". The wall has no origin brush,
                         so it turns about the map origin, like any brush entity without one
     --name              file name of the map and manifest without extension, default test_box
+    --second-map        also write a second map NAME2 (for example test_box2) and link the two with
+                        info_landmark + trigger_changelevel pairs, so the player can walk from one
+                        to the other and back (see LANDMARK_NAME)
 """
 
 import argparse
@@ -127,6 +137,62 @@ TRIGGER_ENTITIES = (
     '{\n"classname" "monster_oldsrc_test"\n"origin" "-60 -64 0"\n"angles" "0 180 0"\n}\n'
     '{\n"classname" "game_spinner"\n"targetname" "spinner"\n"origin" "-60 64 0"\n"speed" "120"\n}\n'
 )
+# Entities that only have a classname, as Half-Life maps leave them: the engine's class defaults
+# give their models (models/scientist.mdl and models/w_crowbar.mdl, written by make_test_mdl.py).
+# The trigger_once behind the player start (x -376..-344) fires the scripted_sequence.
+CLASS_DEFAULT_ENTITIES = (
+    '{\n"classname" "monster_scientist"\n"targetname" "sci"\n"origin" "-232 0 40"\n"angles" "0 180 0"\n"body" "-1"\n}\n'
+    '{\n"classname" "weapon_crowbar"\n"origin" "-270 -30 24"\n"angles" "0 60 0"\n}\n'
+    '{\n"classname" "scripted_sequence"\n"targetname" "sci_script"\n"origin" "-232 0 0"\n"m_iszEntity" "sci"\n'
+    '"m_iszPlay" "wave"\n"spawnflags" "4"\n}\n'
+    '{\n"classname" "trigger_once"\n"origin" "-360 0 64"\n"mins" "-16 -128 -64"\n"maxs" "16 128 64"\n"target" "sci_script"\n}\n'
+)
+
+# Level change between the map and a second one (--second-map). The second map is the same room
+# with other entities (the first wall a func_wall in +0lava, no fence, door or trigger_once), and
+# its info_landmark stands SECOND_MAP_SHIFT units further west than the first map's, so the east
+# end of the first map lines up with the open middle of the second (west of it is the movement
+# course, where a player would arrive inside a step).
+#   first map:  landmark at x 512; walking east, the player's box reaches the trigger_changelevel
+#               (x 496..528) at origin x 480 and arrives in the second map at x 480 - 768 = -288,
+#               between its return trigger (x -416..-384) and the wall. 0.5 s later the
+#               changetarget shows the "arrived" sprite in front of it.
+#   second map: landmark at x -256; walking west, the box reaches the way back at origin x -368
+#               and arrives in the first map at x 400, west of the trigger it came through. The
+#               changetarget there shows the first map's "glow" sprite.
+# A player standing at x 352..416 of the first map maps to inside the second map's way back:
+# "changelevel <second map> box_link" from there tests that arriving inside a trigger_changelevel
+# does not bounce the player back.
+LANDMARK_NAME = "box_link"
+SECOND_MAP_SHIFT = 768
+FIRST_LANDMARK = (512, 0, 64)
+SECOND_LANDMARK = (FIRST_LANDMARK[0] - SECOND_MAP_SHIFT, 0, 64)
+SECOND_RETURN_X = -400  # centre of the second map's trigger_changelevel, 32 wide
+
+
+def changelevel_entities(landmark, trigger_x, next_map, change_target):
+    return ('{\n"classname" "info_landmark"\n"targetname" "' + LANDMARK_NAME + '"\n'
+            '"origin" "%g %g %g"\n}\n' % landmark +
+            '{\n"classname" "trigger_changelevel"\n"origin" "%g 0 64"\n"mins" "-16 -128 -64"\n"maxs" "16 128 64"\n' % trigger_x +
+            '"map" "' + next_map + '"\n"landmark" "' + LANDMARK_NAME + '"\n"changetarget" "' + change_target + '"\n'
+            '"changedelay" "0.5"\n}\n')
+
+
+def second_map_entities(first_map):
+    return (
+        '{\n"classname" "worldspawn"\n"wad" "\\oldsrc\\test\\oldsrc_test.wad"\n"skyname" "' + SKY_NAME + '"\n'
+        '"message" "Second box {test}"\n"mapversion" "220"\n}\n'
+        '{\n"classname" "info_player_start"\n"origin" "200 -80 37"\n"angle" "180"\n}\n'
+        '{\n"classname" "light"\n"origin" "0 0 100"\n"_light" "255 240 200 300"\n}\n'
+        '{\n"classname" "func_wall"\n"model" "*1"\n"rendermode" "0"\n}\n'
+        '{\n"classname" "cycler"\n"model" "models/oldsrc_test.mdl"\n"origin" "-160 -64 0"\n"angles" "0 90 0"\n'
+        '"sequence" "1"\n"skin" "1"\n}\n'
+        '{\n"classname" "env_sprite"\n"targetname" "arrived"\n"model" "test_indexalpha.spr"\n"origin" "-120 0 64"\n'
+        '"scale" "0.75"\n"rendermode" "0"\n}\n'
+        + changelevel_entities(SECOND_LANDMARK, SECOND_RETURN_X, first_map, "glow")
+    )
+
+
 # Movement course, in the west end of the room. Every brush is (name, kind, mins, maxs) where
 # kind "box" is an axis-aligned box and "ramp-x" a wedge over the box that rises from z = mins
 # at x = maxs to z = maxs at x = mins (towards -X), so it is climbed walking away from the
@@ -364,7 +430,7 @@ def box_faces(b, mins, maxs, inward, tex_for, styles_for, x_splits=None):
     return groups
 
 
-def build(wall_keys="", wall_texture="brick", wall_class="func_door"):
+def build(wall_keys="", wall_texture="brick", wall_class="func_door", second_map=None, first_map=None):
     b = Builder()
 
     # World faces, slab-split so every face stays inside one leaf and under 256 texels.
@@ -552,9 +618,13 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_door"):
         '"sequence" "1"\n}\n'
         '{\n"classname" "cycler"\n"model" "models/oldsrc_test.mdl"\n"origin" "-232 48 0"\n"angles" "0 180 0"\n'
         '"sequence" "1"\n"skin" "1"\n"body" "1"\n"framerate" "0.5"\n}\n'
-        '{\n"classname" "monster_scientist"\n"origin" "-232 0 0"\n"angles" "0 180 0"\n}\n'
+        + CLASS_DEFAULT_ENTITIES
         + TRIGGER_ENTITIES
     )
+    if second_map:
+        entities += changelevel_entities(FIRST_LANDMARK, FIRST_LANDMARK[0], second_map, "arrived")
+    if first_map:
+        entities = second_map_entities(first_map)
 
     return b, dict(entities=entities, visibility=bytes(visibility), models=models, pvs_rows=pvs_rows,
                    wall_leaves=wall_leaves)
@@ -995,12 +1065,14 @@ def write_sky(out_dir):
     return paths
 
 
-def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall_class="func_door"):
+def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall_class="func_door",
+          second_map=None, first_map=None):
+    """first_map: this is the second map of a level change pair, leading back to first_map."""
     if wall_texture not in TEX_INDEX:
         # An extra texture slot that only stores the name: the pixels come from the WAD
         TEXTURES.append((wall_texture, 64, 64, False))
         TEX_INDEX[wall_texture] = len(TEXTURES) - 1
-    b, extra = build(wall_keys, wall_texture, wall_class)
+    b, extra = build(wall_keys, wall_texture, wall_class, second_map, first_map)
     tex_lump, tex_offsets, tex_checksums = textures_lump()
 
     lumps = [b""] * 15
@@ -1132,6 +1204,7 @@ def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall
     wad_path = write_test_wad(out_dir)
     sky_paths = write_sky(out_dir)
     make_test_mdl.write_show_model(out_dir)
+    make_test_mdl.write_class_default_models(out_dir)
     # The entity definitions the map was made with: the engine loads every .fgd in the game folder
     shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oldsrc_test.fgd"),
                     os.path.join(out_dir, "oldsrc_test.fgd"))
@@ -1149,6 +1222,7 @@ if __name__ == "__main__":
     parser.add_argument("--wall-class", default="func_door")
     parser.add_argument("--wall-angles", default=None)
     parser.add_argument("--name", default="test_box")
+    parser.add_argument("--second-map", default=None)
     args = parser.parse_args()
     keys = ""
     if args.wall_rendermode is not None:
@@ -1157,4 +1231,6 @@ if __name__ == "__main__":
         keys = (keys or '"rendermode" "0"\n') + f'"frame" "{args.wall_frame}"\n'
     if args.wall_angles is not None:
         keys = (keys or '"rendermode" "0"\n') + f'"angles" "{args.wall_angles}"\n'
-    write(args.output_dir, args.name, keys, args.wall_texture, args.wall_class)
+    write(args.output_dir, args.name, keys, args.wall_texture, args.wall_class, args.second_map)
+    if args.second_map:
+        write(args.output_dir, args.second_map, wall_texture="+0lava", wall_class="func_wall", first_map=args.name)

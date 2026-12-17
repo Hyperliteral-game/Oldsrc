@@ -59,6 +59,10 @@
 	framerate(string) : "Animation speed" : "1"
 ]
 
+@PointClass base(Targetname) size(-8 -8 -8, 8 8 8) color(255 0 0) = info_landmark :
+	"Level change reference: the player keeps its offset from the landmark of the same name " +
+	"in the next map, so the two maps should share the geometry around it" []
+
 @PointClass base(Targetname, Angles) studio() = game_spinner : "A model the game turns (game.dll class)"
 [
 	model(studio) : "Model" : "models/oldsrc_test.mdl"
@@ -112,6 +116,15 @@
 		32 : "Toggle" : 0
 		256 : "Use only" : 0
 	]
+]
+
+@SolidClass base(Targetname, Target) = trigger_changelevel : "Goes to another map when the player walks in, or when used if named"
+[
+	map(string) : "Next map (name without maps/ and .bsp)"
+	landmark(target_destination) : "Landmark (an info_landmark of this name in both maps)"
+	changetarget(target_destination) : "Fired on the next map after arriving"
+	changedelay(string) : "Seconds before changetarget fires" : "0"
+	spawnflags(flags) = [ 2 : "Use only" : 0 ]
 ]
 
 @SolidClass base(Target) = trigger_once : "Fires its target once when the player walks in" []

@@ -64,12 +64,19 @@ void Map_RegisterCommands(Console& console);
 
 // Loads maps/<name>.bsp through the file system, spawns its entities, mounts the WADs its
 // worldspawn names, builds the renderer's data and puts the camera at info_player_start. A map
-// that is missing or does not parse leaves the current one running.
+// that is missing or does not parse leaves the current one running; one whose renderer data
+// cannot be built fails after the current one was unloaded, leaving no map.
 bool Map_Load(const char* name);
 void Map_Unload();
 
 // nullptr when no map is loaded
 const MapData* Map_GetCurrent();
+// Goes up whenever a map is loaded or unloaded, so something kept from one map (a queued level
+// change, the frame clock) can tell that the map it belonged to is gone, even if it had the same name
+unsigned Map_GetChangeCount();
+
+// The map name in "maps/foo.bsp", "foo.bsp" or "foo": "foo"
+std::string Map_BaseName(const char* name);
 
 // Brightness of every light style (index 0..255) at a time in seconds, as the factor the
 // lightmap of that style is scaled by: about 1 for normal ('m'), 0 for dark ('a'). The style

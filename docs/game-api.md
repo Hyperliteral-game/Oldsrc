@@ -56,6 +56,13 @@ with `GetProcAddress`. If any is missing, the DLL is refused.
 | `void Game_Render(float alpha)` | `GameRenderFunc` | Once per rendered frame. `alpha` is the fraction of a tick since the last update. |
 | `void Game_Shutdown()` | `GameShutdownFunc` | Before the DLL is unloaded (engine exit or hot reload). |
 
+One export is optional. The engine looks it up the same way and simply does not call it when it
+is missing:
+
+| Export | Typedef | When it is called |
+|--------|---------|-------------------|
+| `void Game_LevelChanged(const char* previousMap, const char* map, const char* landmark)` | `GameLevelChangedFunc` | After a level change (`trigger_changelevel`, `changelevel`, `ChangeLevel_a`) loaded the new map and placed the player, before the first tick on it. `landmark` is the landmark the player arrived by, `""` when it started at `info_player_start`. `map` is `""` when the new map failed after the old one was already unloaded (its renderer data could not be built): no map is loaded and every entity handle is stale. Never `nullptr`. Not called for the `map` command. |
+
 ### Frame order and timing
 
 The values come from `oldsrc/FrameTiming.h` and the main loop in `oldsrc/main.cpp`:
@@ -73,10 +80,13 @@ Per frame, in this order:
 2. `GameHost_Poll` checks `Game.dll` for a new build (see [Hot reload](#hot-reload)).
 3. For each whole tick: `EntityWorld_Tick(dt)` (map entities move and think), then
    `Game_Update(dt)`.
-4. Sounds are updated.
-5. If the window is minimised, rendering is skipped, so `Game_Render` is not called. Ticks
+4. A level change asked for during the frame happens (`ChangeLevel_RunPending`, see
+   [Level changes](#level-changes)): the new map loads, the player is placed and
+   `Game_LevelChanged` runs.
+5. Sounds are updated.
+6. If the window is minimised, rendering is skipped, so `Game_Render` is not called. Ticks
    keep running.
-6. The map is drawn, then `Game_Render(alpha)` with
+7. The map is drawn, then `Game_Render(alpha)` with
    `alpha = tickAccumulator / kGameTickSeconds`, then the console on top.
 
 Draw calls (`DrawTexture_a`, `DrawSprite_a`) are only valid inside `Game_Render`.
@@ -84,7 +94,7 @@ Draw calls (`DrawTexture_a`, `DrawSprite_a`) are only valid inside `Game_Render`
 ## Version and size handshake
 
 ```cpp
-constexpr u32 ENGINE_API_VERSION = 9;
+constexpr u32 ENGINE_API_VERSION = 11;
 
 struct GameInfo
 {
@@ -101,7 +111,7 @@ static_assert(sizeof(GameInfo) == 8, "...");
    with `sizeof(EngineAPI)`.
 3. If either differs, log both versions and sizes and refuse the DLL.
 4. Resolve `Game_Init`, `Game_Update`, `Game_Render`, `Game_Shutdown`. If one is missing,
-   refuse the DLL.
+   refuse the DLL. Then look up the optional `Game_LevelChanged`.
 
 The size check catches a layout change that forgot the version bump.
 
@@ -110,7 +120,9 @@ Rules for changing the API:
 - Bump `ENGINE_API_VERSION` whenever `EngineAPI` or the game exports change shape.
 - Two branches that each bump it must not merge on the same number. The branch merged second
   takes the next value. (History in the header: 7 added entities on one branch and traces on
-  another, 8 has both, 9 added `TraceInfo::hitEntity`.)
+  another, 8 has both, 9 added `TraceInfo::hitEntity`, 10 added `ChangeLevel_a` and the
+  optional `Game_LevelChanged` export, 11 added `SetEntityClassDefaults_a` and
+  `GetEntityClassDefaults_a`.)
 - `GameInfo` must never change. The engine calls `GetGameInfo` before it knows the game's
   version, so a larger `GameInfo` in a newer DLL would write past an older engine's copy. New
   data goes into `EngineAPI` or into a new export behind the version check.
@@ -119,7 +131,7 @@ Rules for changing the API:
 
 ## EngineAPI functions
 
-`EngineAPI` has 64 function pointers. They are listed below in struct order, grouped by area.
+`EngineAPI` has 67 function pointers. They are listed below in struct order, grouped by area.
 
 ### Global and logging
 
@@ -402,6 +414,46 @@ A hull's box is centred on the traced position.
 | `hitEntity` | `EntityHandle` | `worldspawn` for the world, `INVALID_HANDLE` for nothing. |
 | `hitModel` | `i32` | Brush model hit (`"*N"` is N, the world 0), -1 for nothing. |
 
+### Level changes
+
+| Field | Signature | Description |
+|-------|-----------|-------------|
+| `ChangeLevel_a` | `bool (const char* map, const char* landmark)` | Goes to `maps/<map>.bsp` as `trigger_changelevel` does, keeping the player's offset from the `info_landmark` named `landmark` (in both maps), its view angles, velocity and crouch. `landmark` may be `nullptr` or `""`: the player starts at `info_player_start`. Returns `false` (and logs why) when no map is loaded, `map` is empty or not found, or another change is already waiting. |
+
+The change is only queued. It happens at the end of the frame's ticks, so it is safe to call
+from a think, touch or use callback; the rest of the current tick still runs on the old map.
+Every entity of the old map is freed by it, so entity handles kept from before are stale
+afterwards (refused, as any stale handle). `Game_LevelChanged` tells the game when the new map
+is in place. Only the player moves to the new map; see [entities.md](entities.md#level-changes)
+for the details and what GoldSrc does that this does not.
+
+### Class defaults
+
+The model, box and spawn behaviour the engine gives a classname a map leaves without a model
+(Half-Life's monsters, items and weapons). See
+[entities.md](entities.md#class-defaults-monsters-items-and-weapons) for the precedence, the
+built-in table and how such entities spawn.
+
+| Field | Signature | Description |
+|-------|-----------|-------------|
+| `SetEntityClassDefaults_a` | `bool (const char* classname, const EntityClassDefaults* defaults)` | Replaces the built-in entry of `classname` (case-insensitive) or adds a class. `nullptr` removes the game's entry, so the built-in one, if any, is used again. Entities spawned afterwards use it. `false` for an empty classname. The strings are cut at their array size. Every entry the game set is forgotten when `Game.dll` unloads. |
+| `GetEntityClassDefaults_a` | `bool (const char* classname, EntityClassDefaults* outDefaults)` | Copies the entry in use: the game's, else the built-in one. `false` when there is none or `outDefaults` is `nullptr`. A built-in box that depends on the map's model (`monster_generic`) is given as the box for any model other than `models/player.mdl`. |
+
+| `EntityClassDefaults` field | Type | Meaning |
+| --- | --- | --- |
+| `model` | `char[64]` | Model path given as the `model` key. `""` leaves it to the map (`monster_generic`). |
+| `mins`, `maxs` | `Vec3f` | The box, relative to the origin, given as `mins`/`maxs` when `ENTITY_DEFAULTS_SIZE` is set. |
+| `flags` | `u32` | `ENTITY_DEFAULTS_MONSTER` (1): a monster (`FL_MONSTER`, `SOLID_SLIDEBOX`, idle by activity); without it an item (`SOLID_TRIGGER`, playing sequence 0 or the one given). `ENTITY_DEFAULTS_SIZE` (2): `mins`/`maxs` are given. `ENTITY_DEFAULTS_NO_DROP` (4): flies, swims or hangs, so it does not drop to the floor. `ENTITY_DEFAULTS_FROZEN` (8): `framerate` 0, holding the first frame of its sequence (corpses, items, weapons). `ENTITY_DEFAULTS_SCIENTIST_SKIN` (16): skin 1 with body 2 (Luther's head), else skin 0. |
+| `body` | `i32` | 0 or more replaces the map's `body`; -1 keeps it. |
+| `randomBodies` | `i32` | More than 0: a map `body` of -1 picks one of 0 .. `randomBodies` - 1. |
+| `sequence` | `i32` | 0 or more: always this sequence instead of an idle. -1 otherwise. |
+| `sequenceNames` | `char[128]` | A fixed sequence by name instead of an idle. Several names separated by commas: the entity's `pose` key picks one. `name+N`: that sequence or one of the N after it, picked per entity. `""` picks an idle. |
+
+Only an entity with no game or engine class is spawned by the class defaults. A game class for
+the same name gets the entry's `model`, `mins` and `maxs` as keys and does the rest itself.
+After a hot reload, entities that got keys from an entry or were spawned by the class
+defaults are spawned again with the new game's entries.
+
 ## Other declarations in api.h
 
 ```cpp
@@ -468,7 +520,8 @@ Rules for game code:
   the spawn function read it back: after a reload the entity is spawned again from its keys.
   The `game_spinner` class in `Game/entities.cpp` keeps its on/off state in its own `spinning`
   key, but its spawn function sets that key to `1`, so a reload starts it turning again.
-- Entity handles stay valid across a reload (entities live in the engine). Texture, sprite and
+- Entity handles stay valid across a reload (entities live in the engine), but not across a
+  level change or a `map` command, which free every entity. Texture, sprite and
   model handles do not, because the engine frees them. Sound handles do.
 - Re-registering a cvar keeps its current value, so console changes survive a reload.
 
