@@ -85,4 +85,12 @@ void InitializeEngineAPI()
 	eng.GetCvarInt_a = Cvar_GetIntForGame;
 	eng.GetCvarBool_a = Cvar_GetBoolForGame;
 	eng.GetCvarString_a = Cvar_GetStringForGame;
+
+	/*
+	Sound
+	*/
+	eng.PrecacheSound_a = Sound_PrecacheForGame;
+	eng.EmitSound_a = Sound_EmitForGame;
+	eng.StopSound_a = Sound_StopForGame;
+	eng.SetListener_a = Sound_SetListener;
 }

@@ -180,6 +180,7 @@
     <ClCompile Include="Texture.cpp" />
     <ClCompile Include="Tga.cpp" />
     <ClCompile Include="WadGS.cpp" />
+    <ClCompile Include="WavGS.cpp" />
     <ClCompile Include="WadManager.cpp" />
     <ClCompile Include="Utils.cpp" />
     <ClCompile Include="vendor\imgui\backends\imgui_impl_dx11.cpp" />
@@ -209,12 +210,16 @@
     <ClInclude Include="MdlGS.h" />
     <ClInclude Include="Render2D.h" />
     <ClInclude Include="Screenshot.h" />
+    <ClInclude Include="Sound.h" />
+    <ClInclude Include="SoundSpatial.h" />
     <ClInclude Include="SprGS.h" />
     <ClInclude Include="StudioModel.h" />
     <ClInclude Include="Texture.h" />
     <ClInclude Include="Tga.h" />
     <ClInclude Include="WadGS.h" />
     <ClInclude Include="WadManager.h" />
+    <ClInclude Include="WavGS.h" />
+    <ClInclude Include="vendor\miniaudio\miniaudio.h" />
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="SpritePS.hlsl">

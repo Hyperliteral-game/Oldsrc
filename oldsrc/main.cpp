@@ -12,6 +12,7 @@
 #include "Render2D.h"
 #include "FrameTiming.h"
 #include "Screenshot.h"
+#include "Sound.h"
 #include "WadManager.h"
 #include <defines.h>
 #include <windows.h>
@@ -242,9 +243,17 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		Studio_RegisterCommands(*app.console);
 	}
 
+	Sound_Init(lpCmdLine);
+	if (app.console)
+	{
+		Sound_RegisterCommands(*app.console);
+	}
+
 	if (!Render2D_Init(app))
 	{
 		LogError("Failed to initialize the 2D renderer!");
+		// The output's mixer thread runs code in this dll, which the launcher unloads after Entry returns
+		Sound_Shutdown();
 		ShutdownApp(app);
 		return 1;
 	}
@@ -376,6 +385,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			// Too far behind: drop the backlog (keeping the phase) instead of spiralling
 			tickAccumulator = fmod(tickAccumulator, kGameTickSeconds);
 		}
+
+		// After the game ran, so sounds it started or moved this frame are spatialised already
+		Sound_Update();
 
 		if (minimised)
 		{

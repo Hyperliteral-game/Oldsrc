@@ -21,6 +21,7 @@ namespace
 	// sprite format and WAD texture can be checked without rebuilding the game
 	TextureHandle g_backgroundTexture = INVALID_HANDLE;
 	TextureHandle g_wadTexture = INVALID_HANDLE;
+	SoundChannelHandle g_soundChannel = INVALID_HANDLE;
 
 	// A studio model the game places in the world (game_model) and turns around its up axis
 	ModelHandle g_model = INVALID_HANDLE;
@@ -332,6 +333,7 @@ void RenderTriangle(float alpha)
 
 void ShutdownTriangle()
 {
+	StopGameSound();
 	FreeSprite();
 	FreeModel();
 	if (g_backgroundTexture != INVALID_HANDLE)
