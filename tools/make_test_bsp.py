@@ -8,7 +8,8 @@ every texture, lightmap and visibility row is generated here.
 Besides the .bsp, a plain-text manifest with the values the parser must
 reproduce (counts, face lightmap layouts, decompressed PVS rows, point
 queries) is written next to it, so the C++ test does not trust its own math.
-It also writes the cyclers' model files into models/ (copy them to valve/models/)
+It also writes the cyclers' model files, and the models the class defaults give the
+monster_scientist and the weapon_crowbar, into models/ (copy them to valve/models/)
 and oldsrc_test.wad, the WAD named in the map's worldspawn, with the
 textures the map does not embed (-0tile, -1tile and {fence), so the engine can
 draw it, plus a see-through '{grate' texture for testing alpha-tested brushes,
@@ -28,8 +29,13 @@ What the map shows, for checking the renderer:
   - two cyclers with the studio model models/oldsrc_test.mdl (see make_test_mdl.py)
     between the player start and the fence, playing its looping "rotate" sequence: the
     left one with skin 0 and body 0, the right one with skin 1 (red), body 1 (an extra
-    post) and framerate 0.5. A monster_scientist without a "model" key stands between
-    them and must not be drawn.
+    post) and framerate 0.5. Between them, a monster_scientist "sci" without a "model" key, put
+    40 units above the floor with "body" -1: the engine's class defaults give it
+    models/scientist.mdl (see make_test_mdl.py), it drops to the floor, gets one of the four
+    heads and loops its idles. A weapon_crowbar without a "model" key lies in front of the
+    player start (put 24 units up, it drops too). Walking back from the player start into the
+    trigger_once behind it fires the scripted_sequence "sci_script", which makes the scientist
+    play "wave" once.
   - entities for the entity system (see TRIGGER_ENTITIES): the first wall is a func_door,
     the fence a func_wall_toggle, and a trigger_once fires a multi_manager that hides the
     fence, shows an env_sprite and opens the door. Behind the fence: a monster_oldsrc_test
@@ -131,6 +137,17 @@ TRIGGER_ENTITIES = (
     '{\n"classname" "monster_oldsrc_test"\n"origin" "-60 -64 0"\n"angles" "0 180 0"\n}\n'
     '{\n"classname" "game_spinner"\n"targetname" "spinner"\n"origin" "-60 64 0"\n"speed" "120"\n}\n'
 )
+# Entities that only have a classname, as Half-Life maps leave them: the engine's class defaults
+# give their models (models/scientist.mdl and models/w_crowbar.mdl, written by make_test_mdl.py).
+# The trigger_once behind the player start (x -376..-344) fires the scripted_sequence.
+CLASS_DEFAULT_ENTITIES = (
+    '{\n"classname" "monster_scientist"\n"targetname" "sci"\n"origin" "-232 0 40"\n"angles" "0 180 0"\n"body" "-1"\n}\n'
+    '{\n"classname" "weapon_crowbar"\n"origin" "-270 -30 24"\n"angles" "0 60 0"\n}\n'
+    '{\n"classname" "scripted_sequence"\n"targetname" "sci_script"\n"origin" "-232 0 0"\n"m_iszEntity" "sci"\n'
+    '"m_iszPlay" "wave"\n"spawnflags" "4"\n}\n'
+    '{\n"classname" "trigger_once"\n"origin" "-360 0 64"\n"mins" "-16 -128 -64"\n"maxs" "16 128 64"\n"target" "sci_script"\n}\n'
+)
+
 # Level change between the map and a second one (--second-map). The second map is the same room
 # with other entities (the first wall a func_wall in +0lava, no fence, door or trigger_once), and
 # its info_landmark stands SECOND_MAP_SHIFT units further west than the first map's, so the east
@@ -601,7 +618,7 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_door", second_map
         '"sequence" "1"\n}\n'
         '{\n"classname" "cycler"\n"model" "models/oldsrc_test.mdl"\n"origin" "-232 48 0"\n"angles" "0 180 0"\n'
         '"sequence" "1"\n"skin" "1"\n"body" "1"\n"framerate" "0.5"\n}\n'
-        '{\n"classname" "monster_scientist"\n"origin" "-232 0 0"\n"angles" "0 180 0"\n}\n'
+        + CLASS_DEFAULT_ENTITIES
         + TRIGGER_ENTITIES
     )
     if second_map:
@@ -1187,6 +1204,7 @@ def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall
     wad_path = write_test_wad(out_dir)
     sky_paths = write_sky(out_dir)
     make_test_mdl.write_show_model(out_dir)
+    make_test_mdl.write_class_default_models(out_dir)
     # The entity definitions the map was made with: the engine loads every .fgd in the game folder
     shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oldsrc_test.fgd"),
                     os.path.join(out_dir, "oldsrc_test.fgd"))

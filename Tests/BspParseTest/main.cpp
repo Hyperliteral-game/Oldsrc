@@ -244,11 +244,12 @@ namespace
 
 	void CheckEntities(const BspFile& bsp)
 	{
-		// The ten below, then the entity system's trigger, multi_manager, relay, two sprites,
-		// FGD monster and game_spinner. A map written with --second-map has an info_landmark and
-		// a trigger_changelevel after them.
-		const bool linked = bsp.entities.size() == 19;
-		if (bsp.entities.size() != 17 && !linked)
+		// The ten below, the class default ones (crowbar, scripted_sequence and its trigger), then
+		// the entity system's trigger, multi_manager, relay, two sprites, FGD monster and
+		// game_spinner. A map written with --second-map has an info_landmark and a
+		// trigger_changelevel after them.
+		const bool linked = bsp.entities.size() == 22;
+		if (bsp.entities.size() != 20 && !linked)
 		{
 			Check(false, "entity count");
 			return;
@@ -274,16 +275,22 @@ namespace
 			equals(bsp.entities[7], "sequence", "1"), "cycler");
 		Check(equals(bsp.entities[8], "skin", "1") && equals(bsp.entities[8], "body", "1") && equals(bsp.entities[8], "framerate", "0.5"),
 			"second cycler");
-		Check(equals(bsp.entities[9], "classname", "monster_scientist") && bsp.entities[9].Find("model") == nullptr, "monster without a model");
-		Check(equals(bsp.entities[10], "classname", "trigger_once") && equals(bsp.entities[10], "target", "mm"), "trigger_once");
-		Check(equals(bsp.entities[15], "classname", "monster_oldsrc_test") && bsp.entities[15].Find("model") == nullptr,
+		Check(equals(bsp.entities[9], "classname", "monster_scientist") && bsp.entities[9].Find("model") == nullptr &&
+			equals(bsp.entities[9], "body", "-1"), "monster without a model");
+		Check(equals(bsp.entities[10], "classname", "weapon_crowbar") && bsp.entities[10].Find("model") == nullptr, "weapon without a model");
+		Check(equals(bsp.entities[11], "classname", "scripted_sequence") && equals(bsp.entities[11], "m_iszEntity", "sci") &&
+			equals(bsp.entities[11], "m_iszPlay", "wave"), "scripted_sequence");
+		Check(equals(bsp.entities[12], "classname", "trigger_once") && equals(bsp.entities[12], "target", "sci_script"),
+			"trigger_once of the scripted_sequence");
+		Check(equals(bsp.entities[13], "classname", "trigger_once") && equals(bsp.entities[13], "target", "mm"), "trigger_once");
+		Check(equals(bsp.entities[18], "classname", "monster_oldsrc_test") && bsp.entities[18].Find("model") == nullptr,
 			"FGD monster without a model");
-		Check(equals(bsp.entities[16], "classname", "game_spinner"), "game_spinner");
+		Check(equals(bsp.entities[19], "classname", "game_spinner"), "game_spinner");
 		if (linked)
 		{
-			Check(equals(bsp.entities[17], "classname", "info_landmark") && equals(bsp.entities[17], "targetname", "box_link"), "info_landmark");
-			Check(equals(bsp.entities[18], "classname", "trigger_changelevel") && equals(bsp.entities[18], "landmark", "box_link") &&
-				bsp.entities[18].Find("map") != nullptr, "trigger_changelevel");
+			Check(equals(bsp.entities[20], "classname", "info_landmark") && equals(bsp.entities[20], "targetname", "box_link"), "info_landmark");
+			Check(equals(bsp.entities[21], "classname", "trigger_changelevel") && equals(bsp.entities[21], "landmark", "box_link") &&
+				bsp.entities[21].Find("map") != nullptr, "trigger_changelevel");
 		}
 
 		// Tokenizer edge cases that the map does not contain.
