@@ -33,10 +33,12 @@ namespace
 	constexpr Box kOspreyHull = { { -400, -400, -100 }, { 400, 400, 32 } };
 	constexpr Box kBarnacleHull = { { -16, -16, -32 }, { 16, 16, 0 } };
 	constexpr Box kItemHull = { { -16, -16, 0 }, { 16, 16, 16 } }; // CItem and CBasePlayerAmmo
+	constexpr Box kAirtankHull = { { -16, -16, 0 }, { 16, 16, 36 } };
 
 	constexpr u32 kMonster = ENTITY_DEFAULTS_MONSTER;
 	constexpr u32 kFloating = ENTITY_DEFAULTS_MONSTER | ENTITY_DEFAULTS_NO_DROP;
 	constexpr u32 kItem = 0;
+	constexpr u32 kFloatingItem = ENTITY_DEFAULTS_NO_DROP;
 
 	// The scientist's four heads (NUM_SCIENTIST_HEADS); "body" -1 picks one at random
 	constexpr int kScientistHeads = 4;
@@ -142,7 +144,8 @@ namespace
 		{ "item_longjump", "models/w_longjump.mdl", kItem, &kItemHull },
 		{ "item_security", "models/w_security.mdl", kItem, &kItemHull },
 		{ "item_antidote", "models/w_antidote.mdl", kItem, &kItemHull },
-		{ "item_airtank", "models/w_oxygen.mdl", kItem },
+		// Flies (MOVETYPE_FLY) where the mapper put it, on a wall or under water
+		{ "item_airtank", "models/w_oxygen.mdl", kFloatingItem, &kAirtankHull },
 		{ "item_sodacan", "models/can.mdl", kItem },
 	};
 
