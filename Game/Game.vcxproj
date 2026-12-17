@@ -40,7 +40,7 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
-    <ConfigurationType>Application</ConfigurationType>
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
     <PlatformToolset>v143</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
@@ -102,17 +102,13 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>..\oldsrc\vendor\glfw\include\;..\oldsrc\vendor\imgui\backends;..\oldsrc\vendor\imgui\;..\shared;ShadersH;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\oldsrc\vendor\glfw\include\;..\oldsrc\vendor\imgui\backends;..\oldsrc\vendor\imgui\;..\shared;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpplatest</LanguageStandard>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
-    <PreBuildEvent>
-      <Command>fxc.exe /nologo /T vs_5_0 /E main /Vn g_TriangleVS /Fh "$(ProjectDir)ShadersH\TriangleVS.h" "$(ProjectDir)TriangleVS.hlsl"
-fxc.exe /nologo /T ps_5_0 /E main /Vn g_TrianglePS /Fh "$(ProjectDir)ShadersH\TrianglePS.h" "$(ProjectDir)TrianglePS.hlsl"</Command>
-    </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
@@ -122,7 +118,7 @@ fxc.exe /nologo /T ps_5_0 /E main /Vn g_TrianglePS /Fh "$(ProjectDir)ShadersH\Tr
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>..\oldsrc\vendor\glfw\include\;..\oldsrc\vendor\imgui\backends;..\oldsrc\vendor\imgui\;..\shared;ShadersH;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\oldsrc\vendor\glfw\include\;..\oldsrc\vendor\imgui\backends;..\oldsrc\vendor\imgui\;..\shared;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpplatest</LanguageStandard>
     </ClCompile>
     <Link>
@@ -130,27 +126,13 @@ fxc.exe /nologo /T ps_5_0 /E main /Vn g_TrianglePS /Fh "$(ProjectDir)ShadersH\Tr
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <NoEntryPoint>false</NoEntryPoint>
     </Link>
-    <PreBuildEvent>
-      <Command>fxc.exe /nologo /T vs_5_0 /E main /Vn g_TriangleVS /Fh "$(ProjectDir)ShadersH\TriangleVS.h" "$(ProjectDir)TriangleVS.hlsl"
-fxc.exe /nologo /T ps_5_0 /E main /Vn g_TrianglePS /Fh "$(ProjectDir)ShadersH\TrianglePS.h" "$(ProjectDir)TrianglePS.hlsl"</Command>
-    </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\oldsrc\triangle.cpp" />
+    <ClCompile Include="triangle.cpp" />
     <ClCompile Include="main.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\shared\api.h" />
-  </ItemGroup>
-  <ItemGroup>
-    <FxCompile Include="TrianglePS.hlsl">
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Pixel</ShaderType>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Pixel</ShaderType>
-    </FxCompile>
-    <FxCompile Include="TriangleVS.hlsl">
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Vertex</ShaderType>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Vertex</ShaderType>
-    </FxCompile>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

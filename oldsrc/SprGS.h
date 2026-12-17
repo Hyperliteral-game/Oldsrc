@@ -1,9 +1,8 @@
 #pragma once
 
-#include "Texture.h"
+#include "IndexedTexture.h"
 
 #include <cstdint>
-#include <string>
 #include <vector>
 
 enum class SprType : uint32_t
@@ -33,7 +32,7 @@ struct SpriteFrameGS
 {
 	int32_t originX = 0;
 	int32_t originY = 0;
-	float interval = 0.1f; // Used for animated frame groups
+	float interval = 0.1f; // Seconds this frame is shown (frame groups; the file stores end times)
 	IndexedTexture8 texture;
 };
 
@@ -49,9 +48,13 @@ struct SpriteGS
 	std::vector<SpriteFrameGS> frames;
 };
 
-bool LoadSprGSFromFile(const char* sprPath, SpriteGS& outSprite);
-bool LoadSprGSFromFile(const std::string& sprPath, SpriteGS& outSprite);
+// Parses a whole .spr file held in memory (FS_ReadFile hands over the bytes). Every read is
+// bounds checked, so a truncated or corrupt file returns false instead of reading past the end.
+bool ParseSprGS(const uint8_t* data, size_t size, SpriteGS& outSprite);
 
+// In SprGSBlend.cpp, so the parser above does not depend on D3D11
+struct ID3D11BlendState;
+struct ID3D11Device;
 bool CreateSprGSBlendState(
 	ID3D11Device* device,
 	SprTexFormat texFormat,

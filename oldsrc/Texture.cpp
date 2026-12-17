@@ -10,6 +10,7 @@ namespace
 		size_t pixelCount,
 		const uint8_t* palette,
 		bool transparentMask,
+		bool indexAlpha,
 		std::vector<uint8_t>& outRgba)
 	{
 		outRgba.resize(pixelCount * 4u);
@@ -19,10 +20,32 @@ namespace
 			const size_t palOffset = static_cast<size_t>(idx) * 3u;
 			const size_t outOffset = i * 4u;
 
-			outRgba[outOffset + 0] = palette[palOffset + 0];
-			outRgba[outOffset + 1] = palette[palOffset + 1];
-			outRgba[outOffset + 2] = palette[palOffset + 2];
-			outRgba[outOffset + 3] = (transparentMask && idx == 255u) ? 0u : 255u;
+			if (indexAlpha)
+			{
+				// GoldSrc IndexAlpha sprites are a single colour (the last palette entry) and
+				// the index is the coverage, so a 0..255 ramp fades smoothly into the background
+				outRgba[outOffset + 0] = palette[255 * 3 + 0];
+				outRgba[outOffset + 1] = palette[255 * 3 + 1];
+				outRgba[outOffset + 2] = palette[255 * 3 + 2];
+				outRgba[outOffset + 3] = idx;
+			}
+			else
+			{
+				outRgba[outOffset + 0] = palette[palOffset + 0];
+				outRgba[outOffset + 1] = palette[palOffset + 1];
+				outRgba[outOffset + 2] = palette[palOffset + 2];
+				outRgba[outOffset + 3] = (transparentMask && idx == 255u) ? 0u : 255u;
+			}
+
+			// Fully transparent texels become black: their palette colour (blue for '{'
+			// textures) would otherwise bleed into neighbours under linear filtering, and
+			// black is also what premultiplied-alpha blending expects
+			if (outRgba[outOffset + 3] == 0u)
+			{
+				outRgba[outOffset + 0] = 0u;
+				outRgba[outOffset + 1] = 0u;
+				outRgba[outOffset + 2] = 0u;
+			}
 		}
 	}
 }
@@ -91,7 +114,7 @@ bool CreateTexture2DFromIndexed8(
 
 	const size_t pixelCount = static_cast<size_t>(src.width) * src.height;
 	std::vector<uint8_t> rgba;
-	ExpandIndexedMipToRGBA(src.indices.data(), pixelCount, src.palette, src.transparentMask, rgba);
+	ExpandIndexedMipToRGBA(src.indices.data(), pixelCount, src.palette, src.transparentMask, src.indexAlpha, rgba);
 
 	return CreateTexture2DFromRGBA8(device, src.width, src.height, rgba.data(), outTexture, outSrv);
 }
@@ -193,6 +216,7 @@ bool CreateTexture2DWithMipsFromIndexed8(
 		static_cast<size_t>(mipW) * mipH,
 		src.palette,
 		src.transparentMask,
+		src.indexAlpha,
 		rgbaMips[0]);
 
 	for (size_t i = 0; i < src.mipIndices.size(); ++i)
@@ -209,6 +233,7 @@ bool CreateTexture2DWithMipsFromIndexed8(
 			mipPixels,
 			src.palette,
 			src.transparentMask,
+			src.indexAlpha,
 			rgbaMips[i + 1u]);
 	}
 
