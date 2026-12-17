@@ -67,7 +67,7 @@ namespace
 		{ "monster_bloater", "models/floater.mdl", kFloating },
 		{ "monster_bullchicken", "models/bullsquid.mdl", kMonster, &kLargeHull },
 		{ "monster_cockroach", "models/roach.mdl", kMonster, &kBugHull },
-		{ "monster_flyer", "models/aflock.mdl", kFloating },
+		{ "monster_flyer", "models/boid.mdl", kFloating },
 		{ "monster_gargantua", "models/garg.mdl", kMonster, &kLargeHull },
 		{ "monster_babygarg", "models/babygarg.mdl", kMonster, &kLargeHull },
 		{ "monster_gman", "models/gman.mdl", kMonster, &kHumanHull },
