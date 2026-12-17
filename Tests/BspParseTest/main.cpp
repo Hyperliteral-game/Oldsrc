@@ -245,8 +245,10 @@ namespace
 	void CheckEntities(const BspFile& bsp)
 	{
 		// The ten below, then the entity system's trigger, multi_manager, relay, two sprites,
-		// FGD monster and game_spinner
-		if (bsp.entities.size() != 17)
+		// FGD monster and game_spinner. A map written with --second-map has an info_landmark and
+		// a trigger_changelevel after them.
+		const bool linked = bsp.entities.size() == 19;
+		if (bsp.entities.size() != 17 && !linked)
 		{
 			Check(false, "entity count");
 			return;
@@ -277,6 +279,12 @@ namespace
 		Check(equals(bsp.entities[15], "classname", "monster_oldsrc_test") && bsp.entities[15].Find("model") == nullptr,
 			"FGD monster without a model");
 		Check(equals(bsp.entities[16], "classname", "game_spinner"), "game_spinner");
+		if (linked)
+		{
+			Check(equals(bsp.entities[17], "classname", "info_landmark") && equals(bsp.entities[17], "targetname", "box_link"), "info_landmark");
+			Check(equals(bsp.entities[18], "classname", "trigger_changelevel") && equals(bsp.entities[18], "landmark", "box_link") &&
+				bsp.entities[18].Find("map") != nullptr, "trigger_changelevel");
+		}
 
 		// Tokenizer edge cases that the map does not contain.
 		std::vector<BspEntity> entities;
