@@ -1052,8 +1052,13 @@ namespace
 		Check(crowbar && crowbar->model == "models/w_crowbar.mdl" && crowbar->solid == SOLID_TRIGGER && !(crowbar->flags & FL_MONSTER),
 			"weapon_crowbar gets its world model and is an item");
 		Check(crowbar && Near(crowbar->maxs[0], 0) && crowbar->classDefaults == 1, "weapons have no box");
+		Check(crowbar && crowbar->framerate == 0.0f, "weapons are not animated");
+		Check(scientist && scientist->framerate == 1.0f, "monsters are");
 		Entity* battery = Spawn({ { "classname", "item_battery" } });
 		Check(battery && battery->model == "models/w_battery.mdl" && Near(battery->maxs[2], 16), "item_battery and the item box");
+		Check(battery && battery->framerate == 0.0f, "items are not animated");
+		Entity* corpse = Spawn({ { "classname", "monster_barney_dead" }, { "framerate", "2" } });
+		Check(corpse && corpse->framerate == 0.0f && (corpse->flags & FL_MONSTER), "a corpse holds its pose, whatever the map's framerate");
 		Entity* tripmine = Spawn({ { "classname", "weapon_tripmine" } });
 		Check(tripmine && tripmine->body == 3 && tripmine->sequence == 8, "the tripmine's body and sequence");
 		Entity* generic = Spawn({ { "classname", "monster_generic" }, { "model", "models/one_idle.mdl" } });

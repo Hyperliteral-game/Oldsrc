@@ -37,8 +37,9 @@ namespace
 
 	constexpr u32 kMonster = ENTITY_DEFAULTS_MONSTER;
 	constexpr u32 kFloating = ENTITY_DEFAULTS_MONSTER | ENTITY_DEFAULTS_NO_DROP;
-	constexpr u32 kItem = 0;
-	constexpr u32 kFloatingItem = ENTITY_DEFAULTS_NO_DROP;
+	constexpr u32 kItem = ENTITY_DEFAULTS_FROZEN;
+	constexpr u32 kFloatingItem = ENTITY_DEFAULTS_NO_DROP | ENTITY_DEFAULTS_FROZEN;
+	constexpr u32 kCorpse = ENTITY_DEFAULTS_MONSTER | ENTITY_DEFAULTS_FROZEN;
 
 	// The scientist's four heads (NUM_SCIENTIST_HEADS); "body" -1 picks one at random
 	constexpr int kScientistHeads = 4;
@@ -95,14 +96,14 @@ namespace
 		{ "monster_generic", nullptr, kMonster, &kHumanHull },
 		{ "monster_furniture", nullptr, kMonster, nullptr, 0, nullptr, -1, 0 },
 		// Corpses: the "pose" key picks the sequence, in the order of the game's m_szPoses
-		{ "monster_scientist_dead", "models/scientist.mdl", kMonster, nullptr, kScientistHeads,
+		{ "monster_scientist_dead", "models/scientist.mdl", kCorpse, nullptr, kScientistHeads,
 			"lying_on_back,lying_on_stomach,dead_sitting,dead_hang,dead_table1,dead_table2,dead_table3" },
-		{ "monster_barney_dead", "models/barney.mdl", kMonster, nullptr, 0, "lying_on_back,lying_on_side,lying_on_stomach" },
-		{ "monster_hgrunt_dead", "models/hgrunt.mdl", kMonster, nullptr, 0, "deadstomach,deadside,deadsitting" },
+		{ "monster_barney_dead", "models/barney.mdl", kCorpse, nullptr, 0, "lying_on_back,lying_on_side,lying_on_stomach" },
+		{ "monster_hgrunt_dead", "models/hgrunt.mdl", kCorpse, nullptr, 0, "deadstomach,deadside,deadsitting" },
 		// The HEV corpse always wears the player model's body 1, whatever the map says
-		{ "monster_hevsuit_dead", "models/player.mdl", kMonster, nullptr, 0, "deadback,deadsitting,deadstomach,deadtable", 1 },
+		{ "monster_hevsuit_dead", "models/player.mdl", kCorpse, nullptr, 0, "deadback,deadsitting,deadstomach,deadtable", 1 },
 
-		// ---- Weapons: the world model, falling as a point ----
+		// ---- Weapons: the world model, falling as a point, not animated ----
 		{ "weapon_crowbar", "models/w_crowbar.mdl", kItem },
 		{ "weapon_9mmhandgun", "models/w_9mmhandgun.mdl", kItem },
 		{ "weapon_glock", "models/w_9mmhandgun.mdl", kItem },

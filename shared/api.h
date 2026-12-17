@@ -333,10 +333,14 @@ typedef bool (*ChangeLevelFunc_a)(const char* map, const char* landmark);
 enum EntityClassDefaultsFlags : u32
 {
     // A monster: FL_MONSTER, SOLID_SLIDEBOX, faces its angles and loops an idle sequence picked
-    // by activity. Without it the class is an item: SOLID_TRIGGER and not animated.
+    // by activity. Without it the class is an item: SOLID_TRIGGER, playing sequence 0 (or the
+    // one given) unless ENTITY_DEFAULTS_FROZEN.
     ENTITY_DEFAULTS_MONSTER = 1 << 0,
     ENTITY_DEFAULTS_SIZE = 1 << 1,    // mins and maxs are given
     ENTITY_DEFAULTS_NO_DROP = 1 << 2, // flies, swims or hangs: stays where the map put it instead of dropping to the floor
+    // Holds the first frame of its sequence (framerate 0), as Half-Life's corpses
+    // (MonsterInitDead), items and weapons do, whatever framerate the map gives
+    ENTITY_DEFAULTS_FROZEN = 1 << 3,
 };
 
 struct EntityClassDefaults

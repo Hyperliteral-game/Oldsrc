@@ -470,6 +470,12 @@ void Entity_SpawnWithDefaults(Entity& self, const EntityClassDefaults& defaults)
 		PlayIdle(self, data);
 	}
 
+	if (defaults.flags & ENTITY_DEFAULTS_FROZEN)
+	{
+		// Half-Life never advances these frames, so the renderer must not either
+		self.framerate = 0.0f;
+	}
+
 	data.dropPending = drops;
 	self.think = DefaultsThink;
 	self.nextthink = drops ? Entity_Time() : data.sequenceEnd;
