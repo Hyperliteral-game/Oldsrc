@@ -136,4 +136,7 @@ void InitializeEngineAPI()
 	eng.TraceBox_a = World_TraceBoxForGame;
 
 	eng.ChangeLevel_a = ChangeLevelApi_Request;
+
+	eng.SetEntityClassDefaults_a = EntityApi_SetClassDefaults;
+	eng.GetEntityClassDefaults_a = EntityApi_GetClassDefaults;
 }

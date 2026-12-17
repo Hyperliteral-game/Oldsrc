@@ -4,6 +4,9 @@
 
 #include <d3d11.h>
 
+#include <string>
+#include <vector>
+
 struct AppContext;
 class Console;
 
@@ -82,6 +85,21 @@ u32 Studio_FreeOwner(StudioOwner owner);
 // instances are changed or freed by these.
 void Studio_UpdateMapInstance(u32 handle, const StudioSpawnParams& params, bool visible);
 void Studio_FreeMapInstance(u32 handle);
+
+// One sequence of a model, as the entity classes pick and time animations with it
+struct StudioSequenceSummary
+{
+	std::string name;
+	int activity = 0;
+	int activityWeight = 0;
+	int frameCount = 0;
+	float fps = 0.0f;
+	bool looping = false;
+};
+
+// The sequences of a model file, loading it into the cache if needed (it stays there for the
+// instance that normally follows). False if it cannot be loaded; the loader logs why.
+bool Studio_GetSequences(const char* path, std::vector<StudioSequenceSummary>& outSequences);
 
 // True when at least one instance is visible, so a frame without a map still needs a 3D pass
 bool Studio_HasVisibleInstances();

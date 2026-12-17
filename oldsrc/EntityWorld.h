@@ -71,3 +71,5 @@ void EntityApi_Use(EntityHandle target, EntityHandle activator, EntityHandle cal
 void EntityApi_UseTargets(EntityHandle self, EntityHandle activator, i32 useType, f32 value);
 void EntityApi_FireTargets(const char* targetname, EntityHandle activator, EntityHandle caller, i32 useType, f32 value);
 f64 EntityApi_GetTime();
+bool EntityApi_SetClassDefaults(const char* classname, const EntityClassDefaults* defaults);
+bool EntityApi_GetClassDefaults(const char* classname, EntityClassDefaults* outDefaults);

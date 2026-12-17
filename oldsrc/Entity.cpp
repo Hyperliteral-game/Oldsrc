@@ -1,4 +1,5 @@
 #include "Entity.h"
+#include "EntityDefaults.h"
 #include "Fgd.h"
 
 #include <algorithm>
@@ -199,6 +200,8 @@ namespace
 		fresh.keyValues = std::move(entity.keyValues);
 		fresh.fgdDefaults = entity.fgdDefaults;
 		fresh.fgdFirstDefault = entity.fgdFirstDefault;
+		fresh.classDefaults = entity.classDefaults;
+		fresh.classFirstDefault = entity.classFirstDefault;
 		fresh.renderHandle = entity.renderHandle;
 		fresh.renderModel = std::move(entity.renderModel);
 		fresh.renderFailed = entity.renderFailed;
@@ -378,6 +381,35 @@ namespace
 		}
 	}
 
+	// What the map and the FGD still leave out, from the class defaults: the model Half-Life's
+	// game code sets in Spawn() and its box. After the FGD, so the order is the map's keys, the
+	// FGD, then the game's entry or the built-in one.
+	void ApplyClassDefaults(Entity& entity)
+	{
+		EntityClassDefaults defaults;
+		if (!EntityDefaults_Find(entity.classname.c_str(), defaults))
+		{
+			return;
+		}
+		entity.classFirstDefault = static_cast<int>(entity.keyValues.size());
+		auto add = [&](const char* key, const std::string& value)
+			{
+				entity.keyValues.emplace_back(key, value);
+				++entity.classDefaults;
+			};
+		if (defaults.model[0] != '\0' && !Entity_FindKey(entity, "model"))
+		{
+			add("model", defaults.model);
+		}
+		if ((defaults.flags & ENTITY_DEFAULTS_SIZE) && !Entity_FindKey(entity, "mins") && !Entity_FindKey(entity, "maxs"))
+		{
+			const float mins[3] = { defaults.mins.x, defaults.mins.y, defaults.mins.z };
+			const float maxs[3] = { defaults.maxs.x, defaults.maxs.y, defaults.maxs.z };
+			add("mins", FormatVector(mins));
+			add("maxs", FormatVector(maxs));
+		}
+	}
+
 	void CallSpawn(Entity& entity)
 	{
 		ClassRegistry& registry = Registry();
@@ -397,6 +429,12 @@ namespace
 		if (engine != registry.engine.end())
 		{
 			engine->second(entity);
+			return;
+		}
+		EntityClassDefaults defaults;
+		if (EntityDefaults_Find(entity.classname.c_str(), defaults))
+		{
+			Entity_SpawnWithDefaults(entity, defaults);
 			return;
 		}
 		SpawnGeneric(entity);
@@ -672,6 +710,7 @@ Entity* Entity_SpawnFromKeys(const EntityKeyValues& keys)
 	}
 	entity->keyValues = keys;
 	ApplyFgdDefaults(*entity);
+	ApplyClassDefaults(*entity);
 	ApplyKeys(*entity);
 	CallSpawn(*entity);
 	return entity;
@@ -1386,7 +1425,13 @@ bool Entity_HasClass(const char* classname)
 		return false;
 	const std::string lower = ToLower(classname);
 	const ClassRegistry& registry = Registry();
-	return registry.game.count(lower) != 0 || registry.engine.count(lower) != 0;
+	EntityClassDefaults defaults;
+	return registry.game.count(lower) != 0 || registry.engine.count(lower) != 0 || EntityDefaults_Find(classname, defaults);
+}
+
+bool Entity_HasEngineClass(const char* classname)
+{
+	return classname && Registry().engine.count(ToLower(classname)) != 0;
 }
 
 bool Entity_IsGameClass(const char* classname)
@@ -1409,6 +1454,7 @@ void Entity_ForEachClass(const std::function<void(const std::string& name, bool 
 void Entity_GameUnloading()
 {
 	Registry().game.clear();
+	EntityDefaults_ClearGame();
 	for (u32 i = 0; i < g_count; ++i)
 	{
 		Entity& entity = g_entities[i];

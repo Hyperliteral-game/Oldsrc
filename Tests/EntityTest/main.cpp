@@ -9,20 +9,26 @@
 // killtarget), delayed use, triggers touched by a box, level changes (trigger_changelevel asking
 // once, not firing for a player who arrived inside it until the player left, use only; fireanddie),
 // a door's travel on its own clock, a door
-// blocked by something it cannot push and FGD defaults applied at spawn.
+// blocked by something it cannot push and FGD defaults applied at spawn. Last, the class defaults
+// of Half-Life's monsters, items and weapons: which model wins (map, FGD, game.dll, built-in
+// table), the idle picked by activity with a fixed seed per entity, and dropping to the floor
+// onto a brush below.
 //
 // Usage: EntityTest [path to tools/oldsrc_test.fgd]
 //   With a path, that file is parsed too and must load without errors.
 // Exit code 0 = every check passed.
 
 #include "Entity.h"
+#include "EntityDefaults.h"
 #include "Fgd.h"
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -941,6 +947,257 @@ namespace
 		Check(brush && brush->brushModel == 1, "solid class keeps its brush model");
 		Entity_SetFgd(nullptr);
 	}
+
+	// ---------------------------------------------------------------------------------------
+	// Class defaults: monsters, items and weapons without a model key
+	// ---------------------------------------------------------------------------------------
+
+	EntitySequenceInfo Sequence(const char* name, int activity, int weight, int frames, float fps, bool looping)
+	{
+		EntitySequenceInfo info;
+		info.name = name;
+		info.activity = activity;
+		info.activityWeight = weight;
+		info.frameCount = frames;
+		info.fps = fps;
+		info.looping = looping;
+		return info;
+	}
+
+	// The sequences of the models the tests ask for, as a model file would list them
+	bool StudioSequences(const char* path, std::vector<EntitySequenceInfo>& out)
+	{
+		out.clear();
+		const std::string model = path ? path : "";
+		if (model == "models/scientist.mdl" || model == "models/fgd_scientist.mdl")
+		{
+			// Two idles: a looping one (weight 1) and a one-second one that ends (weight 3)
+			out = { Sequence("walk", 3, 1, 16, 30, true), Sequence("idle1", ACT_IDLE, 1, 13, 6, true),
+				Sequence("idle2", ACT_IDLE, 3, 11, 10, false), Sequence("wave", 0, 0, 13, 12, false),
+				Sequence("dead_sitting", 0, 0, 1, 10, false) };
+			return true;
+		}
+		if (model == "models/one_idle.mdl")
+		{
+			out = { Sequence("look", ACT_IDLE, 1, 11, 10, false) };
+			return true;
+		}
+		if (model == "models/named_idle.mdl")
+		{
+			out = { Sequence("run", 4, 1, 10, 10, true), Sequence("Stand_Idle", 0, 0, 10, 10, true) };
+			return true;
+		}
+		return false; // anything else is a missing model
+	}
+
+	// Brushes as boxes: the world's floor (a slab under z 0) and brush model 1, the 96-unit wall
+	// at x 100..164. A box moving straight down stops on the highest top under its footprint.
+	void TraceDown(const float start[3], const float end[3], const float mins[3], const float maxs[3], EntityTrace& out)
+	{
+		static const float kSolids[2][6] = {
+			{ -512, -256, -16, 512, 256, 0 },
+			{ 100, -32, 0, 164, 32, 96 },
+		};
+		out = EntityTrace();
+		std::memcpy(out.endPos, end, sizeof(out.endPos));
+		const float bottom = start[2] + mins[2];
+		const float distance = start[2] - end[2];
+		float floor = bottom - distance;
+		bool hit = false;
+		for (const auto& solid : kSolids)
+		{
+			const bool over = start[0] + maxs[0] > solid[0] && start[0] + mins[0] < solid[3] &&
+				start[1] + maxs[1] > solid[1] && start[1] + mins[1] < solid[4];
+			if (!over)
+				continue;
+			if (bottom < solid[5] && start[2] + maxs[2] > solid[2])
+			{
+				out.allSolid = out.startSolid = true;
+				out.fraction = 0.0f;
+				std::memcpy(out.endPos, start, sizeof(out.endPos));
+				return;
+			}
+			if (solid[5] <= bottom && solid[5] >= floor)
+			{
+				floor = solid[5];
+				hit = true;
+			}
+		}
+		if (hit)
+		{
+			out.fraction = (bottom - floor) / distance;
+			out.endPos[2] = floor - mins[2];
+		}
+	}
+
+	void TestClassDefaults()
+	{
+		BeginMap();
+		Entity* scientist = Spawn({ { "classname", "monster_scientist" }, { "origin", "0 0 0" } });
+		if (scientist)
+		{
+			Check(scientist->model == "models/scientist.mdl" && scientist->modelKind == EntityModelKind::Studio,
+				"monster_scientist without a model key gets the built-in model");
+			Check(Near(scientist->mins[0], -16) && Near(scientist->mins[2], 0) && Near(scientist->maxs[2], 72), "and the human hull");
+			Check(scientist->classDefaults == 3, "model, mins and maxs counted as class defaults");
+			Check((scientist->flags & FL_MONSTER) && scientist->solid == SOLID_SLIDEBOX, "a monster");
+		}
+		Check(Entity_HasClass("monster_scientist") && Entity_HasClass("WEAPON_9mmAR"), "classes with defaults count as classes");
+		Entity* own = Spawn({ { "classname", "monster_scientist" }, { "model", "models/own.mdl" } });
+		Check(own && own->model == "models/own.mdl" && own->classDefaults == 2, "the map's model key wins");
+		Entity* sized = Spawn({ { "classname", "monster_scientist" }, { "maxs", "8 8 8" } });
+		Check(sized && Near(sized->maxs[2], 8) && Near(sized->mins[0], 0), "the map's box wins");
+
+		Entity* crowbar = Spawn({ { "classname", "weapon_crowbar" } });
+		Check(crowbar && crowbar->model == "models/w_crowbar.mdl" && crowbar->solid == SOLID_TRIGGER && !(crowbar->flags & FL_MONSTER),
+			"weapon_crowbar gets its world model and is an item");
+		Check(crowbar && Near(crowbar->maxs[0], 0) && crowbar->classDefaults == 1, "weapons have no box");
+		Entity* battery = Spawn({ { "classname", "item_battery" } });
+		Check(battery && battery->model == "models/w_battery.mdl" && Near(battery->maxs[2], 16), "item_battery and the item box");
+		Entity* tripmine = Spawn({ { "classname", "weapon_tripmine" } });
+		Check(tripmine && tripmine->body == 3 && tripmine->sequence == 8, "the tripmine's body and sequence");
+		Entity* generic = Spawn({ { "classname", "monster_generic" }, { "model", "models/one_idle.mdl" } });
+		Check(generic && generic->model == "models/one_idle.mdl" && (generic->flags & FL_MONSTER), "monster_generic uses its model key");
+		Entity* unknown = Spawn({ { "classname", "monster_made_up" } });
+		Check(unknown && unknown->model.empty() && unknown->classDefaults == 0 && !Entity_HasClass("monster_made_up"),
+			"an unknown classname stays as it is");
+
+		// FGD over the game's entry over the built-in table
+		FgdDatabase db;
+		std::vector<std::string> errors;
+		db.Parse("@PointClass studio(\"models/fgd_scientist.mdl\") = monster_scientist []\n", "defaults.fgd", {}, &errors);
+		EntityClassDefaults game = {};
+		std::snprintf(game.model, sizeof(game.model), "%s", "models/game_scientist.mdl");
+		game.flags = ENTITY_DEFAULTS_MONSTER;
+		game.body = -1;
+		game.sequence = -1;
+		Check(EntityDefaults_SetGame("monster_scientist", &game), "game.dll sets its own entry");
+		Entity* fromGame = Spawn({ { "classname", "monster_scientist" } });
+		Check(fromGame && fromGame->model == "models/game_scientist.mdl" && Near(fromGame->maxs[2], 0),
+			"the game's entry replaces the built-in one, box and all");
+		Entity_SetFgd(&db);
+		Entity* fromFgd = Spawn({ { "classname", "monster_scientist" } });
+		Check(fromFgd && fromFgd->model == "models/fgd_scientist.mdl" && fromFgd->fgdDefaults == 1, "the FGD's studio() wins over the game's entry");
+		Entity* fromMap = Spawn({ { "classname", "monster_scientist" }, { "model", "models/own.mdl" } });
+		Check(fromMap && fromMap->model == "models/own.mdl", "the map's key wins over the FGD");
+		Entity_SetFgd(nullptr);
+		Check(EntityDefaults_SetGame("monster_custom", &game) && Entity_HasClass("monster_custom"), "game.dll adds a class");
+		Entity* custom = Spawn({ { "classname", "monster_custom" } });
+		Check(custom && custom->model == "models/game_scientist.mdl" && (custom->flags & FL_MONSTER), "the added class spawns with its entry");
+		Entity_GameUnloading();
+		Entity* again = Spawn({ { "classname", "monster_scientist" } });
+		Check(again && again->model == "models/scientist.mdl" && !Entity_HasClass("monster_custom"),
+			"the game's entries go with game.dll");
+	}
+
+	void TestIdleChoice()
+	{
+		std::vector<EntitySequenceInfo> sequences;
+		StudioSequences("models/scientist.mdl", sequences);
+		int counts[5] = {};
+		for (u32 seed = 1; seed <= 4000; ++seed)
+		{
+			u32 state = seed;
+			const int pick = Entity_LookupActivity(sequences, ACT_IDLE, state);
+			if (pick >= 0 && pick < 5)
+				++counts[pick];
+		}
+		Check(counts[0] == 0 && counts[3] == 0 && counts[4] == 0, "only ACT_IDLE sequences are picked");
+		Check(counts[2] > 2800 && counts[2] < 3200, "the idle weighted 3 of 4 is picked about 3 times in 4: " + std::to_string(counts[2]));
+		u32 a = 1234, b = 1234;
+		Check(Entity_LookupActivity(sequences, ACT_IDLE, a) == Entity_LookupActivity(sequences, ACT_IDLE, b) && a == b,
+			"the same seed picks the same idle");
+		u32 state = 1;
+		Check(Entity_LookupActivity(sequences, 99, state) == -1, "no sequence with the activity: -1");
+		std::vector<EntitySequenceInfo> named;
+		StudioSequences("models/named_idle.mdl", named);
+		Check(Entity_ChooseIdle(named, state) == 1, "without ACT_IDLE, a sequence named like idle");
+		named[1].name = "stand";
+		Check(Entity_ChooseIdle(named, state) == 0 && Entity_ChooseIdle({}, state) == 0, "else sequence 0");
+		Check(Near(static_cast<float>(Entity_SequenceDuration(sequences[2], 1.0f)), 1.0f) &&
+			Near(static_cast<float>(Entity_SequenceDuration(sequences[2], 2.0f)), 0.5f) &&
+			Entity_SequenceDuration(sequences[2], 0.0f) == 0.0, "a sequence lasts its frames over fps times framerate");
+
+		EntityHost host = Entity_GetHost();
+		host.studioSequences = StudioSequences;
+		Entity_SetHost(host);
+		// The same slot picks the same idle and head on every load of the map
+		int firstPick = -1;
+		int firstBody = -1;
+		for (int load = 0; load < 2; ++load)
+		{
+			BeginMap();
+			Entity* scientist = Spawn({ { "classname", "monster_scientist" }, { "body", "-1" } });
+			if (!scientist)
+				return;
+			Check(scientist->sequence == 1 || scientist->sequence == 2, "a scientist plays one of its idles");
+			Check(scientist->body >= 0 && scientist->body < 4, "body -1 picks one of the four heads");
+			Check(load == 0 || (scientist->sequence == firstPick && scientist->body == firstBody), "the same idle and head on the next load");
+			firstPick = scientist->sequence;
+			firstBody = scientist->body;
+		}
+		std::set<int> heads;
+		std::set<int> idles;
+		for (int i = 0; i < 40; ++i)
+		{
+			Entity* scientist = Spawn({ { "classname", "monster_scientist" }, { "body", "-1" } });
+			if (scientist)
+			{
+				heads.insert(scientist->body);
+				idles.insert(scientist->sequence);
+			}
+		}
+		Check(heads.size() > 1 && idles.size() == 2, "different entities get different heads and idles");
+		Entity* barney = Spawn({ { "classname", "monster_scientist" }, { "body", "2" } });
+		Check(barney && barney->body == 2, "a body the map gave stays");
+
+		// A non-looping idle ends after its second and a new one starts from the first frame
+		Entity* looker = Spawn({ { "classname", "monster_generic" }, { "model", "models/one_idle.mdl" } });
+		if (looker)
+		{
+			Check(looker->sequence == 0 && looker->sequenceStarts == 1, "the only idle starts");
+			RunFor(0.5f);
+			Check(looker->sequenceStarts == 1, "still playing after half a second");
+			RunFor(0.6f);
+			Check(looker->sequence == 0 && looker->sequenceStarts == 2, "picked again when it ended");
+			RunFor(1.0f);
+			Check(looker->sequenceStarts == 3, "and again a second later");
+		}
+		Entity* corpse = Spawn({ { "classname", "monster_scientist_dead" }, { "pose", "2" } });
+		Check(corpse && corpse->sequence == 4, "a corpse's pose picks its sequence by name");
+		Entity* missing = Spawn({ { "classname", "monster_zombie" } });
+		Check(missing && !missing->IsRemoved() && missing->sequence == 0 && missing->model == "models/zombie.mdl",
+			"a model that does not load keeps the entity");
+		host.studioSequences = nullptr;
+		Entity_SetHost(host);
+	}
+
+	void TestDropToFloor()
+	{
+		EntityHost host = Entity_GetHost();
+		host.traceBox = TraceDown;
+		Entity_SetHost(host);
+		BeginMap();
+		Entity* onBrush = Spawn({ { "classname", "monster_scientist" }, { "origin", "132 0 150" } });
+		Entity* inRoom = Spawn({ { "classname", "monster_scientist" }, { "origin", "-200 0 40" } });
+		Entity* swimmer = Spawn({ { "classname", "monster_ichthyosaur" }, { "origin", "-200 100 100" } });
+		Entity* crowbar = Spawn({ { "classname", "weapon_crowbar" }, { "origin", "120 10 130" } });
+		Entity* high = Spawn({ { "classname", "item_battery" }, { "origin", "0 100 300" } });
+		Entity* stuck = Spawn({ { "classname", "monster_scientist" }, { "origin", "132 0 50" } });
+		Check(onBrush && Near(onBrush->origin[2], 150), "nothing drops before the first tick");
+		RunFor(kTick);
+		Check(onBrush && Near(onBrush->origin[2], 96), "a monster drops onto the brush below it");
+		Check(onBrush && Near(onBrush->absmin[2], 95), "and its bounds follow (one unit bigger, as always)");
+		Check(inRoom && Near(inRoom->origin[2], 0), "a monster drops onto the floor");
+		Check(swimmer && Near(swimmer->origin[2], 100), "a swimming monster stays where it was put");
+		Check(crowbar && Near(crowbar->origin[2], 96), "a weapon falls as a point");
+		Check(high && Near(high->origin[2], 300) && !high->IsRemoved(), "nothing within 256 units: it stays");
+		Check(stuck && Near(stuck->origin[2], 50) && !stuck->IsRemoved(), "inside a brush: it stays");
+		RunFor(0.5f);
+		Check(inRoom && Near(inRoom->origin[2], 0), "dropped once");
+		host.traceBox = nullptr;
+		Entity_SetHost(host);
+	}
 }
 
 int main(int argc, char** argv)
@@ -969,6 +1226,9 @@ int main(int argc, char** argv)
 	TestBlockedDoor();
 	TestGameReload();
 	TestFgdDefaults();
+	TestClassDefaults();
+	TestIdleChoice();
+	TestDropToFloor();
 	Entity_Clear();
 
 	if (g_failures == 0)

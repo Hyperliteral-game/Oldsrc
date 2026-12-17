@@ -1222,6 +1222,28 @@ bool Studio_GetSequenceInfoForGame(ModelHandle model, u32 sequence, ModelSequenc
 	return true;
 }
 
+bool Studio_GetSequences(const char* path, std::vector<StudioSequenceSummary>& outSequences)
+{
+	outSequences.clear();
+	const std::shared_ptr<CachedModel> model = LoadModel(path);
+	if (!model)
+	{
+		return false;
+	}
+	for (const StudioSequenceGS& source : model->studio.sequences)
+	{
+		StudioSequenceSummary summary;
+		summary.name = source.label;
+		summary.activity = source.activity;
+		summary.activityWeight = source.actWeight;
+		summary.frameCount = source.numFrames;
+		summary.fps = source.fps;
+		summary.looping = (source.flags & StudioSeq_Looping) != 0;
+		outSequences.push_back(std::move(summary));
+	}
+	return true;
+}
+
 void Studio_FreeModelForGame(ModelHandle model)
 {
 	if (GameModel* slot = LookupSlot(g_gameModels, model))

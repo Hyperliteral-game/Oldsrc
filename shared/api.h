@@ -323,6 +323,43 @@ typedef bool (*TraceBoxFunc_a)(Vec3f start, Vec3f end, Vec3f mins, Vec3f maxs, T
 // change is already waiting. The game hears of the change through Game_LevelChanged.
 typedef bool (*ChangeLevelFunc_a)(const char* map, const char* landmark);
 
+// Class defaults: what a map entity of a class gets when neither the map nor an FGD gives it,
+// standing in for what Half-Life's game code sets in each class's Spawn(): the model, the box,
+// and how it is placed and animated. The engine has a built-in table for Half-Life's monsters,
+// items and weapons (monster_scientist gets models/scientist.mdl, item_battery
+// models/w_battery.mdl ...). The game can replace an entry or add classes. The model goes in
+// as the entity's "model" key, after the map's own and the FGD's (studio()/model()); the box as
+// "mins"/"maxs" when neither the map nor the FGD's size() gave one.
+enum EntityClassDefaultsFlags : u32
+{
+    // A monster: FL_MONSTER, SOLID_SLIDEBOX, faces its angles and loops an idle sequence picked
+    // by activity. Without it the class is an item: SOLID_TRIGGER and not animated.
+    ENTITY_DEFAULTS_MONSTER = 1 << 0,
+    ENTITY_DEFAULTS_SIZE = 1 << 1,    // mins and maxs are given
+    ENTITY_DEFAULTS_NO_DROP = 1 << 2, // flies, swims or hangs: stays where the map put it instead of dropping to the floor
+};
+
+struct EntityClassDefaults
+{
+    char model[64];          // "" leaves the model to the map's "model" key (monster_generic)
+    Vec3f mins;              // with ENTITY_DEFAULTS_SIZE, relative to the origin
+    Vec3f maxs;
+    u32 flags;               // EntityClassDefaultsFlags
+    i32 body;                // >= 0 replaces the map's body; -1 keeps it
+    i32 randomBodies;        // > 0: a body of -1 picks one of 0 .. randomBodies - 1 (the scientist's heads)
+    i32 sequence;            // >= 0: always this sequence instead of an idle
+    // A fixed sequence by name instead of an idle; with several names separated by commas the
+    // entity's "pose" key picks one (corpses). "" picks an idle.
+    char sequenceNames[128];
+};
+
+// Replaces the built-in entry of classname, or adds a class; defaults nullptr removes the game's
+// entry again. Entities spawned from then on use it. False for an empty classname. The game's
+// entries are forgotten when game.dll is unloaded.
+typedef bool (*SetEntityClassDefaultsFunc_a)(const char* classname, const EntityClassDefaults* defaults);
+// The entry in use for classname (the game's, else the built-in one); false when there is none
+typedef bool (*GetEntityClassDefaultsFunc_a)(const char* classname, EntityClassDefaults* outDefaults);
+
 struct EngineAPI
 {
     PrintFunc_a Print_a;
@@ -398,6 +435,9 @@ struct EngineAPI
     TraceBoxFunc_a TraceBox_a;
 
     ChangeLevelFunc_a ChangeLevel_a;
+
+    SetEntityClassDefaultsFunc_a SetEntityClassDefaults_a;
+    GetEntityClassDefaultsFunc_a GetEntityClassDefaults_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
@@ -406,8 +446,9 @@ struct EngineAPI
 // the next value, or two different layouts would pass the check under one version.
 // 7 added the entities on one branch and the traces (PointContents_a .. TraceBox_a) on another;
 // 8 has both; 9 names the entity a trace hit (TraceInfo::hitEntity); 10 adds level changes
-// (ChangeLevel_a and the optional Game_LevelChanged export).
-constexpr u32 ENGINE_API_VERSION = 10;
+// (ChangeLevel_a and the optional Game_LevelChanged export); 11 adds class defaults
+// (SetEntityClassDefaults_a, GetEntityClassDefaults_a).
+constexpr u32 ENGINE_API_VERSION = 11;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this

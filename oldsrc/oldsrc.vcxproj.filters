@@ -107,6 +107,12 @@
     <ClCompile Include="EntityClasses.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
+    <ClCompile Include="EntityDefaults.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="EntityMonsters.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="EntityWorld.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
@@ -233,6 +239,9 @@
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Entity.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="EntityDefaults.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="EntityWorld.h">

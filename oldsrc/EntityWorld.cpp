@@ -4,6 +4,7 @@
 #include "Console.h"
 #include "Cvar.h"
 #include "Entity.h"
+#include "EntityDefaults.h"
 #include "Fgd.h"
 #include "FileSystem.h"
 #include "Log.h"
@@ -19,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -35,6 +37,10 @@ namespace
 	FgdDatabase g_fgd;
 	// Frames of each sprite asked for, so env_sprites sharing one file read it once
 	std::map<std::string, int> g_spriteFrameCounts;
+	// Studio models that did not load on this map: every entity using one is kept but not drawn,
+	// and the model is reported once instead of once per entity (a map full of monsters whose
+	// models are missing would otherwise flood the log)
+	std::set<std::string> g_unloadableModels;
 
 	Cvar* g_skyColor[3] = {};
 	Cvar* g_skyVector[3] = {};
@@ -106,6 +112,62 @@ namespace
 		}
 		g_spriteFrameCounts[key] = count;
 		return count;
+	}
+
+	bool IsUnloadableModel(const std::string& path)
+	{
+		return g_unloadableModels.count(ToLower(path)) != 0;
+	}
+
+	void ReportUnloadableModel(const std::string& path, const Entity& entity)
+	{
+		if (g_unloadableModels.insert(ToLower(path)).second)
+		{
+			Log_Printf(LogLevel::Warning, "%s did not load: %s at %.0f %.0f %.0f and every other entity with it are kept but not drawn",
+				path.c_str(), entity.classname.c_str(), entity.origin[0], entity.origin[1], entity.origin[2]);
+		}
+	}
+
+	bool HostStudioSequences(const char* path, std::vector<EntitySequenceInfo>& outSequences)
+	{
+		outSequences.clear();
+		const std::string model = path ? path : "";
+		if (IsUnloadableModel(model))
+		{
+			return false;
+		}
+		std::vector<StudioSequenceSummary> sequences;
+		if (!Studio_GetSequences(model.c_str(), sequences))
+		{
+			// The loader said why; the entity it was asked for is named when it is drawn
+			g_unloadableModels.insert(ToLower(model));
+			return false;
+		}
+		for (const StudioSequenceSummary& source : sequences)
+		{
+			EntitySequenceInfo info;
+			info.name = source.name;
+			info.activity = source.activity;
+			info.activityWeight = source.activityWeight;
+			info.frameCount = source.frameCount;
+			info.fps = source.fps;
+			info.looping = source.looping;
+			outSequences.push_back(std::move(info));
+		}
+		return true;
+	}
+
+	void HostTraceBox(const float start[3], const float end[3], const float mins[3], const float maxs[3], EntityTrace& out)
+	{
+		TraceInfo trace = {};
+		World_TraceBoxForGame({ start[0], start[1], start[2] }, { end[0], end[1], end[2] }, { mins[0], mins[1], mins[2] },
+			{ maxs[0], maxs[1], maxs[2] }, &trace);
+		out.allSolid = trace.allSolid != 0;
+		out.startSolid = trace.startSolid != 0;
+		out.fraction = trace.fraction;
+		out.endPos[0] = trace.endPos.x;
+		out.endPos[1] = trace.endPos.y;
+		out.endPos[2] = trace.endPos.z;
 	}
 
 	void HostSetLightStyle(int style, const char* pattern)
@@ -256,12 +318,15 @@ namespace
 		const StudioSpawnParams params = StudioParams(entity);
 		if (entity.renderHandle == 0 && !entity.renderFailed)
 		{
-			entity.renderHandle = Studio_Spawn(entity.model.c_str(), params, StudioOwner::Map);
+			// A model that already failed is not loaded (and reported) again for every entity
+			if (!IsUnloadableModel(entity.model))
+			{
+				entity.renderHandle = Studio_Spawn(entity.model.c_str(), params, StudioOwner::Map);
+			}
 			if (entity.renderHandle == 0)
 			{
 				entity.renderFailed = true;
-				Log_Printf(LogLevel::Warning, "%s at %.0f %.0f %.0f is not drawn: %s did not load", entity.classname.c_str(),
-					entity.origin[0], entity.origin[1], entity.origin[2], entity.model.c_str());
+				ReportUnloadableModel(entity.model, entity);
 			}
 		}
 		if (entity.renderHandle != 0)
@@ -315,22 +380,57 @@ namespace
 			Entity_Time(), entity.health, entity.speed, entity.delay);
 		const size_t firstDefault = static_cast<size_t>(entity.fgdFirstDefault);
 		const size_t endDefault = firstDefault + static_cast<size_t>(entity.fgdDefaults);
+		const size_t firstClassDefault = static_cast<size_t>(entity.classFirstDefault);
+		const size_t endClassDefault = firstClassDefault + static_cast<size_t>(entity.classDefaults);
 		for (size_t i = 0; i < entity.keyValues.size(); ++i)
 		{
-			Log_Printf(LogLevel::Info, "  \"%s\" \"%s\"%s", entity.keyValues[i].first.c_str(), entity.keyValues[i].second.c_str(),
-				(i >= firstDefault && i < endDefault) ? "  (FGD default)" : "");
+			const char* origin = (i >= firstDefault && i < endDefault) ? "  (FGD default)" :
+				((i >= firstClassDefault && i < endClassDefault) ? "  (class default)" : "");
+			Log_Printf(LogLevel::Info, "  \"%s\" \"%s\"%s", entity.keyValues[i].first.c_str(), entity.keyValues[i].second.c_str(), origin);
 		}
+	}
+
+	void PrintClassDefaults(const std::string& name)
+	{
+		EntityClassDefaults defaults;
+		if (!EntityDefaults_Find(name.c_str(), defaults))
+		{
+			return;
+		}
+		std::string text = (defaults.flags & ENTITY_DEFAULTS_MONSTER) ? "monster" : "item";
+		text += defaults.model[0] ? std::string(", model ") + defaults.model : std::string(", model from the model key");
+		if (defaults.flags & ENTITY_DEFAULTS_SIZE)
+		{
+			char box[128];
+			std::snprintf(box, sizeof(box), ", box %g %g %g, %g %g %g", defaults.mins.x, defaults.mins.y, defaults.mins.z,
+				defaults.maxs.x, defaults.maxs.y, defaults.maxs.z);
+			text += box;
+		}
+		if (defaults.flags & ENTITY_DEFAULTS_NO_DROP)
+			text += ", does not drop to the floor";
+		if (defaults.sequence >= 0)
+			text += ", sequence " + std::to_string(defaults.sequence);
+		else if (defaults.sequenceNames[0])
+			text += std::string(", sequence ") + defaults.sequenceNames;
+		Log_Printf(LogLevel::Info, "  class defaults: %s", text.c_str());
 	}
 
 	void PrintFgdClass(const std::string& name)
 	{
 		FgdClass fgdClass;
 		const bool known = g_fgd.Resolve(name, fgdClass);
-		const char* registered = Entity_IsGameClass(name.c_str()) ? "spawned by game.dll" :
-			(Entity_HasClass(name.c_str()) ? "spawned by the engine" : "no class: kept as a plain entity");
+		EntityClassDefaults defaults;
+		const char* registered = "no class: kept as a plain entity";
+		if (Entity_IsGameClass(name.c_str()))
+			registered = "spawned by game.dll";
+		else if (Entity_HasEngineClass(name.c_str()))
+			registered = "spawned by the engine";
+		else if (EntityDefaults_Find(name.c_str(), defaults))
+			registered = "spawned by the engine from its class defaults";
 		if (!known)
 		{
 			Log_Printf(LogLevel::Info, "%s: not in the loaded FGD files (%s)", name.c_str(), registered);
+			PrintClassDefaults(name);
 			return;
 		}
 		const char* type = fgdClass.type == FgdClassType::Base ? "@BaseClass" : (fgdClass.type == FgdClassType::Solid ? "@SolidClass" : "@PointClass");
@@ -352,6 +452,7 @@ namespace
 			Log_Printf(LogLevel::Info, "  sprite: %s", fgdClass.spriteFromKey ? "from the model key" : fgdClass.sprite.c_str());
 		if (!fgdClass.iconSprite.empty())
 			Log_Printf(LogLevel::Info, "  iconsprite: %s (editor only)", fgdClass.iconSprite.c_str());
+		PrintClassDefaults(name);
 		for (const FgdKey& key : fgdClass.keys)
 		{
 			Log_Printf(LogLevel::Info, "  %s(%s) \"%s\"%s%s%s", key.name.c_str(), key.type.c_str(), key.displayName.c_str(),
@@ -395,6 +496,8 @@ void EntityWorld_Init()
 	host.brushModelBounds = HostBrushModelBounds;
 	host.brushModelHasBox = HostBrushModelHasBox;
 	host.spriteFrameCount = HostSpriteFrameCount;
+	host.studioSequences = HostStudioSequences;
+	host.traceBox = HostTraceBox;
 	host.setLightStyle = HostSetLightStyle;
 	host.setSkyLight = HostSetSkyLight;
 	host.releaseRender = HostReleaseRender;
@@ -454,6 +557,7 @@ size_t EntityWorld_LoadMap(MapData& map)
 	EntityWorld_UnloadMap();
 	g_mapData = &map;
 	g_spriteFrameCounts.clear();
+	g_unloadableModels.clear();
 	Entity_BeginMap(("maps/" + map.name + ".bsp").c_str(), static_cast<int>(map.bsp.models.size()));
 	std::vector<EntityKeyValues> entities;
 	entities.reserve(map.bsp.entities.size());
@@ -965,4 +1069,14 @@ void EntityApi_FireTargets(const char* targetname, EntityHandle activator, Entit
 f64 EntityApi_GetTime()
 {
 	return Entity_Time();
+}
+
+bool EntityApi_SetClassDefaults(const char* classname, const EntityClassDefaults* defaults)
+{
+	return EntityDefaults_SetGame(classname, defaults);
+}
+
+bool EntityApi_GetClassDefaults(const char* classname, EntityClassDefaults* outDefaults)
+{
+	return outDefaults && EntityDefaults_Find(classname, *outDefaults);
 }

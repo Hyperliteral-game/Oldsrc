@@ -96,10 +96,13 @@
     <!-- The engine's own sources, so the test covers exactly what ships -->
     <ClCompile Include="..\..\oldsrc\Entity.cpp" />
     <ClCompile Include="..\..\oldsrc\EntityClasses.cpp" />
+    <ClCompile Include="..\..\oldsrc\EntityDefaults.cpp" />
+    <ClCompile Include="..\..\oldsrc\EntityMonsters.cpp" />
     <ClCompile Include="..\..\oldsrc\Fgd.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\oldsrc\Entity.h" />
+    <ClInclude Include="..\..\oldsrc\EntityDefaults.h" />
     <ClInclude Include="..\..\oldsrc\Fgd.h" />
     <ClInclude Include="..\..\shared\api.h" />
   </ItemGroup>
