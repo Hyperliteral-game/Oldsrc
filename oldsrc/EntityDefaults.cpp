@@ -97,7 +97,8 @@ namespace
 			"lying_on_back,lying_on_stomach,dead_sitting,dead_hang,dead_table1,dead_table2,dead_table3" },
 		{ "monster_barney_dead", "models/barney.mdl", kMonster, nullptr, 0, "lying_on_back,lying_on_side,lying_on_stomach" },
 		{ "monster_hgrunt_dead", "models/hgrunt.mdl", kMonster, nullptr, 0, "deadstomach,deadside,deadsitting" },
-		{ "monster_hevsuit_dead", "models/player.mdl", kMonster, nullptr, 0, "deadback,deadsitting,deadstomach,deadtable" },
+		// The HEV corpse always wears the player model's body 1, whatever the map says
+		{ "monster_hevsuit_dead", "models/player.mdl", kMonster, nullptr, 0, "deadback,deadsitting,deadstomach,deadtable", 1 },
 
 		// ---- Weapons: the world model, falling as a point ----
 		{ "weapon_crowbar", "models/w_crowbar.mdl", kItem },
