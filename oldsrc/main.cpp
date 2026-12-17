@@ -311,6 +311,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	double lastTime = glfwGetTime();
 	double tickAccumulator = 0.0;
+	unsigned seenMapChanges = Map_GetChangeCount();
 	bool wasMinimised = false;
 	// A size the swap chain could not be resized to is not tried again every frame (each try
 	// logs an error); the next different size, or a restore after a minimise, tries again
@@ -413,6 +414,15 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		// A trigger_changelevel touched by the player or fired in the ticks loads its map here,
 		// outside every entity callback, and places the player before the frame is drawn
 		ChangeLevel_RunPending();
+		if (Map_GetChangeCount() != seenMapChanges)
+		{
+			// A map was loaded this frame (map, changelevel): the time that took is not game time.
+			// Counted, the next frame would run up to 0.25 s of movement and ticks before the new
+			// map is first drawn, carrying a player that arrived by landmark with its velocity
+			// far past where it arrived.
+			seenMapChanges = Map_GetChangeCount();
+			lastTime = glfwGetTime();
+		}
 		if (ticks > 0)
 		{
 			// Lifts and doors may have pushed the player during the ticks
