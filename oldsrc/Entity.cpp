@@ -1192,6 +1192,25 @@ namespace
 {
 	// absmin/absmax find the triggers near the toucher (with the one-unit margin of the bounds);
 	// boxMins/boxMaxs are the toucher's own box, tested against the shape of a trigger brush
+	bool TriggerHasBox(const Entity& trigger, const float absmin[3], const float absmax[3], const float boxMins[3], const float boxMaxs[3])
+	{
+		if (!Entity_BoxesOverlap(absmin, absmax, trigger.absmin, trigger.absmax))
+			return false;
+		// GoldSrc's SV_TouchLinks: a trigger brush's bounding box may hold a lot of empty space
+		// (a ramp, a diagonal corridor), so the box must also be inside the brush
+		return !(trigger.modelKind == EntityModelKind::Brush && trigger.brushModel > 0 && g_host.brushModelHasBox &&
+			!g_host.brushModelHasBox(trigger.brushModel, trigger.origin, trigger.angles, boxMins, boxMaxs));
+	}
+
+	void MoverBox(const Entity& mover, float boxMins[3], float boxMaxs[3])
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			boxMins[i] = mover.origin[i] + mover.mins[i];
+			boxMaxs[i] = mover.origin[i] + mover.maxs[i];
+		}
+	}
+
 	void TouchTriggersInBox(const float absmin[3], const float absmax[3], const float boxMins[3], const float boxMaxs[3], Entity& toucher)
 	{
 		if (!toucher.used || (toucher.flags & FL_KILLME) || toucher.solid == SOLID_NOT)
@@ -1201,12 +1220,7 @@ namespace
 			Entity& trigger = g_entities[i];
 			if (!trigger.used || (trigger.flags & FL_KILLME) || trigger.solid != SOLID_TRIGGER || &trigger == &toucher)
 				continue;
-			if (!Entity_BoxesOverlap(absmin, absmax, trigger.absmin, trigger.absmax))
-				continue;
-			// GoldSrc's SV_TouchLinks: a trigger brush's bounding box may hold a lot of empty space
-			// (a ramp, a diagonal corridor), so the box must also be inside the brush
-			if (trigger.modelKind == EntityModelKind::Brush && trigger.brushModel > 0 && g_host.brushModelHasBox &&
-				!g_host.brushModelHasBox(trigger.brushModel, trigger.origin, trigger.angles, boxMins, boxMaxs))
+			if (!TriggerHasBox(trigger, absmin, absmax, boxMins, boxMaxs))
 				continue;
 			Entity_Touch(trigger, toucher);
 			if (!toucher.used || (toucher.flags & FL_KILLME))
@@ -1225,12 +1239,17 @@ void Entity_TouchTriggers(Entity& mover)
 	const float absmin[3] = { mover.absmin[0], mover.absmin[1], mover.absmin[2] };
 	const float absmax[3] = { mover.absmax[0], mover.absmax[1], mover.absmax[2] };
 	float boxMins[3], boxMaxs[3];
-	for (int i = 0; i < 3; ++i)
-	{
-		boxMins[i] = mover.origin[i] + mover.mins[i];
-		boxMaxs[i] = mover.origin[i] + mover.maxs[i];
-	}
+	MoverBox(mover, boxMins, boxMaxs);
 	TouchTriggersInBox(absmin, absmax, boxMins, boxMaxs, mover);
+}
+
+bool Entity_IsInTrigger(const Entity& trigger, const Entity& mover)
+{
+	if (!trigger.used || !mover.used)
+		return false;
+	float boxMins[3], boxMaxs[3];
+	MoverBox(mover, boxMins, boxMaxs);
+	return TriggerHasBox(trigger, mover.absmin, mover.absmax, boxMins, boxMaxs);
 }
 
 void Entity_UseTargets(Entity& self, Entity* activator, int useType, float value)

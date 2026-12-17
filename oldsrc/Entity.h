@@ -154,6 +154,11 @@ struct EntityHost
 	bool (*pushEntities)(Entity& pusher, const float move[3], const float amove[3], EntityHandle* outBlocker) = nullptr;
 	// An entity is about to be freed or changed its model: release what was made for it
 	void (*releaseRender)(Entity& entity) = nullptr;
+	// trigger_changelevel fired: go to map, keeping the player's place relative to the
+	// info_landmark named landmark, then fire changeTarget there after changeDelay seconds.
+	// Only queued: the entities of this map are freed by the change, so it must not happen
+	// inside the touch or use that asked for it. Unset: level changes are ignored.
+	void (*changeLevel)(const char* map, const char* landmark, const char* changeTarget, float changeDelay) = nullptr;
 	// Messages (0 info, 1 warning, 2 error); dropped when unset
 	void (*print)(int level, const char* text) = nullptr;
 };
@@ -246,6 +251,9 @@ void Entity_Impact(Entity& a, Entity& b);
 void Entity_TouchTriggers(const float absmin[3], const float absmax[3], Entity& toucher);
 // The same with the mover's own bounds
 void Entity_TouchTriggers(Entity& mover);
+// Whether the mover's box is in the trigger's volume, as Entity_TouchTriggers decides it, whether
+// or not the trigger can be touched right now
+bool Entity_IsInTrigger(const Entity& trigger, const Entity& mover);
 // Whether two world-space boxes overlap, touching faces included
 bool Entity_BoxesOverlap(const float minsA[3], const float maxsA[3], const float minsB[3], const float maxsB[3]);
 // GoldSrc's SUB_UseTargets: waits self.delay (through a DelayedUse entity), then removes the

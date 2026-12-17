@@ -6,7 +6,9 @@
 // recovery), then feeds the parser every truncation and random byte changes (fixed seed) of a
 // valid file and a few hostile ones: it may report errors but must never crash or hang.
 // Then keyvalues, handles and slot reuse, target firing order (multi_manager, trigger_relay,
-// killtarget), delayed use, triggers touched by a box, a door's travel on its own clock, a door
+// killtarget), delayed use, triggers touched by a box, level changes (trigger_changelevel asking
+// once, not firing for a player who arrived inside it until the player left, use only; fireanddie),
+// a door's travel on its own clock, a door
 // blocked by something it cannot push and FGD defaults applied at spawn.
 //
 // Usage: EntityTest [path to tools/oldsrc_test.fgd]
@@ -611,6 +613,116 @@ namespace
 		Check(g_used.empty(), "a plain entity does not fire a trigger");
 	}
 
+	// What trigger_changelevel asked the host for
+	struct ChangeLevelRequest
+	{
+		std::string map;
+		std::string landmark;
+		std::string changeTarget;
+		float changeDelay = 0.0f;
+	};
+	std::vector<ChangeLevelRequest> g_changeLevels;
+
+	void RecordChangeLevel(const char* map, const char* landmark, const char* changeTarget, float changeDelay)
+	{
+		g_changeLevels.push_back({ map, landmark, changeTarget, changeDelay });
+	}
+
+	void PlacePlayer(float x, float y, float z)
+	{
+		Entity* player = Entity_ByIndex(ENTITY_PLAYER);
+		const float origin[3] = { x, y, z };
+		Entity_SetOrigin(*player, origin);
+		Entity_TouchTriggers(*player);
+	}
+
+	void TestChangeLevel()
+	{
+		BeginMap();
+		g_changeLevels.clear();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "hit" } });
+		Entity* landmark = Spawn({ { "classname", "info_landmark" }, { "targetname", "link" }, { "origin", "512 0 64" } });
+		Check(landmark && landmark->solid == SOLID_NOT && Entity_FindByTargetname(nullptr, "link") == landmark, "info_landmark is a named point");
+		// The player (entity 1) starts at the map origin, far from the trigger
+		Entity* trigger = Spawn({ { "classname", "trigger_changelevel" }, { "origin", "512 0 64" }, { "mins", "-16 -128 -64" },
+			{ "maxs", "16 128 64" }, { "map", "test_box2" }, { "landmark", "link" }, { "changetarget", "arrived" },
+			{ "changedelay", "0.5" }, { "target", "hit" } });
+		if (!trigger)
+			return;
+		Check(trigger->solid == SOLID_TRIGGER && (trigger->effects & EF_NODRAW) != 0, "trigger_changelevel is an invisible trigger");
+		RunFor(kTick);
+		PlacePlayer(500, 0, 36);
+		Check(g_changeLevels.size() == 1, "the player walking in asks for the change: " + std::to_string(g_changeLevels.size()));
+		if (!g_changeLevels.empty())
+		{
+			const ChangeLevelRequest& request = g_changeLevels[0];
+			Check(request.map == "test_box2" && request.landmark == "link" && request.changeTarget == "arrived" && Near(request.changeDelay, 0.5f),
+				"the request carries map, landmark, changetarget and changedelay");
+		}
+		Check(UsedList() == "hit", "trigger_changelevel fires its own target: " + UsedList());
+		// Several commands per tick touch it again, and so does every tick the player stays inside
+		PlacePlayer(501, 0, 36);
+		for (int i = 0; i < 30; ++i)
+		{
+			PlacePlayer(502, 0, 36);
+			RunFor(kTick);
+		}
+		Check(g_changeLevels.size() == 1, "asked once while the player stays inside: " + std::to_string(g_changeLevels.size()));
+		PlacePlayer(0, 0, 36);
+		RunFor(0.2f);
+		PlacePlayer(500, 0, 36);
+		Check(g_changeLevels.size() == 2, "left and walked in again, it asks again: " + std::to_string(g_changeLevels.size()));
+
+		// A player who arrives inside one (the landmark offset of the way back, a spawn point in it)
+		// is not sent straight back: the trigger waits until the player has left it
+		BeginMap();
+		g_changeLevels.clear();
+		PlacePlayer(-400, 0, 36);
+		Spawn({ { "classname", "trigger_changelevel" }, { "origin", "-400 0 64" }, { "mins", "-16 -128 -64" },
+			{ "maxs", "16 128 64" }, { "map", "test_box" }, { "landmark", "link" } });
+		for (int i = 0; i < 60; ++i)
+		{
+			PlacePlayer(-400.0f + static_cast<float>(i % 3), 0, 36);
+			RunFor(kTick);
+		}
+		Check(g_changeLevels.empty(), "standing where it arrived, inside the trigger, does not change the level");
+		PlacePlayer(-340, 0, 36);
+		RunFor(0.2f);
+		Check(g_changeLevels.empty(), "stepping out does not change the level");
+		PlacePlayer(-390, 0, 36);
+		Check(g_changeLevels.size() == 1 && g_changeLevels[0].map == "test_box", "walking back in after leaving does");
+
+		// Spawnflag 2: only a use changes the level; a plain entity never does
+		BeginMap();
+		g_changeLevels.clear();
+		Spawn({ { "classname", "trigger_changelevel" }, { "targetname", "exit" }, { "origin", "0 0 64" }, { "mins", "-32 -32 -64" },
+			{ "maxs", "32 32 64" }, { "map", "next" }, { "spawnflags", "2" } });
+		Entity* thing = Spawn({ { "classname", "info_target" }, { "origin", "0 0 36" } });
+		RunFor(0.2f);
+		PlacePlayer(0, 0, 36);
+		if (thing)
+			Entity_TouchTriggers(*thing);
+		RunFor(kTick);
+		Check(g_changeLevels.empty(), "a use-only trigger_changelevel ignores touches");
+		Entity_FireTargets("exit", Entity_ByIndex(ENTITY_PLAYER), nullptr, USE_TOGGLE, 0.0f);
+		Check(g_changeLevels.size() == 1 && g_changeLevels[0].map == "next" && g_changeLevels[0].landmark.empty(), "a use changes the level");
+		Spawn({ { "classname", "trigger_changelevel" }, { "origin", "0 0 64" }, { "mins", "-32 -32 -64" }, { "maxs", "32 32 64" } });
+		RunFor(0.2f);
+		PlacePlayer(0, 1, 36);
+		Check(g_changeLevels.size() == 1, "without a map it asks for nothing");
+
+		// fireanddie: what a level change leaves on the new map to fire changetarget after changedelay
+		BeginMap();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "arrived" } });
+		Spawn({ { "classname", "fireanddie" }, { "target", "arrived" }, { "delay", "0.5" } });
+		RunFor(0.4f);
+		Check(g_used.empty(), "changetarget waits changedelay");
+		RunFor(0.2f);
+		Check(UsedList() == "arrived", "changetarget fires after changedelay: " + UsedList());
+		RunFor(0.1f);
+		Check(Entity_FindByClassname(nullptr, "fireanddie") == nullptr, "fireanddie goes away");
+	}
+
 	// Brush model 1 as a wedge: only the half of its bounds with y below x - 132 is inside
 	bool WedgeHasBox(int model, const float origin[3], const float[3], const float boxMins[3], const float boxMaxs[3])
 	{
@@ -836,6 +948,7 @@ int main(int argc, char** argv)
 	EntityHost host;
 	host.brushModelBounds = BrushBounds;
 	host.print = Print;
+	host.changeLevel = RecordChangeLevel;
 	Entity_SetHost(host);
 
 	TestFgdParse();
@@ -851,6 +964,7 @@ int main(int argc, char** argv)
 	TestDelayAndKill();
 	TestTriggers();
 	TestBrushTrigger();
+	TestChangeLevel();
 	TestDoorAndToggle();
 	TestBlockedDoor();
 	TestGameReload();
