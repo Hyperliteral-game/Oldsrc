@@ -41,6 +41,9 @@ namespace
 	// and the model is reported once instead of once per entity (a map full of monsters whose
 	// models are missing would otherwise flood the log)
 	std::set<std::string> g_unloadableModels;
+	// Of those, the ones already named with an entity: the sequence lookup at spawn can find a
+	// model missing before the first entity with it is drawn
+	std::set<std::string> g_reportedModels;
 
 	Cvar* g_skyColor[3] = {};
 	Cvar* g_skyVector[3] = {};
@@ -121,7 +124,8 @@ namespace
 
 	void ReportUnloadableModel(const std::string& path, const Entity& entity)
 	{
-		if (g_unloadableModels.insert(ToLower(path)).second)
+		g_unloadableModels.insert(ToLower(path));
+		if (g_reportedModels.insert(ToLower(path)).second)
 		{
 			Log_Printf(LogLevel::Warning, "%s did not load: %s at %.0f %.0f %.0f and every other entity with it are kept but not drawn",
 				path.c_str(), entity.classname.c_str(), entity.origin[0], entity.origin[1], entity.origin[2]);
@@ -558,6 +562,7 @@ size_t EntityWorld_LoadMap(MapData& map)
 	g_mapData = &map;
 	g_spriteFrameCounts.clear();
 	g_unloadableModels.clear();
+	g_reportedModels.clear();
 	Entity_BeginMap(("maps/" + map.name + ".bsp").c_str(), static_cast<int>(map.bsp.models.size()));
 	std::vector<EntityKeyValues> entities;
 	entities.reserve(map.bsp.entities.size());

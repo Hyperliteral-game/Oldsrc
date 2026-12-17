@@ -291,9 +291,10 @@ them registers its own class (see [A game class](#a-game-class)).
 ### Missing models
 
 A model file that is not in the game folder does not stop the map: every entity with it is
-kept, with its keys, box and logic, but not drawn. The first such entity logs
+kept, with its keys, box and logic, but not drawn. The loader logs why (`Model <path> not
+found`) and the first such entity drawn logs
 `<model> did not load: <classname> at x y z and every other entity with it are kept but not drawn`,
-once per model and map. A sequence name an entry asks for that the model does not have is
+each once per model and map. A sequence name an entry asks for that the model does not have is
 logged once per model and name, and sequence 0 plays instead.
 
 ### Overriding from Game.dll
