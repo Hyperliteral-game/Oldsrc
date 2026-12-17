@@ -1,0 +1,121 @@
+// Entity definitions for the synthetic test map (make_test_bsp.py) and the engine's own classes.
+// Written for oldsrc: the class names follow the usual GoldSrc conventions so a map editor that
+// reads Valve-format FGD files (newbspguy, J.A.C.K., Hammer 3.5) can place them, but every
+// description, default and helper here is made up for testing.
+
+@mapsize(-4096, 4096)
+
+// ---- Bases ----
+
+@BaseClass = Targetname
+[
+	targetname(target_source) : "Name"
+]
+
+@BaseClass = Target
+[
+	target(target_destination) : "Target"
+	killtarget(target_destination) : "Kill target"
+	delay(string) : "Delay before firing (s)" : "0"
+]
+
+@BaseClass = RenderFields
+[
+	rendermode(choices) : "Render mode" : 0 =
+	[
+		0 : "Normal"
+		1 : "Colour"
+		2 : "Texture"
+		3 : "Glow"
+		4 : "Solid"
+		5 : "Additive"
+	]
+	renderamt(integer) : "Opacity (0 - 255)" : 255
+	rendercolor(color255) : "Colour (R G B)" : "0 0 0"
+]
+
+@BaseClass = Angles [ angles(string) : "Pitch yaw roll (Y Z X)" : "0 0 0" ]
+
+@BaseClass base(Targetname, Angles, RenderFields) = Monster
+[
+	sequence(integer) : "Sequence" : 1
+	skin(integer) : "Skin" : 0
+	body(integer) : "Body" : 0
+	spawnflags(flags) =
+	[
+		1 : "Wait till seen" : 0
+		4 : "Monster clip" : 0
+	]
+]
+
+// ---- Point classes ----
+
+@PointClass base(Angles) size(-16 -16 -36, 16 16 36) color(0 255 0) = info_player_start : "Player start" []
+
+@PointClass base(Monster) size(-16 -16 0, 16 16 72) studio("models/oldsrc_test.mdl") color(255 160 0) =
+	monster_oldsrc_test : "Test creature. The map leaves out its model key: " +
+	"the studio() helper above gives it."
+[
+	framerate(string) : "Animation speed" : "1"
+]
+
+@PointClass base(Targetname, Angles) studio() = game_spinner : "A model the game turns (game.dll class)"
+[
+	model(studio) : "Model" : "models/oldsrc_test.mdl"
+	speed(integer) : "Degrees per second" : 90
+]
+
+@PointClass base(Targetname, Angles, RenderFields) sprite() color(200 200 255) = env_sprite : "Sprite"
+[
+	model(sprite) : "Sprite file" : "test_additive.spr"
+	framerate(string) : "Frames per second" : "10"
+	scale(string) : "Scale" : "1"
+	spawnflags(flags) =
+	[
+		1 : "Start on" : 0
+		2 : "Play once" : 0
+	]
+]
+
+@PointClass base(Targetname) iconsprite("sprites/multi_manager.spr") color(255 128 0) = multi_manager :
+	"Fires its keys: every key not listed here is a target, its value the delay in seconds"
+[
+	spawnflags(flags) = [ 1 : "Multithreaded" : 0 ]
+]
+
+@PointClass base(Targetname, Target) iconsprite("sprites/relay.spr") = trigger_relay : "Relay"
+[
+	triggerstate(choices) : "Fire as" : 2 =
+	[
+		0 : "Off"
+		1 : "On"
+		2 : "Toggle"
+	]
+	spawnflags(flags) = [ 1 : "Remove after firing" : 0 ]
+]
+
+// ---- Brush classes ----
+
+@SolidClass base(Targetname, RenderFields) = func_wall_toggle : "Wall that a use shows and hides"
+[
+	spawnflags(flags) = [ 1 : "Starts invisible" : 0 ]
+]
+
+@SolidClass base(Targetname, Target, RenderFields, Angles) = func_door : "Sliding door"
+[
+	speed(integer) : "Speed" : 100
+	wait(integer) : "Seconds before it closes (-1 stays open)" : 4
+	lip(integer) : "Lip" : 0
+	spawnflags(flags) =
+	[
+		1 : "Starts open" : 0
+		32 : "Toggle" : 0
+		256 : "Use only" : 0
+	]
+]
+
+@SolidClass base(Target) = trigger_once : "Fires its target once when the player walks in" []
+@SolidClass base(Target) = trigger_multiple : "Fires its target every time it is entered"
+[
+	wait(string) : "Seconds before it can fire again" : "0.2"
+]

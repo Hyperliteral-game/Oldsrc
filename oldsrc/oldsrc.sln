@@ -15,6 +15,12 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "BspParseTest", "..\Tests\Bs
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "MdlParseTest", "..\Tests\MdlParseTest\MdlParseTest.vcxproj", "{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "SoundTest", "..\Tests\SoundTest\SoundTest.vcxproj", "{6A1C3F52-9B7E-4D2A-8E35-50A7D1C2B913}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "EntityTest", "..\Tests\EntityTest\EntityTest.vcxproj", "{3E7B5C14-2F86-4A9D-B1C0-7D45E9A26F38}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "MovementTest", "..\Tests\MovementTest\MovementTest.vcxproj", "{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -67,6 +73,24 @@ Global
 		{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}.Release|x64.Build.0 = Release|x64
 		{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}.Release|x86.ActiveCfg = Release|Win32
 		{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}.Release|x86.Build.0 = Release|Win32
+		{6A1C3F52-9B7E-4D2A-8E35-50A7D1C2B913}.Debug|x64.ActiveCfg = Debug|x64
+		{6A1C3F52-9B7E-4D2A-8E35-50A7D1C2B913}.Debug|x64.Build.0 = Debug|x64
+		{6A1C3F52-9B7E-4D2A-8E35-50A7D1C2B913}.Debug|x86.ActiveCfg = Debug|x64
+		{6A1C3F52-9B7E-4D2A-8E35-50A7D1C2B913}.Release|x64.ActiveCfg = Release|x64
+		{6A1C3F52-9B7E-4D2A-8E35-50A7D1C2B913}.Release|x64.Build.0 = Release|x64
+		{6A1C3F52-9B7E-4D2A-8E35-50A7D1C2B913}.Release|x86.ActiveCfg = Release|x64
+		{3E7B5C14-2F86-4A9D-B1C0-7D45E9A26F38}.Debug|x64.ActiveCfg = Debug|x64
+		{3E7B5C14-2F86-4A9D-B1C0-7D45E9A26F38}.Debug|x64.Build.0 = Debug|x64
+		{3E7B5C14-2F86-4A9D-B1C0-7D45E9A26F38}.Debug|x86.ActiveCfg = Debug|x64
+		{3E7B5C14-2F86-4A9D-B1C0-7D45E9A26F38}.Release|x64.ActiveCfg = Release|x64
+		{3E7B5C14-2F86-4A9D-B1C0-7D45E9A26F38}.Release|x64.Build.0 = Release|x64
+		{3E7B5C14-2F86-4A9D-B1C0-7D45E9A26F38}.Release|x86.ActiveCfg = Release|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Debug|x64.ActiveCfg = Debug|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Debug|x64.Build.0 = Debug|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Debug|x86.ActiveCfg = Debug|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Release|x64.ActiveCfg = Release|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Release|x64.Build.0 = Release|x64
+		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Release|x86.ActiveCfg = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

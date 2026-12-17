@@ -31,10 +31,14 @@ namespace
 		kMoveRight,
 		kMoveUp,
 		kMoveDown,
+		kJump,
+		kDuck,
+		kSpeed,
 		kButtonCount
 	};
 
 	CameraState g_camera;
+	unsigned g_teleportCount = 0;
 	Button g_buttons[kButtonCount];
 	const Cvar* g_speed = nullptr;
 	const Cvar* g_sensitivity = nullptr;
@@ -65,6 +69,13 @@ namespace
 			{
 				g_buttons[index].down = (std::max)(g_buttons[index].down - 1, 0);
 			}, std::string("Stop ") + description);
+	}
+
+	void SetAngles(const float angles[3])
+	{
+		g_camera.angles[0] = std::clamp(angles[0], -kMaxPitch, kMaxPitch);
+		g_camera.angles[1] = WrapYaw(angles[1]);
+		g_camera.angles[2] = angles[2];
 	}
 
 	bool ParseVector(const std::vector<std::string>& args, float out[3], size_t required)
@@ -118,9 +129,13 @@ void Camera_RegisterCommands(Console& console)
 	RegisterButton(console, "moveright", kMoveRight, "moving right");
 	RegisterButton(console, "moveup", kMoveUp, "moving up");
 	RegisterButton(console, "movedown", kMoveDown, "moving down");
+	RegisterButton(console, "jump", kJump, "jumping (flying up in noclip)");
+	RegisterButton(console, "duck", kDuck, "crouching (flying down in noclip)");
+	RegisterButton(console, "speed", kSpeed, "walking slowly");
 
-	// Plain commands, not cheats: there is no server or player yet, only this free camera.
-	// They make screenshots reproducible (getpos prints a line that setpos/setang take back).
+	// Plain commands, not cheats: there is no server yet. They make screenshots and scripted
+	// movement tests reproducible (getpos prints a line that setpos/setang take back). setpos
+	// is a teleport, which a walking player follows; setang only turns the view.
 	console.RegisterCommand("setpos", [](const std::vector<std::string>& args)
 		{
 			float origin[3] = { g_camera.origin[0], g_camera.origin[1], g_camera.origin[2] };
@@ -140,7 +155,7 @@ void Camera_RegisterCommands(Console& console)
 				Log_Write(LogLevel::Info, "Usage: setang <pitch> <yaw> [roll]");
 				return;
 			}
-			Camera_Set(g_camera.origin, angles);
+			SetAngles(angles);
 		}, "Turn the camera: setang <pitch> <yaw> [roll]");
 
 	console.RegisterCommand("getpos", [](const std::vector<std::string>&)
@@ -151,7 +166,7 @@ void Camera_RegisterCommands(Console& console)
 		}, "Print the camera position and angles as setpos/setang commands");
 }
 
-void Camera_Update(AppContext& app, float deltaTime, bool active)
+void Camera_Update(AppContext& app, float deltaTime, bool active, bool fly)
 {
 	Input* input = app.input;
 	if (!input || !app.g_window)
@@ -181,13 +196,19 @@ void Camera_Update(AppContext& app, float deltaTime, bool active)
 		g_camera.angles[0] = std::clamp(g_camera.angles[0] + static_cast<float>(input->GetMouseDeltaY()) * scale, -kMaxPitch, kMaxPitch);
 	}
 
+	if (!fly)
+	{
+		return;
+	}
+
 	// Noclip flying: forward follows the view including pitch, strafing stays level, and
-	// up/down move along the world Z axis
+	// up/down move along the world Z axis. Jump and duck fly up and down too, so the keys
+	// bound to them (Space and Ctrl by default) work in both modes.
 	float forward[3], right[3], up[3];
 	Camera_AngleVectors(g_camera.angles, forward, right, up);
 	const float forwardMove = ButtonValue(kForward) - ButtonValue(kBack);
 	const float sideMove = ButtonValue(kMoveRight) - ButtonValue(kMoveLeft);
-	const float upMove = ButtonValue(kMoveUp) - ButtonValue(kMoveDown);
+	const float upMove = (std::min)(ButtonValue(kMoveUp) + ButtonValue(kJump), 1.0f) - (std::min)(ButtonValue(kMoveDown) + ButtonValue(kDuck), 1.0f);
 	float wish[3] =
 	{
 		forward[0] * forwardMove + right[0] * sideMove,
@@ -214,11 +235,46 @@ const CameraState& Camera_Get()
 
 void Camera_Set(const float origin[3], const float angles[3])
 {
+	++g_teleportCount;
 	for (int i = 0; i < 3; ++i)
 	{
 		g_camera.origin[i] = origin[i];
 	}
-	g_camera.angles[0] = std::clamp(angles[0], -kMaxPitch, kMaxPitch);
-	g_camera.angles[1] = WrapYaw(angles[1]);
-	g_camera.angles[2] = angles[2];
+	SetAngles(angles);
+}
+
+void Camera_SetOrigin(const float origin[3])
+{
+	for (int i = 0; i < 3; ++i)
+	{
+		g_camera.origin[i] = origin[i];
+	}
+}
+
+void Camera_AddYaw(float degrees)
+{
+	if (std::isfinite(degrees))
+	{
+		g_camera.angles[1] = WrapYaw(g_camera.angles[1] + degrees);
+	}
+}
+
+unsigned Camera_GetTeleportCount()
+{
+	return g_teleportCount;
+}
+
+CameraButtons Camera_GetButtons()
+{
+	CameraButtons buttons;
+	buttons.forward = g_buttons[kForward].down > 0;
+	buttons.back = g_buttons[kBack].down > 0;
+	buttons.moveLeft = g_buttons[kMoveLeft].down > 0;
+	buttons.moveRight = g_buttons[kMoveRight].down > 0;
+	buttons.moveUp = g_buttons[kMoveUp].down > 0;
+	buttons.moveDown = g_buttons[kMoveDown].down > 0;
+	buttons.jump = g_buttons[kJump].down > 0;
+	buttons.duck = g_buttons[kDuck].down > 0;
+	buttons.speed = g_buttons[kSpeed].down > 0;
+	return buttons;
 }

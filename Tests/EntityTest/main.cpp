@@ -1,0 +1,867 @@
+// Test for the entity system without a window, renderer or file system: the FGD parser
+// (oldsrc/Fgd.cpp), the entity core (oldsrc/Entity.cpp) and the engine's entity classes
+// (oldsrc/EntityClasses.cpp), compiled from the engine's own sources.
+//
+// Checks FGD parsing (inheritance, helpers, defaults, flags, @include, comments, error
+// recovery), then feeds the parser every truncation and random byte changes (fixed seed) of a
+// valid file and a few hostile ones: it may report errors but must never crash or hang.
+// Then keyvalues, handles and slot reuse, target firing order (multi_manager, trigger_relay,
+// killtarget), delayed use, triggers touched by a box, a door's travel on its own clock, a door
+// blocked by something it cannot push and FGD defaults applied at spawn.
+//
+// Usage: EntityTest [path to tools/oldsrc_test.fgd]
+//   With a path, that file is parsed too and must load without errors.
+// Exit code 0 = every check passed.
+
+#include "Entity.h"
+#include "Fgd.h"
+
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace
+{
+	int g_failures = 0;
+
+	void Check(bool condition, const std::string& message)
+	{
+		if (!condition)
+		{
+			if (g_failures < 50)
+			{
+				printf("FAIL: %s\n", message.c_str());
+			}
+			++g_failures;
+		}
+	}
+
+	bool Near(float a, float b, float tolerance = 1e-3f)
+	{
+		return std::fabs(a - b) <= tolerance;
+	}
+
+	constexpr float kTick = 1.0f / 60.0f;
+
+	void RunFor(float seconds)
+	{
+		const int ticks = static_cast<int>(std::lround(seconds / kTick));
+		for (int i = 0; i < ticks; ++i)
+		{
+			Entity_RunFrame(kTick);
+		}
+	}
+
+	// ---------------------------------------------------------------------------------------
+	// A recording class: every use appends its targetname, so the order targets fire in shows
+	// ---------------------------------------------------------------------------------------
+
+	std::vector<std::string> g_used;
+	std::vector<int> g_useTypes;
+
+	void RecorderUse(Entity& self, Entity*, Entity*, int useType, float)
+	{
+		g_used.push_back(self.targetname);
+		g_useTypes.push_back(useType);
+	}
+
+	void RecorderSpawn(Entity& self)
+	{
+		self.use = RecorderUse;
+	}
+
+	LINK_ENTITY_TO_CLASS(test_recorder, RecorderSpawn);
+
+	std::string UsedList()
+	{
+		std::string list;
+		for (const std::string& name : g_used)
+		{
+			list += (list.empty() ? "" : ",") + name;
+		}
+		return list;
+	}
+
+	// The world and the two wall brush models of the test map, as make_test_bsp.py builds them
+	bool BrushBounds(int model, float mins[3], float maxs[3])
+	{
+		static const float kBounds[3][6] = {
+			{ -512, -256, 0, 512, 256, 256 },
+			{ 100, -32, 0, 164, 32, 96 },
+			{ -160, -96, 0, -156, 96, 112 },
+		};
+		if (model < 0 || model > 2)
+		{
+			return false;
+		}
+		for (int i = 0; i < 3; ++i)
+		{
+			mins[i] = kBounds[model][i];
+			maxs[i] = kBounds[model][i + 3];
+		}
+		return true;
+	}
+
+	void Print(int, const char*)
+	{
+	}
+
+	void BeginMap()
+	{
+		Entity_BeginMap("maps/test.bsp", 3);
+		Entity_SpawnMapEntities({ { { "classname", "worldspawn" } } });
+		g_used.clear();
+		g_useTypes.clear();
+	}
+
+	Entity* Spawn(const EntityKeyValues& keys)
+	{
+		Entity* entity = Entity_SpawnFromKeys(keys);
+		Check(entity != nullptr, "spawn " + (keys.empty() ? std::string() : keys[0].second));
+		return entity;
+	}
+
+	// ---------------------------------------------------------------------------------------
+	// FGD
+	// ---------------------------------------------------------------------------------------
+
+	const char* const kFgdText = R"FGD(
+// A comment, then classes in the Valve format
+@BaseClass = Targetname [ targetname(target_source) : "Name" ]
+@BaseClass size(-8 -8 -8, 8 8 8) = Sized []
+@BaseClass base(Targetname) = Rendered
+[
+	rendermode(choices) : "Render mode" : 0 : "How it is drawn" =
+	[
+		0 : "Normal"
+		5 : "Additive"
+	]
+	renderamt(integer) : "Amount" : 255
+]
+@PointClass base(Rendered, Sized) studio("models/thing.mdl") color(255 128 0) = monster_thing : "A thing " +
+	"over two lines"
+[
+	health(integer) : "Health" : 50
+	spawnflags(flags) =
+	[
+		1 : "First" : 1
+		2 : "Second" : 0
+		8 : "Fourth" : 1
+	]
+	empty(string) : "No default"
+]
+@SolidClass base(Targetname) = func_thing : "Brush" []
+@PointClass sprite() base(Rendered) = env_thing [ model(sprite) : "Sprite" : "sprites/glow.spr" ]
+@PointClass iconsprite("sprites/icon.spr") = info_thing []
+)FGD";
+
+	const FgdKey* FindKey(const FgdClass& fgdClass, const char* name)
+	{
+		for (const FgdKey& key : fgdClass.keys)
+		{
+			if (key.name == name)
+			{
+				return &key;
+			}
+		}
+		return nullptr;
+	}
+
+	void TestFgdParse()
+	{
+		FgdDatabase db;
+		std::vector<std::string> errors;
+		const size_t count = db.Parse(kFgdText, "test.fgd", {}, &errors);
+		Check(count == 7, "FGD class count " + std::to_string(count));
+		Check(errors.empty(), "FGD errors on a valid file: " + (errors.empty() ? std::string() : errors[0]));
+
+		const FgdClass* thing = db.Find("MONSTER_THING");
+		Check(thing && thing->type == FgdClassType::Point, "case-insensitive find");
+		FgdClass resolved;
+		Check(db.Resolve("monster_thing", resolved), "resolve");
+		Check(resolved.model == "models/thing.mdl", "studio() model");
+		Check(resolved.hasSize && Near(resolved.mins[0], -8) && Near(resolved.maxs[2], 8), "size() inherited from a base");
+		Check(resolved.hasColor && resolved.color[0] == 255 && resolved.color[1] == 128, "color()");
+		Check(resolved.description == "A thing over two lines", "description joined with +: \"" + resolved.description + "\"");
+		const FgdKey* rendermode = FindKey(resolved, "rendermode");
+		const FgdKey* health = FindKey(resolved, "health");
+		const FgdKey* flags = FindKey(resolved, "spawnflags");
+		const FgdKey* empty = FindKey(resolved, "empty");
+		Check(FindKey(resolved, "targetname") != nullptr, "key from the base's base");
+		Check(rendermode && rendermode->hasDefault && rendermode->defaultValue == "0" && rendermode->choices.size() == 2 &&
+			rendermode->description == "How it is drawn", "choices key");
+		Check(health && health->defaultValue == "50", "integer default");
+		Check(flags && FgdFlagsDefault(*flags) == "9", "flags default 1 + 8");
+		Check(empty && !empty->hasDefault, "key without a default");
+
+		FgdClass sprite;
+		Check(db.Resolve("env_thing", sprite) && sprite.spriteFromKey, "sprite() reads the model key");
+		FgdClass icon;
+		Check(db.Resolve("info_thing", icon) && icon.iconSprite == "sprites/icon.spr" && icon.model.empty() && icon.sprite.empty(),
+			"iconsprite is not a model");
+		Check(db.Find("func_thing") && db.Find("func_thing")->type == FgdClassType::Solid, "solid class");
+
+		// A later definition replaces the earlier one
+		db.Parse("@PointClass = monster_thing : \"Replaced\" []", "second.fgd", {}, &errors);
+		Check(db.Find("monster_thing") && db.Find("monster_thing")->description == "Replaced", "redefinition replaces");
+
+		// One broken entry does not lose the next ones
+		FgdDatabase broken;
+		errors.clear();
+		broken.Parse("@PointClass = good_one []\n@PointClass base( = bad [ key(\n@PointClass = good_two [ a(string) : \"A\" ]\n",
+			"broken.fgd", {}, &errors);
+		Check(!errors.empty(), "broken entry reported");
+		Check(broken.Find("good_one") && broken.Find("good_two"), "parsing resumes at the next @");
+	}
+
+	void TestFgdInclude()
+	{
+		auto loader = [](const std::string& path, const std::string&, std::string& outText, std::string& outResolved)
+			{
+				outResolved = path;
+				if (path == "base.fgd")
+				{
+					outText = "@BaseClass = Shared [ shared(integer) : \"Shared\" : 7 ]";
+					return true;
+				}
+				if (path == "self.fgd")
+				{
+					outText = "@include \"self.fgd\"\n@PointClass = in_self []";
+					return true;
+				}
+				return false;
+			};
+		FgdDatabase db;
+		std::vector<std::string> errors;
+		db.Parse("@include \"base.fgd\"\n@PointClass base(Shared) = uses_shared []", "main.fgd", loader, &errors);
+		FgdClass resolved;
+		Check(db.Resolve("uses_shared", resolved) && resolved.keys.size() == 1 && resolved.keys[0].defaultValue == "7", "@include base");
+		Check(errors.empty(), "@include without errors");
+
+		errors.clear();
+		db.Parse("@include \"self.fgd\"", "loop.fgd", loader, &errors);
+		Check(!errors.empty(), "include loop reported");
+		Check(db.Find("in_self") != nullptr, "include loop still reads the file");
+
+		errors.clear();
+		db.Parse("@include \"missing.fgd\"\n@PointClass = after_missing []", "missing_main.fgd", loader, &errors);
+		Check(!errors.empty() && db.Find("after_missing"), "missing include reported, rest read");
+
+		// A base cycle must not recurse forever
+		FgdDatabase cycle;
+		cycle.Parse("@BaseClass base(B) = A [ a(string) : \"a\" ]\n@BaseClass base(A) = B [ b(string) : \"b\" ]\n@PointClass base(A) = c_point []",
+			"cycle.fgd", {}, &errors);
+		Check(cycle.Resolve("c_point", resolved), "resolve through a base cycle");
+
+		// Every class naming the one before twice: walking each path would take 2^30 steps
+		std::string doubled = "@BaseClass = B0 [ k0(string) : \"k\" : \"0\" ]\n";
+		for (int i = 1; i <= 30; ++i)
+		{
+			const std::string before = "B" + std::to_string(i - 1);
+			doubled += "@BaseClass base(" + before + ", " + before + ") = B" + std::to_string(i) + " [ k" + std::to_string(i) +
+				"(string) : \"k\" : \"" + std::to_string(i) + "\" ]\n";
+		}
+		FgdDatabase wide;
+		wide.Parse(doubled, "doubled.fgd", {}, &errors);
+		Check(wide.Resolve("B30", resolved) && resolved.keys.size() == 31, "repeated bases merged once: " + std::to_string(resolved.keys.size()));
+	}
+
+	void ParseAndResolve(const std::string& text)
+	{
+		FgdDatabase db;
+		std::vector<std::string> errors;
+		db.Parse(text, "fuzz.fgd", {}, &errors);
+		FgdClass resolved;
+		db.ForEach([&](const FgdClass& fgdClass) { db.Resolve(fgdClass.name, resolved); });
+	}
+
+	void TestFgdFuzz()
+	{
+		const std::string text = kFgdText;
+		size_t parses = 0;
+		for (size_t length = 0; length <= text.size(); ++length)
+		{
+			ParseAndResolve(text.substr(0, length));
+			++parses;
+		}
+		std::mt19937 random(12345);
+		static const char kInteresting[] = "@[]()\":+=,\\/\n\t 0123456789-";
+		for (int round = 0; round < 3000; ++round)
+		{
+			std::string mutated = text;
+			const int changes = 1 + static_cast<int>(random() % 8);
+			for (int i = 0; i < changes; ++i)
+			{
+				const size_t at = random() % mutated.size();
+				switch (random() % 4)
+				{
+				case 0: mutated[at] = static_cast<char>(random() & 0xFF); break;
+				case 1: mutated[at] = kInteresting[random() % (sizeof(kInteresting) - 1)]; break;
+				case 2: mutated.erase(at, 1 + random() % 16); break;
+				default: mutated.insert(at, 1, kInteresting[random() % (sizeof(kInteresting) - 1)]); break;
+				}
+				if (mutated.empty())
+				{
+					mutated = "@";
+				}
+			}
+			ParseAndResolve(mutated);
+			++parses;
+		}
+		static const char* const kHostile[] = {
+			"", "@", "@@@@", "[[[[", "]]]]", "\"", "@PointClass", "@PointClass =", "@PointClass = x [",
+			"@PointClass = x [ k(", "@PointClass = x [ k(string) : \"unterminated", "@PointClass size(1 2 3 = x []",
+			"@PointClass color(999999999999 -5 x) = x []", "@PointClass = x [ f(flags) = [ 1 : ",
+			"@PointClass = x [ c(choices) : \"C\" : 0 = [ 0 : ] ]", "// only a comment", "@include", "@include \"",
+			"@PointClass base(x) = x []", "@PointClass = \"quoted name\" []",
+		};
+		for (const char* hostile : kHostile)
+		{
+			ParseAndResolve(hostile);
+			++parses;
+		}
+		ParseAndResolve("@PointClass = deep " + std::string(100000, '['));
+		ParseAndResolve("@PointClass = long [ k(string) : \"" + std::string(100000, 'x') + "\" ]");
+		Check(parses > 3000, "fuzz ran");
+	}
+
+	void TestFgdFile(const char* path)
+	{
+		std::ifstream file(path, std::ios::binary);
+		Check(file.good(), std::string("cannot read ") + path);
+		const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		FgdDatabase db;
+		std::vector<std::string> errors;
+		const size_t count = db.Parse(text, path, {}, &errors);
+		Check(errors.empty(), std::string("errors in ") + path + (errors.empty() ? "" : ": " + errors[0]));
+		Check(count > 0, "classes in the test FGD");
+		FgdClass monster;
+		Check(db.Resolve("monster_oldsrc_test", monster) && monster.model == "models/oldsrc_test.mdl" && monster.hasSize,
+			"monster_oldsrc_test gets a studio model and a size");
+	}
+
+	// ---------------------------------------------------------------------------------------
+	// Entities
+	// ---------------------------------------------------------------------------------------
+
+	void TestKeyValues()
+	{
+		BeginMap();
+		Entity* entity = Spawn({ { "classname", "info_target" }, { "Origin", "1 2 3" }, { "angle", "90" }, { "TargetName", "Named" },
+			{ "custom", "a" }, { "custom", "b" }, { "renderamt", "128" }, { "rendercolor", "10 20 30" }, { "spawnflags", "6" } });
+		if (!entity)
+			return;
+		Check(Near(entity->origin[0], 1) && Near(entity->origin[1], 2) && Near(entity->origin[2], 3), "origin key, any case");
+		Check(Near(entity->angles[1], 90), "angle is the yaw");
+		Check(entity->targetname == "Named", "targetname keeps its case");
+		Check(Near(entity->renderamt, 128) && Near(entity->rendercolor[2], 30) && entity->spawnflags == 6, "render keys and spawnflags");
+		Check(entity->keyValues.size() == 9, "every key kept, duplicates included");
+		const std::string* custom = Entity_FindKey(*entity, "CUSTOM");
+		Check(custom != nullptr, "case-insensitive lookup");
+		Entity_SetKeyValue(*entity, "renderamt", "64");
+		Check(Near(entity->renderamt, 64), "setting a common key updates the field");
+		Entity_SetKeyValue(*entity, "newkey", "x");
+		std::string value;
+		Check(Entity_GetKeyValue(*entity, "newkey", value) && value == "x", "new key added");
+		Check(Entity_KeyInt(*entity, "missing", 42) == 42 && Near(Entity_KeyFloat(*entity, "renderamt", 0), 64), "typed lookups");
+
+		Entity* down = Spawn({ { "classname", "info_target" }, { "angle", "-2" } });
+		Check(down && Near(down->angles[0], 90) && Near(down->angles[1], 0), "angle -2 points down");
+		Entity* both = Spawn({ { "classname", "info_target" }, { "angles", "10 20 30" }, { "angle", "90" } });
+		Check(both && Near(both->angles[1], 20), "angles wins over angle");
+
+		Entity* unknown = Spawn({ { "classname", "monster_nothing" }, { "model", "models/nothing.mdl" }, { "origin", "5 5 5" } });
+		Check(unknown && unknown->modelKind == EntityModelKind::Studio && unknown->model == "models/nothing.mdl",
+			"unknown class keeps its model");
+		Check(Entity_FindByClassname(nullptr, "monster_nothing") == unknown, "find by classname");
+		Check(Entity_FindByTargetname(nullptr, "Named") == entity && Entity_FindByTargetname(nullptr, "named") == nullptr,
+			"find by targetname is case-sensitive");
+		const float centre[3] = { 0, 0, 0 };
+		int inSphere = 0;
+		for (Entity* found = Entity_FindInSphere(nullptr, centre, 10.0f); found; found = Entity_FindInSphere(found, centre, 10.0f))
+		{
+			++inSphere;
+		}
+		Check(inSphere >= 2, "find in sphere");
+	}
+
+	void TestHandles()
+	{
+		BeginMap();
+		Check(Entity_ByIndex(ENTITY_WORLD) && Entity_ByIndex(ENTITY_WORLD)->classname == "worldspawn", "worldspawn is entity 0");
+		Check(Entity_ByIndex(ENTITY_PLAYER) && Entity_ByIndex(ENTITY_PLAYER)->classname == "player", "player is entity 1");
+		// Player movement moves it; the entity tick must not move it on its own as well
+		Check(Entity_ByIndex(ENTITY_PLAYER) && Entity_ByIndex(ENTITY_PLAYER)->movetype == MOVETYPE_WALK &&
+			Entity_ByIndex(ENTITY_PLAYER)->solid == SOLID_SLIDEBOX, "player walks and is a slide box");
+		Entity* first = Spawn({ { "classname", "info_target" } });
+		Entity* second = Spawn({ { "classname", "info_target" } });
+		if (!first || !second)
+			return;
+		const u32 index = first->index;
+		const EntityHandle oldHandle = first->Handle();
+		Check(Entity_FromHandle(oldHandle) == first, "handle finds its entity");
+		Entity_Remove(*first);
+		Check(Entity_FromHandle(oldHandle) == first, "removal is deferred");
+		Check(Entity_FindByClassname(nullptr, "info_target") == second, "a removed entity is not found");
+		Entity_FreeRemoved();
+		Check(Entity_FromHandle(oldHandle) == nullptr, "freed slot: old handle stale");
+		Entity* reused = Spawn({ { "classname", "info_target" } });
+		Check(reused && reused->index == index, "lowest free slot reused");
+		Check(reused && reused->Handle() != oldHandle && Entity_FromHandle(oldHandle) == nullptr, "new serial, old handle still stale");
+		Check(Entity_FromHandle(INVALID_HANDLE) == nullptr && Entity_FromHandle(0xFFFFFFFFu) == nullptr, "invalid handles");
+
+		// The world and the player cannot be removed
+		Entity_Remove(*Entity_ByIndex(ENTITY_WORLD));
+		Entity_FreeRemoved();
+		Check(Entity_ByIndex(ENTITY_WORLD) != nullptr, "worldspawn stays");
+
+		// Serials wrap without ever being 0, which would make handle 0 valid again
+		Entity* churn = Spawn({ { "classname", "info_target" } });
+		bool zeroSerial = false;
+		for (int i = 0; i < 70000 && churn; ++i)
+		{
+			Entity_Remove(*churn);
+			Entity_FreeRemoved();
+			churn = Entity_SpawnFromKeys({ { "classname", "info_target" } });
+			zeroSerial |= churn && churn->serial == 0;
+		}
+		Check(churn && !zeroSerial, "serial never 0");
+
+		// Once the map runs, a slot is left alone for half a second after it was freed, so an
+		// entity made and removed every tick does not wear out one slot's serials
+		BeginMap();
+		RunFor(1.5f);
+		Entity* shortLived = Spawn({ { "classname", "info_target" } });
+		const u32 shortIndex = shortLived ? shortLived->index : 0;
+		if (shortLived)
+			Entity_Remove(*shortLived);
+		RunFor(kTick);
+		Entity* soon = Spawn({ { "classname", "info_target" } });
+		Check(soon && soon->index != shortIndex, "a slot just freed is not reused at once");
+		RunFor(0.6f);
+		Entity* later = Spawn({ { "classname", "info_target" } });
+		Check(later && later->index == shortIndex, "after half a second it is");
+
+		// A handle kept from the map before does not reach the entity now in its slot
+		BeginMap();
+		Entity* previous = Spawn({ { "classname", "info_target" } });
+		const EntityHandle previousHandle = previous ? previous->Handle() : INVALID_HANDLE;
+		const EntityHandle previousWorld = Entity_ByIndex(ENTITY_WORLD)->Handle();
+		BeginMap();
+		Entity* next = Spawn({ { "classname", "info_target" } });
+		Check(next && previous && next->index == (previousHandle & ENTITY_INDEX_MASK), "the next map reuses the slot");
+		Check(Entity_FromHandle(previousHandle) == nullptr && Entity_FromHandle(previousWorld) == nullptr, "handles of the map before are stale");
+
+		// info_null removes itself at spawn
+		BeginMap();
+		Entity_SpawnMapEntities({ { { "classname", "worldspawn" } }, { { "classname", "info_null" }, { "targetname", "gone" } } });
+		Check(Entity_FindByTargetname(nullptr, "gone") == nullptr, "info_null removed");
+	}
+
+	void TestFiringOrder()
+	{
+		BeginMap();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "a" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "b" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "c" } });
+		// multi_manager fires its keys sorted by delay; equal delays keep the key order
+		Spawn({ { "classname", "multi_manager" }, { "targetname", "mm" }, { "a", "0.2" }, { "b", "0" }, { "c", "0.1" }, { "b#2", "0.1" },
+			{ "a#1", "0" } });
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "relay" }, { "target", "mm" } });
+		RunFor(0.1f);
+		g_used.clear();
+		Entity_FireTargets("relay", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(0.05f);
+		Check(UsedList() == "b,a", "delay 0 first, in key order: " + UsedList());
+		RunFor(0.1f);
+		Check(UsedList() == "b,a,c,b", "then 0.1: " + UsedList());
+		RunFor(0.1f);
+		Check(UsedList() == "b,a,c,b,a", "then 0.2: " + UsedList());
+
+		// A target that names several entities fires them all in index order
+		BeginMap();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "same" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "other" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "same" } });
+		Entity_FireTargets("same", nullptr, nullptr, USE_ON, 0.0f);
+		Check(UsedList() == "same,same", "every entity with the name: " + UsedList());
+		Check(g_useTypes.size() == 2 && g_useTypes[0] == USE_ON, "use type passed on");
+
+		// trigger_relay's triggerstate turns the use type into off/on/toggle
+		BeginMap();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "t" } });
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "r" }, { "target", "t" }, { "triggerstate", "0" } });
+		Entity_FireTargets("r", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(kTick);
+		Check(g_useTypes.size() == 1 && g_useTypes[0] == USE_OFF, "triggerstate 0 sends off");
+
+		// Targets that fire each other in a loop are cut off instead of overflowing the stack
+		BeginMap();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "seen" } });
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "ping" }, { "target", "pong" } });
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "pong" }, { "target", "ping" } });
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "pong" }, { "target", "seen" } });
+		Entity_FireTargets("ping", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(!g_used.empty() && g_used.size() < 64, "a relay loop stops: " + std::to_string(g_used.size()));
+		g_used.clear();
+		Entity_FireTargets("pong", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(!g_used.empty(), "the next chain fires again after a loop was cut");
+		// Two entities share the name the loop fires: every level doubles, so the depth limit
+		// alone would leave billions of uses
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "pong" }, { "target", "ping" } });
+		g_used.clear();
+		Entity_FireTargets("ping", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(!g_used.empty() && g_used.size() < 8192, "a branching loop is cut off too: " + std::to_string(g_used.size()));
+
+		// A multithreaded multi_manager naming itself makes a bounded number of copies
+		BeginMap();
+		Spawn({ { "classname", "multi_manager" }, { "targetname", "self" }, { "self", "0" }, { "spawnflags", "1" } });
+		const u32 before = Entity_Count();
+		Entity_FireTargets("self", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(Entity_Count() - before < 70, "multi_manager copies bounded: " + std::to_string(Entity_Count() - before));
+		RunFor(kTick);
+		int managers = 0;
+		Entity_ForEach([&](Entity& entity) { managers += entity.classname == "multi_manager" ? 1 : 0; });
+		Check(managers == 1, "the copies remove themselves: " + std::to_string(managers));
+	}
+
+	void TestDelayAndKill()
+	{
+		BeginMap();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "late" } });
+		Spawn({ { "classname", "info_target" }, { "targetname", "victim" } });
+		Entity* relay = Spawn({ { "classname", "trigger_relay" }, { "targetname", "r" }, { "target", "late" }, { "killtarget", "victim" },
+			{ "delay", "0.5" } });
+		if (!relay)
+			return;
+		Entity_Use(*relay, nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(0.25f);
+		Check(g_used.empty(), "delay 0.5: not fired after 0.25 s");
+		Check(Entity_FindByTargetname(nullptr, "victim") != nullptr, "killtarget waits for the delay too");
+		RunFor(0.35f);
+		Check(UsedList() == "late", "fired after the delay: " + UsedList());
+		Check(Entity_FindByTargetname(nullptr, "victim") == nullptr, "killtarget removed its target");
+		int delayed = 0;
+		Entity_ForEach([&](Entity& entity) { delayed += entity.classname == "DelayedUse" ? 1 : 0; });
+		Check(delayed == 0, "the DelayedUse helper removed itself");
+
+		// A one-shot relay removes itself after firing
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "once" }, { "target", "late" }, { "spawnflags", "1" } });
+		Entity_FireTargets("once", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(kTick);
+		Check(Entity_FindByTargetname(nullptr, "once") == nullptr, "trigger_relay spawnflag 1 removes itself");
+	}
+
+	void TestTriggers()
+	{
+		BeginMap();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "hit" } });
+		Entity* trigger = Spawn({ { "classname", "trigger_once" }, { "origin", "0 0 64" }, { "mins", "-32 -128 -64" },
+			{ "maxs", "32 128 64" }, { "target", "hit" } });
+		if (!trigger)
+			return;
+		Check(trigger->solid == SOLID_TRIGGER, "trigger is SOLID_TRIGGER");
+		Check((trigger->effects & EF_NODRAW) != 0, "trigger not drawn");
+		Entity* player = Entity_ByIndex(ENTITY_PLAYER);
+		const float outsideMins[3] = { -300, -16, 0 };
+		const float outsideMaxs[3] = { -268, 16, 72 };
+		Entity_TouchTriggers(outsideMins, outsideMaxs, *player);
+		RunFor(kTick);
+		Check(g_used.empty(), "a box outside does not touch");
+		const float insideMins[3] = { -16, -16, 28 };
+		const float insideMaxs[3] = { 16, 16, 100 };
+		Entity_TouchTriggers(insideMins, insideMaxs, *player);
+		RunFor(kTick);
+		Check(UsedList() == "hit", "the player's box in the trigger fires it: " + UsedList());
+		Entity_TouchTriggers(insideMins, insideMaxs, *player);
+		RunFor(kTick);
+		Check(UsedList() == "hit", "trigger_once fires once");
+		// Removed a tenth of a second later, as GoldSrc's trigger_once does
+		RunFor(0.2f);
+		Check(Entity_FindByClassname(nullptr, "trigger_once") == nullptr, "trigger_once removed after firing");
+
+		// trigger_multiple waits between firings
+		g_used.clear();
+		Spawn({ { "classname", "trigger_multiple" }, { "origin", "0 0 64" }, { "mins", "-32 -32 -32" }, { "maxs", "32 32 32" },
+			{ "target", "hit" }, { "wait", "1" } });
+		for (int i = 0; i < 30; ++i)
+		{
+			Entity_TouchTriggers(insideMins, insideMaxs, *player);
+			RunFor(kTick);
+		}
+		Check(UsedList() == "hit", "trigger_multiple waits: " + UsedList());
+		RunFor(1.0f);
+		Entity_TouchTriggers(insideMins, insideMaxs, *player);
+		RunFor(kTick);
+		Check(UsedList() == "hit,hit", "trigger_multiple fires again after wait: " + UsedList());
+
+		// Only clients (and monsters with the flag) set off a trigger
+		g_used.clear();
+		Entity* other = Spawn({ { "classname", "info_target" }, { "origin", "0 0 64" } });
+		RunFor(2.0f);
+		if (other)
+		{
+			Entity_TouchTriggers(insideMins, insideMaxs, *other);
+		}
+		RunFor(kTick);
+		Check(g_used.empty(), "a plain entity does not fire a trigger");
+	}
+
+	// Brush model 1 as a wedge: only the half of its bounds with y below x - 132 is inside
+	bool WedgeHasBox(int model, const float origin[3], const float[3], const float boxMins[3], const float boxMaxs[3])
+	{
+		const float x = (boxMins[0] + boxMaxs[0]) * 0.5f - origin[0];
+		const float y = (boxMins[1] + boxMaxs[1]) * 0.5f - origin[1];
+		return model == 1 && y < x - 132.0f;
+	}
+
+	void TestBrushTrigger()
+	{
+		EntityHost host = Entity_GetHost();
+		host.brushModelHasBox = WedgeHasBox;
+		Entity_SetHost(host);
+		BeginMap();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "hit" } });
+		Spawn({ { "classname", "trigger_multiple" }, { "model", "*1" }, { "target", "hit" }, { "wait", "0.1" } });
+		Entity* player = Entity_ByIndex(ENTITY_PLAYER);
+		// Inside the brush's bounds (x 100..164, y -32..32) on the empty side of the wedge
+		const float emptyMins[3] = { 104, 8, 0 };
+		const float emptyMaxs[3] = { 112, 16, 8 };
+		Entity_TouchTriggers(emptyMins, emptyMaxs, *player);
+		RunFor(0.2f);
+		Check(g_used.empty(), "the empty part of a trigger brush's bounds does not fire it");
+		const float solidMins[3] = { 152, -24, 0 };
+		const float solidMaxs[3] = { 160, -16, 8 };
+		Entity_TouchTriggers(solidMins, solidMaxs, *player);
+		RunFor(0.2f);
+		Check(UsedList() == "hit", "inside the brush it fires: " + UsedList());
+		host.brushModelHasBox = nullptr;
+		Entity_SetHost(host);
+	}
+
+	void TestDoorAndToggle()
+	{
+		BeginMap();
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "opened" } });
+		Entity* door = Spawn({ { "classname", "func_door" }, { "model", "*1" }, { "targetname", "door" }, { "angle", "90" },
+			{ "speed", "64" }, { "lip", "8" }, { "wait", "-1" }, { "target", "opened" } });
+		if (!door)
+			return;
+		Check(door->movetype == MOVETYPE_PUSH && door->solid == SOLID_BSP, "door is a solid pusher");
+		Check(Near(door->angles[1], 0), "door angles cleared after reading the direction");
+		std::vector<EntitySolidBrush> solids;
+		Entity_GetSolidBrushes(solids);
+		Check(solids.size() == 1 && solids[0].brushModel == 1, "the door is in the solid brush list");
+		Entity_FireTargets("door", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(0.5f);
+		Check(door->origin[1] > 20.0f && door->origin[1] < 40.0f, "door half way after 0.5 s: " + std::to_string(door->origin[1]));
+		Check(g_used.empty(), "door target not fired before it is open");
+		RunFor(1.0f);
+		// 64 units wide, less the 2 GoldSrc keeps and the lip of 8
+		Check(Near(door->origin[1], 54.0f, 0.01f) && Near(door->origin[0], 0.0f, 0.01f), "door open at 54: " + std::to_string(door->origin[1]));
+		Check(UsedList() == "opened", "door fires its target when open: " + UsedList());
+		Check(door->absmin[1] > 54.0f - 32.0f - 2.0f, "absolute bounds follow the door");
+		RunFor(5.0f);
+		Check(Near(door->origin[1], 54.0f, 0.01f), "wait -1 stays open");
+
+		Entity* wall = Spawn({ { "classname", "func_wall_toggle" }, { "model", "*2" }, { "targetname", "fence" } });
+		if (!wall)
+			return;
+		Check((wall->effects & EF_NODRAW) == 0 && wall->solid == SOLID_BSP, "func_wall_toggle starts on");
+		Entity_FireTargets("fence", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check((wall->effects & EF_NODRAW) != 0 && wall->solid == SOLID_NOT, "toggled off");
+		Entity_FireTargets("fence", nullptr, nullptr, USE_OFF, 0.0f);
+		Check((wall->effects & EF_NODRAW) != 0, "off stays off");
+		Entity_FireTargets("fence", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check((wall->effects & EF_NODRAW) == 0 && wall->solid == SOLID_BSP, "toggled back on");
+	}
+
+	// The push hook, standing in for the player: refuses while blocked, and records the moves
+	bool g_pushBlocked = false;
+	float g_pushedTotal[3] = {};
+	int g_pushCalls = 0;
+
+	float g_turnedTotal[3] = {};
+
+	bool PushEntities(Entity&, const float move[3], const float amove[3], EntityHandle* outBlocker)
+	{
+		++g_pushCalls;
+		for (int i = 0; i < 3; ++i)
+			g_turnedTotal[i] += amove[i];
+		if (g_pushBlocked)
+		{
+			*outBlocker = Entity_ByIndex(ENTITY_PLAYER)->Handle();
+			return false;
+		}
+		for (int i = 0; i < 3; ++i)
+			g_pushedTotal[i] += move[i];
+		return true;
+	}
+
+	void TestBlockedDoor()
+	{
+		EntityHost host = Entity_GetHost();
+		host.pushEntities = PushEntities;
+		Entity_SetHost(host);
+		BeginMap();
+		Entity* door = Spawn({ { "classname", "func_door" }, { "model", "*1" }, { "targetname", "door" }, { "angle", "90" },
+			{ "speed", "64" }, { "lip", "8" }, { "wait", "-1" } });
+		if (door)
+		{
+			RunFor(0.5f);
+			Check(g_pushCalls == 0, "a door at rest pushes nothing");
+			Entity_FireTargets("door", nullptr, nullptr, USE_TOGGLE, 0.0f);
+			RunFor(0.25f);
+			const float before = door->origin[1];
+			const double ltimeBefore = door->ltime;
+			Check(before > 10.0f && Near(g_pushedTotal[1], before, 0.01f), "moves pushed what was in the way: " + std::to_string(g_pushedTotal[1]));
+			g_pushBlocked = true;
+			RunFor(1.0f);
+			Check(Near(door->origin[1], before) && door->ltime == ltimeBefore, "a blocked door stays and its clock stops: " + std::to_string(door->origin[1]));
+			g_pushBlocked = false;
+			RunFor(2.0f);
+			Check(Near(door->origin[1], 54.0f, 0.01f), "unblocked, the door goes on to open: " + std::to_string(door->origin[1]));
+			Check(Near(g_pushedTotal[1], 54.0f, 0.01f) && Near(g_pushedTotal[0], 0.0f), "pushes add up to the door's travel: " + std::to_string(g_pushedTotal[1]));
+		}
+
+		// A turning brush mover passes its turn on, so what it carries turns with it
+		BeginMap();
+		Entity* spinner = Spawn({ { "classname", "func_turning_thing" }, { "model", "*1" }, { "avelocity", "0 90 0" }, { "nextthink", "1000" } });
+		if (spinner)
+		{
+			RunFor(0.5f);
+			Check(Near(g_turnedTotal[1], spinner->angles[1], 0.01f) && Near(spinner->angles[1], 45.0f, 0.1f),
+				"the turn is passed to the push: " + std::to_string(g_turnedTotal[1]));
+		}
+
+		// A door that closes by itself turns back when it comes down on something it cannot push
+		BeginMap();
+		Entity* autoDoor = Spawn({ { "classname", "func_door" }, { "model", "*1" }, { "targetname", "auto" }, { "angle", "90" },
+			{ "speed", "64" }, { "lip", "8" }, { "wait", "1" } });
+		if (autoDoor)
+		{
+			Entity_FireTargets("auto", nullptr, nullptr, USE_TOGGLE, 0.0f);
+			RunFor(2.5f); // open (0.84 s), waits 1 s, then closing
+			const float closing = autoDoor->origin[1];
+			Check(closing < 54.0f && closing > 10.0f, "the door is on its way down: " + std::to_string(closing));
+			g_pushBlocked = true;
+			RunFor(kTick);
+			g_pushBlocked = false;
+			RunFor(0.25f);
+			Check(autoDoor->origin[1] > closing + 5.0f, "blocked going down, it goes back up: " + std::to_string(autoDoor->origin[1]));
+		}
+		host.pushEntities = nullptr;
+		Entity_SetHost(host);
+	}
+
+	// Game classes as game.dll registers them: a parent whose spawn makes a child of another
+	// game class, as a weapon spawning its pickup sprite would
+	int g_childSpawns = 0;
+
+	void GameChildSpawn(EntityHandle)
+	{
+		++g_childSpawns;
+	}
+
+	void GameParentSpawn(EntityHandle self)
+	{
+		Entity* parent = Entity_FromHandle(self);
+		Spawn({ { "classname", "test_game_child" }, { "origin", parent ? "1 2 3" : "0 0 0" } });
+	}
+
+	int CountClass(const char* classname)
+	{
+		int count = 0;
+		Entity_ForEach([&](Entity& entity) { count += entity.classname == classname ? 1 : 0; });
+		return count;
+	}
+
+	void TestGameReload()
+	{
+		Entity_RegisterGameClass("test_game_parent", GameParentSpawn);
+		Entity_RegisterGameClass("test_game_child", GameChildSpawn);
+		BeginMap();
+		Spawn({ { "classname", "test_game_parent" } });
+		Spawn({ { "classname", "test_game_child" } }); // one of its own, made by no spawn function
+		Check(CountClass("test_game_parent") == 1 && CountClass("test_game_child") == 2, "parent made its child");
+		for (int reload = 0; reload < 3; ++reload)
+		{
+			Entity_GameUnloading();
+			Entity_RegisterGameClass("test_game_parent", GameParentSpawn);
+			Entity_RegisterGameClass("test_game_child", GameChildSpawn);
+			g_childSpawns = 0;
+			Entity_GameLoaded();
+			Check(CountClass("test_game_parent") == 1 && CountClass("test_game_child") == 2,
+				"a reload does not double the children: " + std::to_string(CountClass("test_game_child")));
+			// The parent's new child and the map's own one, each spawned once
+			Check(g_childSpawns == 2, "every child spawned once per reload: " + std::to_string(g_childSpawns));
+		}
+		Entity_GameUnloading();
+	}
+
+	void TestFgdDefaults()
+	{
+		FgdDatabase db;
+		std::vector<std::string> errors;
+		db.Parse(kFgdText, "test.fgd", {}, &errors);
+		Entity_SetFgd(&db);
+		BeginMap();
+		Entity* thing = Spawn({ { "classname", "monster_thing" }, { "origin", "0 0 0" }, { "renderamt", "10" } });
+		if (thing)
+		{
+			Check(thing->model == "models/thing.mdl" && thing->modelKind == EntityModelKind::Studio, "model from the FGD's studio()");
+			Check(Near(thing->mins[0], -8) && Near(thing->maxs[2], 8), "size from the FGD");
+			Check(Near(thing->renderamt, 10), "a key the map has wins over the default");
+			Check(Near(thing->health, 50), "missing keys take the FGD defaults");
+			Check(thing->spawnflags == 0 && Entity_FindKey(*thing, "spawnflags") == nullptr, "missing spawnflags stay 0, whatever the FGD's flags default");
+			Check(Entity_FindKey(*thing, "empty") == nullptr, "a key without a default is not added");
+			Check(thing->fgdDefaults > 0, "FGD defaults counted");
+		}
+		Entity* given = Spawn({ { "classname", "monster_thing" }, { "model", "models/other.mdl" } });
+		Check(given && given->model == "models/other.mdl", "the map's model wins over the FGD's");
+		Entity* sprite = Spawn({ { "classname", "env_thing" } });
+		Check(sprite && sprite->model == "sprites/glow.spr" && sprite->modelKind == EntityModelKind::Sprite, "sprite() model from the key default");
+		Entity* brush = Spawn({ { "classname", "func_thing" }, { "model", "*1" } });
+		Check(brush && brush->brushModel == 1, "solid class keeps its brush model");
+		Entity_SetFgd(nullptr);
+	}
+}
+
+int main(int argc, char** argv)
+{
+	EntityHost host;
+	host.brushModelBounds = BrushBounds;
+	host.print = Print;
+	Entity_SetHost(host);
+
+	TestFgdParse();
+	TestFgdInclude();
+	TestFgdFuzz();
+	if (argc > 1)
+	{
+		TestFgdFile(argv[1]);
+	}
+	TestKeyValues();
+	TestHandles();
+	TestFiringOrder();
+	TestDelayAndKill();
+	TestTriggers();
+	TestBrushTrigger();
+	TestDoorAndToggle();
+	TestBlockedDoor();
+	TestGameReload();
+	TestFgdDefaults();
+	Entity_Clear();
+
+	if (g_failures == 0)
+	{
+		printf("EntityTest: all checks passed\n");
+		return 0;
+	}
+	printf("EntityTest: %d check(s) failed\n", g_failures);
+	return 1;
+}

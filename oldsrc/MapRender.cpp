@@ -5,6 +5,7 @@
 #include "FileSystem.h"
 #include "Log.h"
 #include "Map.h"
+#include "SprGS.h"
 #include "StudioModel.h"
 #include "Texture.h"
 #include "Tga.h"
@@ -25,6 +26,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -244,6 +246,33 @@ namespace
 	Stats g_loggedStats;
 	double g_lastStatsLogTime = -1.0;
 
+	// Sprites of the map's entities (env_sprite ...), loaded on first use and kept until the map
+	// is unloaded
+	struct WorldSpriteFrame
+	{
+		ID3D11Texture2D* texture = nullptr;
+		ID3D11ShaderResourceView* srv = nullptr;
+		float width = 0.0f;
+		float height = 0.0f;
+		float originX = 0.0f; // left edge, relative to the entity origin
+		float originY = 0.0f; // top edge
+	};
+
+	struct WorldSprite
+	{
+		std::string path;
+		SprType type = SprType::VpParallel;
+		SprTexFormat format = SprTexFormat::Normal;
+		std::vector<WorldSpriteFrame> frames;
+	};
+
+	// A deque, so the sprites a frame already looked up stay put while it loads another
+	std::deque<WorldSprite> g_worldSprites;
+	std::vector<std::string> g_failedSprites; // reported once
+	ID3D11Buffer* g_spriteVertexBuffer = nullptr;
+	// Sprites are flat quads that oriented ones may show from behind, so neither side is culled
+	ID3D11RasterizerState* g_spriteRasterizerState = nullptr;
+
 	const Cvar* g_fov = nullptr;
 	const Cvar* g_novis = nullptr;
 	const Cvar* g_speeds = nullptr;
@@ -296,7 +325,10 @@ namespace
 	}
 
 	// Local brush model space to world: GoldSrc's rotation for the angles (x along forward, y along
-	// left, z along up), then the entity origin
+	// left, z along up), then the entity origin. Unlike studio models (see PlaceBones in
+	// StudioModel.cpp), the pitch is not negated: a positive pitch lowers a brush model's nose,
+	// as with the view. GoldSrc's traces against rotated brush models build their axes from the
+	// same unflipped angles, so flipping the pitch here would draw a brush where it does not collide.
 	void EntityMatrix(const MapBrushEntity& entity, float out[16])
 	{
 		float forward[3], right[3], up[3];
@@ -1094,8 +1126,32 @@ namespace
 		return count >= 3 ? (count - 2) * 3 : 0;
 	}
 
-	// Brush model faces grouped by texture, and the index buffer large enough for the whole world
-	// plus every brush entity in one frame
+	bool CreateIndexBuffer(uint64_t capacity)
+	{
+		if (capacity == 0 || capacity > UINT32_MAX / sizeof(uint32_t))
+		{
+			return false;
+		}
+		D3D11_BUFFER_DESC ibDesc = {};
+		ibDesc.ByteWidth = static_cast<UINT>(capacity * sizeof(uint32_t));
+		ibDesc.Usage = D3D11_USAGE_DYNAMIC;
+		ibDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
+		ibDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+		ID3D11Buffer* buffer = nullptr;
+		if (FAILED(g_app->device->CreateBuffer(&ibDesc, nullptr, &buffer)))
+		{
+			Log_Write(LogLevel::Error, "MapRender: could not create the index buffer");
+			return false;
+		}
+		SafeRelease(g_indexBuffer);
+		g_indexBuffer = buffer;
+		g_indexCapacity = static_cast<uint32_t>(capacity);
+		return true;
+	}
+
+	// Brush model faces grouped by texture, and an index buffer for the whole world plus every
+	// brush model twice. Entities spawned later can use a model more often than that; the buffer
+	// then grows when a frame needs it (EnsureIndexCapacity).
 	bool BuildModelGroupsAndIndexBuffer(const MapData& map)
 	{
 		const BspFile& bsp = map.bsp;
@@ -1119,33 +1175,24 @@ namespace
 		}
 
 		uint64_t capacity = 0;
-		for (uint32_t f = 0; f < g_faces.size(); ++f)
+		for (size_t m = 0; m < g_modelGroups.size(); ++m)
 		{
-			capacity += FaceIndexCount(f);
-		}
-		for (const MapBrushEntity& entity : map.brushEntities)
-		{
-			for (const ModelGroup& group : g_modelGroups[entity.model])
+			for (const ModelGroup& group : g_modelGroups[m])
 				for (uint32_t f : group.faces)
-					capacity += FaceIndexCount(f);
+					capacity += FaceIndexCount(f) * (m == 0 ? 1u : 2u);
 		}
-		if (capacity == 0 || capacity > UINT32_MAX / sizeof(uint32_t))
-		{
-			return false;
-		}
-		g_indexCapacity = static_cast<uint32_t>(capacity);
+		return CreateIndexBuffer(capacity);
+	}
 
-		D3D11_BUFFER_DESC ibDesc = {};
-		ibDesc.ByteWidth = g_indexCapacity * sizeof(uint32_t);
-		ibDesc.Usage = D3D11_USAGE_DYNAMIC;
-		ibDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-		ibDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-		if (FAILED(g_app->device->CreateBuffer(&ibDesc, nullptr, &g_indexBuffer)))
+	// Grows the index buffer to hold count indices (with room to spare, so it does not grow
+	// again on every newly spawned brush entity)
+	bool EnsureIndexCapacity(size_t count)
+	{
+		if (count <= g_indexCapacity)
 		{
-			Log_Write(LogLevel::Error, "MapRender: could not create the index buffer");
-			return false;
+			return true;
 		}
-		return true;
+		return CreateIndexBuffer(static_cast<uint64_t>(count) + count / 2);
 	}
 
 	// Parents of the world's nodes and leaves, for marking the path from a visible leaf up to the
@@ -1510,8 +1557,239 @@ namespace
 		ResetRenderState();
 	}
 
+	const WorldSprite* FindWorldSprite(const std::string& path)
+	{
+		for (const WorldSprite& sprite : g_worldSprites)
+		{
+			if (_stricmp(sprite.path.c_str(), path.c_str()) == 0)
+				return &sprite;
+		}
+		for (const std::string& failed : g_failedSprites)
+		{
+			if (_stricmp(failed.c_str(), path.c_str()) == 0)
+				return nullptr;
+		}
+		std::vector<uint8_t> data;
+		SpriteGS parsed;
+		WorldSprite sprite;
+		sprite.path = path;
+		bool ok = FS_ReadFile(path.c_str(), data) && ParseSprGS(data.data(), data.size(), parsed) && !parsed.frames.empty();
+		if (ok)
+		{
+			sprite.type = parsed.type;
+			sprite.format = parsed.texFormat;
+			for (const SpriteFrameGS& frame : parsed.frames)
+			{
+				WorldSpriteFrame gpu;
+				if (!CreateTexture2DFromIndexed8(g_app->device, frame.texture, &gpu.texture, &gpu.srv))
+				{
+					ok = false;
+					break;
+				}
+				gpu.width = static_cast<float>(frame.texture.width);
+				gpu.height = static_cast<float>(frame.texture.height);
+				gpu.originX = static_cast<float>(frame.originX);
+				gpu.originY = static_cast<float>(frame.originY);
+				sprite.frames.push_back(gpu);
+			}
+		}
+		if (!ok)
+		{
+			for (WorldSpriteFrame& frame : sprite.frames)
+			{
+				SafeRelease(frame.srv);
+				SafeRelease(frame.texture);
+			}
+			Log_Printf(LogLevel::Warning, "Sprite %s could not be loaded, entities using it are not drawn", path.c_str());
+			g_failedSprites.push_back(path);
+			return nullptr;
+		}
+		g_worldSprites.push_back(std::move(sprite));
+		return &g_worldSprites.back();
+	}
+
+	void ReleaseWorldSprites()
+	{
+		for (WorldSprite& sprite : g_worldSprites)
+		{
+			for (WorldSpriteFrame& frame : sprite.frames)
+			{
+				SafeRelease(frame.srv);
+				SafeRelease(frame.texture);
+			}
+		}
+		g_worldSprites.clear();
+		g_failedSprites.clear();
+	}
+
+	// The quad's right and up axes for the sprite type, as GoldSrc's R_DrawSpriteModel picks them
+	void SpriteAxes(const WorldSprite& sprite, const MapSpriteEntity& entity, const CameraState& camera, float right[3], float up[3])
+	{
+		float viewForward[3], viewRight[3], viewUp[3];
+		Camera_AngleVectors(camera.angles, viewForward, viewRight, viewUp);
+		switch (sprite.type)
+		{
+		case SprType::Oriented:
+		{
+			float forward[3];
+			Camera_AngleVectors(entity.angles, forward, right, up);
+			return;
+		}
+		case SprType::VpParallelUpright:
+		case SprType::FacingUpright:
+		{
+			// Stands upright and turns about the vertical only: towards the view direction, or
+			// for facing sprites towards the eye
+			float dx = viewForward[0], dy = viewForward[1];
+			if (sprite.type == SprType::FacingUpright)
+			{
+				dx = entity.origin[0] - camera.origin[0];
+				dy = entity.origin[1] - camera.origin[1];
+			}
+			const float length = std::sqrt(dx * dx + dy * dy);
+			if (length < 0.0001f)
+			{
+				memcpy(right, viewRight, sizeof(float) * 3);
+			}
+			else
+			{
+				right[0] = dy / length;
+				right[1] = -dx / length;
+				right[2] = 0.0f;
+			}
+			up[0] = up[1] = 0.0f;
+			up[2] = 1.0f;
+			return;
+		}
+		case SprType::VpParallelOriented:
+		{
+			// Facing the view, turned in the view plane by the entity's roll
+			constexpr float kDegToRad = 3.14159265358979f / 180.0f;
+			const float sr = std::sin(entity.angles[2] * kDegToRad);
+			const float cr = std::cos(entity.angles[2] * kDegToRad);
+			for (int i = 0; i < 3; ++i)
+			{
+				right[i] = viewRight[i] * cr + viewUp[i] * sr;
+				up[i] = viewRight[i] * -sr + viewUp[i] * cr;
+			}
+			return;
+		}
+		default:
+			memcpy(right, viewRight, sizeof(float) * 3);
+			memcpy(up, viewUp, sizeof(float) * 3);
+			return;
+		}
+	}
+
+	struct SpriteDraw
+	{
+		const MapSpriteEntity* entity = nullptr;
+		const WorldSprite* sprite = nullptr;
+		float distance = 0.0f;
+	};
+
+	// The map's sprite entities, after everything else, the furthest first: most of them blend
+	void DrawSprites(const CameraState& camera)
+	{
+		if (!g_map || g_map->sprites.empty() || !g_spriteVertexBuffer)
+		{
+			return;
+		}
+		std::vector<SpriteDraw> draws;
+		for (const MapSpriteEntity& entity : g_map->sprites)
+		{
+			const WorldSprite* sprite = FindWorldSprite(entity.model);
+			if (!sprite)
+				continue;
+			const bool blended = entity.renderMode != kRenderNormal;
+			if (blended && entity.renderAmount <= 0.0f)
+				continue;
+			float distance = 0.0f;
+			for (int k = 0; k < 3; ++k)
+			{
+				const float d = entity.origin[k] - camera.origin[k];
+				distance += d * d;
+			}
+			draws.push_back({ &entity, sprite, distance });
+		}
+		if (draws.empty())
+		{
+			return;
+		}
+		std::sort(draws.begin(), draws.end(), [](const SpriteDraw& a, const SpriteDraw& b) { return a.distance > b.distance; });
+
+		ID3D11DeviceContext* ctx = g_app->context;
+		BindWorldPipeline();
+		const UINT stride = sizeof(WorldVertex);
+		const UINT offset = 0;
+		ctx->IASetVertexBuffers(0, 1, &g_spriteVertexBuffer, &stride, &offset);
+		ctx->RSSetState(g_spriteRasterizerState);
+		ID3D11SamplerState* samplers[2] = { g_skySampler, g_lightmapSampler };
+		ctx->PSSetSamplers(0, 2, samplers);
+		float identity[16];
+		IdentityMatrix(identity);
+		const float blendFactor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+		for (const SpriteDraw& draw : draws)
+		{
+			const MapSpriteEntity& entity = *draw.entity;
+			const WorldSprite& sprite = *draw.sprite;
+			const int frameCount = static_cast<int>(sprite.frames.size());
+			const int frameIndex = ((entity.frame % frameCount) + frameCount) % frameCount;
+			const WorldSpriteFrame& frame = sprite.frames[static_cast<size_t>(frameIndex)];
+			float right[3], up[3];
+			SpriteAxes(sprite, entity, camera, right, up);
+			const float scale = entity.scale > 0.0f ? entity.scale : 1.0f;
+			const float left = frame.originX * scale;
+			const float rightEdge = (frame.originX + frame.width) * scale;
+			const float top = frame.originY * scale;
+			const float bottom = (frame.originY - frame.height) * scale;
+			auto corner = [&](float x, float y, float u, float v)
+				{
+					WorldVertex vertex = {};
+					for (int k = 0; k < 3; ++k)
+						vertex.pos[k] = entity.origin[k] + right[k] * x + up[k] * y;
+					vertex.uv[0] = u;
+					vertex.uv[1] = v;
+					memset(vertex.styles, MAP_LIGHTSTYLE_UNUSED, sizeof(vertex.styles));
+					return vertex;
+				};
+			const WorldVertex quad[6] =
+			{
+				corner(left, top, 0.0f, 0.0f), corner(rightEdge, top, 1.0f, 0.0f), corner(rightEdge, bottom, 1.0f, 1.0f),
+				corner(left, top, 0.0f, 0.0f), corner(rightEdge, bottom, 1.0f, 1.0f), corner(left, bottom, 0.0f, 1.0f),
+			};
+			D3D11_MAPPED_SUBRESOURCE mapped = {};
+			if (FAILED(ctx->Map(g_spriteVertexBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+				continue;
+			memcpy(mapped.pData, quad, sizeof(quad));
+			ctx->Unmap(g_spriteVertexBuffer, 0);
+
+			// GoldSrc: glow and additive render modes, and additive sprites, add to the screen;
+			// the other modes blend at renderamt; normal mode draws the sprite as its format says
+			const bool additive = entity.renderMode == kRenderGlow || entity.renderMode == kRenderTransAdd || sprite.format == SprTexFormat::Additive;
+			const bool alphaTest = sprite.format == SprTexFormat::AlphaTest;
+			const bool blended = additive || entity.renderMode != kRenderNormal || sprite.format == SprTexFormat::IndexAlpha;
+			float tint[4] = { 1.0f, 1.0f, 1.0f, entity.renderMode == kRenderNormal ? 1.0f : entity.renderAmount / 255.0f };
+			if (entity.renderColor[0] > 0.0f || entity.renderColor[1] > 0.0f || entity.renderColor[2] > 0.0f)
+			{
+				for (int c = 0; c < 3; ++c)
+					tint[c] = entity.renderColor[c] / 255.0f;
+			}
+			SetDrawConstants(identity, tint, alphaTest ? kAlphaTestRef : 0.0f, 1.0f);
+			ctx->OMSetBlendState(additive ? g_blendAdditive : (blended ? g_blendAlpha : g_blendOpaque), blendFactor, 0xFFFFFFFFu);
+			ctx->OMSetDepthStencilState(blended ? g_depthTestOnly : g_depthWrite, 0);
+			ID3D11ShaderResourceView* views[2] = { frame.srv, g_lightmapSrv };
+			ctx->PSSetShaderResources(0, 2, views);
+			ctx->Draw(6, 0);
+			++g_stats.drawCalls;
+			++g_stats.entities;
+		}
+	}
+
 	void ReleaseMapResources()
 	{
+		ReleaseWorldSprites();
 		for (MapTexture& texture : g_textures)
 		{
 			SafeRelease(texture.srv);
@@ -1666,6 +1944,15 @@ bool MapRender_Init(AppContext& app)
 	depthDesc.DepthEnable = FALSE;
 	ok = ok && SUCCEEDED(device->CreateDepthStencilState(&depthDesc, &g_depthOff));
 
+	rasterizerDesc.DepthClipEnable = TRUE;
+	ok = ok && SUCCEEDED(device->CreateRasterizerState(&rasterizerDesc, &g_spriteRasterizerState));
+	D3D11_BUFFER_DESC spriteBufferDesc = {};
+	spriteBufferDesc.ByteWidth = sizeof(WorldVertex) * 6;
+	spriteBufferDesc.Usage = D3D11_USAGE_DYNAMIC;
+	spriteBufferDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+	spriteBufferDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	ok = ok && SUCCEEDED(device->CreateBuffer(&spriteBufferDesc, nullptr, &g_spriteVertexBuffer));
+
 	const uint8_t white[4] = { 255, 255, 255, 255 };
 	ok = ok && CreateTexture2DFromRGBA8(device, 1, 1, white, &g_whiteTexture, &g_whiteSrv);
 
@@ -1685,6 +1972,8 @@ void MapRender_Shutdown()
 	SafeRelease(g_depthTexture);
 	g_depthWidth = g_depthHeight = 0;
 	SafeRelease(g_depthOff);
+	SafeRelease(g_spriteVertexBuffer);
+	SafeRelease(g_spriteRasterizerState);
 	SafeRelease(g_skyRasterizerState);
 	SafeRelease(g_skySampler);
 	SafeRelease(g_skyConstantBuffer);
@@ -1835,7 +2124,7 @@ void MapRender_Draw(const CameraState& camera, double time)
 	UpdateGammaConstants();
 	DrawSky(camera, aspect);
 	bool worldReady = false;
-	if (!g_indices.empty() && g_indices.size() <= g_indexCapacity)
+	if (!g_indices.empty() && EnsureIndexCapacity(g_indices.size()))
 	{
 		D3D11_MAPPED_SUBRESOURCE mapped = {};
 		if (SUCCEEDED(ctx->Map(g_indexBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
@@ -1886,6 +2175,10 @@ void MapRender_Draw(const CameraState& camera, double time)
 		}
 	}
 	Studio_Draw(studioView, StudioPass::Additive, time);
+	if (worldReady)
+	{
+		DrawSprites(camera);
+	}
 	ResetRenderState();
 
 	if (g_speeds && g_speeds->intValue != 0)

@@ -1,7 +1,9 @@
 #include "GameModule.h"
 #include "Cvar.h"
+#include "Entity.h"
 #include "Log.h"
 #include "Render2D.h"
+#include "Sound.h"
 #include "StudioModel.h"
 
 #include <cstring>
@@ -310,6 +312,7 @@ namespace
 		}
 		g_game.shutdown();
 		Cvar_ClearGameCallbacks();
+		Entity_GameUnloading();
 		if (const u32 leaked = Render2D_FreeAll())
 		{
 			Log_Printf(LogLevel::Warning, "Game left %u textures/sprites allocated; freed them", leaked);
@@ -317,6 +320,10 @@ namespace
 		if (const u32 leaked = Studio_FreeOwner(StudioOwner::Game))
 		{
 			Log_Printf(LogLevel::Warning, "Game left %u models/model instances allocated; freed them", leaked);
+		}
+		if (const u32 playing = Sound_StopGameChannels())
+		{
+			Log_Printf(LogLevel::Warning, "Game left %u sounds playing; stopped them", playing);
 		}
 		UnloadModule(g_game);
 	}
@@ -382,6 +389,8 @@ namespace
 			ShutdownGame();
 			return;
 		}
+		// The map's entities of the game's classes are spawned again by the new code
+		Entity_GameLoaded();
 		Log_Printf(LogLevel::Info, "Reloaded Game.dll (%ls)", g_game.path.c_str() + g_binDir.size());
 	}
 }

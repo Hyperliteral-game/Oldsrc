@@ -1331,3 +1331,53 @@ void Studio_FreeInstanceForGame(ModelInstanceHandle instance)
 		PurgeCache();
 	}
 }
+
+void Studio_UpdateMapInstance(u32 handle, const StudioSpawnParams& params, bool visible)
+{
+	Instance* found = LookupInstance(handle);
+	if (!found || found->owner != StudioOwner::Map)
+	{
+		return;
+	}
+	const std::vector<StudioSequenceGS>& sequences = found->model->studio.sequences;
+	if (params.sequence != found->params.sequence && params.sequence >= 0 && static_cast<size_t>(params.sequence) < sequences.size())
+	{
+		// A new sequence starts from its first frame, as when GoldSrc's game code changes pev->sequence
+		found->params.sequence = params.sequence;
+		found->params.frame = 0.0f;
+		found->params.frameIsCycle = false;
+		found->params.framerate = params.framerate;
+		found->restart = true;
+		found->warned = false;
+	}
+	else if (params.framerate != found->params.framerate && std::isfinite(params.framerate))
+	{
+		// Carry on from the frame shown now, so stopping and restarting a cycler does not jump
+		const int sequence = found->params.sequence;
+		if (sequence >= 0 && static_cast<size_t>(sequence) < sequences.size())
+		{
+			found->params.frame = EstimateFrame(*found, sequences[sequence], glfwGetTime());
+			found->params.frameIsCycle = false;
+			found->restart = true;
+		}
+		found->params.framerate = params.framerate;
+	}
+	memcpy(found->params.origin, params.origin, sizeof(found->params.origin));
+	memcpy(found->params.angles, params.angles, sizeof(found->params.angles));
+	found->params.scale = params.scale > 0.0f ? params.scale : 1.0f;
+	found->params.skin = params.skin;
+	found->params.body = params.body;
+	found->params.renderMode = params.renderMode;
+	found->params.renderAmount = params.renderAmount;
+	found->visible = visible;
+}
+
+void Studio_FreeMapInstance(u32 handle)
+{
+	Instance* found = LookupInstance(handle);
+	if (found && found->owner == StudioOwner::Map)
+	{
+		FreeInstance(*found);
+		PurgeCache();
+	}
+}

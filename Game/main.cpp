@@ -8,6 +8,8 @@ bool InitTriangle();
 void UpdateTriangle(float dt);
 void RenderTriangle(float alpha);
 void ShutdownTriangle();
+// The game's entity classes, in entities.cpp
+bool RegisterGameEntities();
 
 extern "C" DLL_EXPORT void GetGameInfo(GameInfo* outInfo)
 {
@@ -20,6 +22,11 @@ extern "C" DLL_EXPORT bool Game_Init(EngineAPI* engineApi)
 	api = engineApi;
 	if (!api)
 	{
+		return false;
+	}
+	if (!RegisterGameEntities())
+	{
+		api->Print_a("Could not register the game's entity classes", SYS_ERROR);
 		return false;
 	}
 	return InitTriangle();
