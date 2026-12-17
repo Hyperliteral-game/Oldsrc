@@ -44,7 +44,7 @@ C++ console applications (toolset v143, `x64`).
 | --- | --- | --- | --- |
 | `ParserFuzz` | `oldsrc/x64/<Config>/Tests/ParserFuzz.exe` | `WadGS.cpp`, `SprGS.cpp`, `Tga.cpp` | yes |
 | `SoundTest` | `oldsrc/x64/<Config>/Tests/SoundTest.exe` | `WavGS.cpp`, `Miniaudio.cpp` (+ `SoundSpatial.h`) | yes |
-| `EntityTest` | `oldsrc/x64/<Config>/Tests/EntityTest.exe` | `Entity.cpp`, `EntityClasses.cpp`, `Fgd.cpp` | yes |
+| `EntityTest` | `oldsrc/x64/<Config>/Tests/EntityTest.exe` | `Entity.cpp`, `EntityClasses.cpp`, `EntityDefaults.cpp`, `EntityMonsters.cpp`, `Fgd.cpp` | yes |
 | `MovementTest` | `oldsrc/x64/<Config>/Tests/MovementTest.exe` | `BspGS.cpp`, `Collision.cpp`, `PlayerMove.cpp` | no |
 | `BspParseTest` | `oldsrc/x64/<Config>/BspParseTest.exe` | `BspGS.cpp` | no |
 | `MdlParseTest` | `oldsrc/x64/<Config>/MdlParseTest.exe` | `MdlGS.cpp` | no |
@@ -120,7 +120,10 @@ With a folder, each in-memory WAV is compared with `<folder>/sound/<name>.wav`. 
 ### EntityTest
 
 Runs the FGD parser and the entity system without a window, renderer or file system. A small
-host (`EntityHost`) supplies the bounds of three brush models shaped like the test map's.
+host (`EntityHost`) supplies the bounds of three brush models shaped like the test map's. For
+the class defaults tests it also answers `studioSequences` with made-up sequence lists (a
+scientist with two `ACT_IDLE` sequences, one not looping) and `traceBox` with a floor and a
+brush, so no model or map file is read.
 
 ```
 EntityTest [path to tools/oldsrc_test.fgd]
@@ -140,6 +143,10 @@ Test functions, in the order `main` calls them:
 | `TestDoorAndToggle`, `TestBlockedDoor` | a door's travel on its own clock, `func_wall_toggle`, a door blocked by something it cannot push |
 | `TestGameReload` | game classes spawned again after a reload, without doubling children |
 | `TestFgdDefaults` | FGD defaults applied at spawn; a missing `spawnflags` stays 0 |
+| `TestClassDefaults` | the built-in model and box of a monster, weapon and item without a `model` key; the precedence map > FGD > `Game.dll` entry > built-in; a game entry adds a class and is forgotten when the game unloads; `weapon_tripmine`'s fixed body and sequence; unknown classnames unchanged |
+| `TestIdleChoice` | the idle is picked among `ACT_IDLE` sequences by weight (4000 seeds), the same one for the same entity on every load, the fallbacks (a sequence named like idle, else 0), sequence durations, a non-looping idle picked again when it ends, a `body` of -1 picking a head, a corpse's `pose`, a missing model keeping the entity |
+| `TestDropToFloor` | a monster dropping onto a brush below and onto the floor, a swimming monster staying, an item dropping, entities with nothing below or stuck in a solid staying |
+| `TestScriptedSequence` | a use plays `m_iszPlay` (any case) for its length, then the monster idles again and the script fires its target and goes; a repeatable script found by classname within the radius, with `m_iszIdle` until used; a missing sequence ends at once |
 
 Entities run at a fixed tick of 1/60 s (`kTick`). The class `test_recorder` records the
 order in which uses arrive. The last line is `EntityTest: all checks passed` or
@@ -201,7 +208,7 @@ Each manifest line is one check:
 | `contents` | `contents <hull> <model> <x> <y> <z> <contents>` | `GetBspHullPointContents` |
 
 The manifest must cover every face and every visible leaf. After the manifest the test checks
-the 17 entities (19 for a map written with `--second-map`: the `info_landmark` and the
+the 20 entities (22 for a map written with `--second-map`: the `info_landmark` and the
 `trigger_changelevel` follow) and entity-tokenizer edge cases (`ParseBspEntities`), cross references between
 lumps, a wrong version and a null buffer. It then parses every truncated length of the file and
 every shorter length of each lump in the header (all truncated files must be rejected), and
@@ -303,7 +310,8 @@ Default folder: `tools/out`. It writes:
   `-1tile`, `{fence`) and `{grate`;
 - `gfx/env/oldsrc_testsky<side>.tga` for the six sky sides;
 - `models/oldsrc_test.mdl`, `oldsrc_testT.mdl` and `oldsrc_test01.mdl` (through
-  `make_test_mdl.write_show_model`);
+  `make_test_mdl.write_show_model`), and `models/scientist.mdl` and `w_crowbar.mdl` (through
+  `make_test_mdl.write_class_default_models`);
 - a copy of `tools/oldsrc_test.fgd`.
 
 | Option | Default | Effect |
@@ -334,6 +342,16 @@ Default folder: `tools/out`. It writes the parser fixtures `test.mdl`, `split.md
 in `models/`, the rendering model `oldsrc_test.mdl` with `oldsrc_testT.mdl` and
 `oldsrc_test01.mdl`. The model layout is in the script's docstring; `MdlParseTest` mirrors it
 in `kBoxMin`, `kBoxMax`, `kRotScale` and the hand angles. Change both together.
+
+Also in `models/`, the two models the test map's `monster_scientist` and `weapon_crowbar` get
+from the class defaults, under the names Half-Life uses. They are made up, single files with
+embedded textures:
+
+- `scientist.mdl`: a 72-unit figure (5 bones, a body and a `heads` body part with 4 heads) with
+  sequences `idle1` (`ACT_IDLE`, looping), `idle2` (`ACT_IDLE`, not looping, the torso turns
+  and back), `walk` (`ACT_WALK`) and `wave` (no activity, not looping, the right arm waves; the
+  test map's `scripted_sequence` plays it).
+- `w_crowbar.mdl`: a red bar lying on the floor, one sequence.
 
 ### oldsrc_test.fgd
 

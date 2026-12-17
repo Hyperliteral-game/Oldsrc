@@ -2,7 +2,7 @@
 
 This page covers the entity system: what an entity holds, how handles work, how a map's
 entities are spawned, how classes give them behaviour, how targets fire, which classes the
-engine implements, and how FGD files fill in what a map leaves out.
+engine implements, and how FGD files and the class defaults fill in what a map leaves out.
 
 Source files:
 
@@ -10,6 +10,8 @@ Source files:
 | --- | --- |
 | `oldsrc/Entity.h`, `oldsrc/Entity.cpp` | The entity core: slots, handles, keys, spawning, think/touch/use, target firing, the class registry. No renderer or file system dependencies. |
 | `oldsrc/EntityClasses.cpp` | The engine's own classes (`worldspawn`, `light`, `func_door`, `trigger_once` ...). |
+| `oldsrc/EntityDefaults.h`, `oldsrc/EntityDefaults.cpp` | The class defaults: the built-in table of Half-Life monsters, items and weapons (model, box, how they spawn) and the entries `Game.dll` sets. |
+| `oldsrc/EntityMonsters.cpp` | How a class-defaults entity spawns (drop to floor, idle by activity) and `scripted_sequence`. |
 | `oldsrc/EntityWorld.h`, `oldsrc/EntityWorld.cpp` | The glue to the rest of the engine (`EntityHost`), FGD loading, rendering sync, console commands and the entity part of the EngineAPI. |
 | `oldsrc/Fgd.h`, `oldsrc/Fgd.cpp` | The Valve FGD parser and class database. No engine dependencies. |
 | `oldsrc/ChangeLevel.h`, `oldsrc/ChangeLevel.cpp` | Level changes: the queued request, the landmark offset, the `changelevel` command and `ChangeLevel_a`. |
@@ -186,7 +188,7 @@ slot's serial. When all 8192 slots are taken, it logs an error and returns `null
    - Entity 1 is spawned with only `classname` `player`.
    - The rest follow in file order.
    - Classnames with no class are counted and logged once per class at the end of the load,
-     for example `No class monster_scientist: 1 entity kept with its keys only`. A class first
+     for example `No class monster_oldsrc_test: 1 entity kept with its keys only`. A class first
      met after the load (`ent_create`, `SpawnEntity_a`) logs
      `No class <name>: kept as a plain entity with its keys`, once per class and map.
    - Everything marked for removal while spawning (for example `info_null`) is freed.
@@ -198,9 +200,11 @@ Every entity, from the map, the console or the game, is spawned by `Entity_Spawn
    `spawnOwner` is the entity being spawned.
 3. Copy the keys.
 4. Append the FGD defaults (see [How defaults apply](#how-defaults-apply)).
-5. Apply every key to its field in order.
-6. Call the spawn function: a game class first, then an engine class, else the generic
-   behaviour below.
+5. Append the class defaults' `model`, `mins` and `maxs` when still missing (see
+   [Class defaults](#class-defaults-monsters-items-and-weapons)).
+6. Apply every key to its field in order.
+7. Call the spawn function: a game class first, then an engine class, then the class defaults'
+   spawn, else the generic behaviour below.
 
 The result can already be marked for removal; `ent_create` and `SpawnEntity_a` treat that as
 "not created".
@@ -220,6 +224,113 @@ game load. Only brush entities get extra handling (`SpawnGeneric`):
 
 Point entities without a class just sit there and are drawn if they have a model.
 
+## Class defaults: monsters, items and weapons
+
+Half-Life maps leave out the model of most point entities, because the game code sets it in
+`Spawn()`: a `monster_scientist` is only a classname and an origin, and `Game.dll` calls
+`SET_MODEL("models/scientist.mdl")`. Without that game code the entity would have no model.
+The class defaults are the engine's copy of what the game sets: per classname, the model, the
+box and how the entity is placed and animated. They are data only (`EntityClassDefaults` in
+`shared/api.h`), so no Half-Life file ships with the engine; the model files come from the game
+folder like any other.
+
+### Where a model comes from
+
+For an entity without a game or engine class, from the first of:
+
+1. The map's own `model` key.
+2. The FGD class's `studio("...")` / `model("...")` (see [How defaults apply](#how-defaults-apply)).
+3. The class defaults entry `Game.dll` set with `SetEntityClassDefaults_a`.
+4. The built-in table in `oldsrc/EntityDefaults.cpp`.
+
+The box follows the same order: the map's `mins`/`maxs`, the FGD's `size()`, then the entry
+(when it has `ENTITY_DEFAULTS_SIZE`). Both are appended as keys, after the FGD defaults, and
+marked `(class default)` in `ent_info`. An entity with a game or engine class still gets the
+model and box keys from its entry, but its own spawn function decides what to do with them.
+
+### The built-in table
+
+| Group | Classes | Model and box |
+| --- | --- | --- |
+| Monsters | `monster_alien_controller`, `monster_alien_grunt`, `monster_alien_slave`, `monster_vortigaunt`, `monster_apache`, `monster_babycrab`, `monster_barnacle`, `monster_barney`, `monster_bigmomma`, `monster_bloater`, `monster_bullchicken`, `monster_cockroach`, `monster_flyer`, `monster_gargantua`, `monster_babygarg`, `monster_gman`, `monster_headcrab`, `monster_houndeye`, `monster_human_assassin`, `monster_human_grunt`, `monster_ichthyosaur`, `monster_leech`, `monster_miniturret`, `monster_nihilanth`, `monster_osprey`, `monster_rat`, `monster_scientist`, `monster_sentry`, `monster_sitting_scientist`, `monster_snark`, `monster_tentacle`, `monster_turret`, `monster_zombie` | The model and hull the game sets. Flying, swimming and mounted ones (controller, apache, barnacle, bloater, flyer, ichthyosaur, leech, miniturret, nihilanth, osprey, sentry, tentacle, turret) do not drop. |
+| Corpses | `monster_scientist_dead`, `monster_barney_dead`, `monster_hgrunt_dead`, `monster_hevsuit_dead` | The living monster's model playing the dead pose the `pose` key picks. |
+| Scenery | `monster_generic`, `monster_furniture` | No model: they use the map's `model` key. Both drop. `monster_generic` idles with the human hull, `monster_furniture` plays sequence 0. |
+| Weapons | `weapon_crowbar`, `weapon_9mmhandgun`, `weapon_glock`, `weapon_357`, `weapon_python`, `weapon_9mmAR`, `weapon_mp5`, `weapon_shotgun`, `weapon_crossbow`, `weapon_rpg`, `weapon_gauss`, `weapon_egon`, `weapon_hornetgun`, `weapon_handgrenade`, `weapon_satchel`, `weapon_tripmine`, `weapon_snark`, `weaponbox` | The world model (`w_*.mdl`), no box. `weapon_tripmine` uses `v_tripmine.mdl` body 3, sequence 8, as the game does. |
+| Ammo | `ammo_9mmclip`, `ammo_glockclip`, `ammo_9mmAR`, `ammo_mp5clip`, `ammo_9mmbox`, `ammo_ARgrenades`, `ammo_mp5grenades`, `ammo_buckshot`, `ammo_357`, `ammo_crossbow`, `ammo_rpgclip`, `ammo_gaussclip` | The `w_*` model and the item box (-16 -16 0)..(16 16 16). |
+| Items | `item_healthkit`, `item_battery`, `item_suit`, `item_longjump`, `item_security`, `item_antidote`, `item_airtank`, `item_sodacan` | As ammo; `item_airtank` and `item_sodacan` have no box. |
+
+`ent_info <classname>` prints a class's entry (`class defaults: monster, model ..., box ...`)
+even when no FGD has the class. To support another class, add a row to the table.
+
+### How they spawn
+
+A classname with an entry but neither a game nor an engine class spawns like Half-Life's game
+code leaves it before any AI runs (`Entity_SpawnWithDefaults`):
+
+- **Monsters** get `FL_MONSTER`, `SOLID_SLIDEBOX` and `MOVETYPE_STEP` (`MOVETYPE_FLY` for those
+  that do not drop). They face their `angles`. On their first tick, once every brush entity
+  exists, they drop to the floor: the box is traced up to 256 units straight down and moved to
+  where it stops (`DROP_TO_FLOOR`). One that starts inside a solid or finds nothing below stays
+  where the map put it, with a warning, where Half-Life would remove it.
+- **Idle**: a monster plays a sequence picked by activity `ACT_IDLE` (1), weighted by each
+  sequence's activity weight, as Half-Life's `LookupActivity` does. The random numbers come
+  from a seed made of the entity index, so a map looks the same every time it loads, and two
+  monsters of the same model usually pick differently. Without an `ACT_IDLE` sequence it plays
+  the first sequence whose name contains `idle`, else sequence 0. A looping idle loops; when a
+  non-looping one ends, the monster picks again (possibly the same one) and restarts it from
+  frame 0 (`sequenceStarts`).
+- **Body and skin** come from the map keys. A `body` of -1 on a class with `randomBodies`
+  (the scientists' four heads) picks one of them with the entity's seed. An entry with a body
+  of its own (`weapon_tripmine`) replaces the map's.
+- **Items, weapons and ammo** are `SOLID_TRIGGER` and `MOVETYPE_TOSS`, and drop to the floor
+  the same way. They are not animated.
+
+Moving, attacking, talking and following are game code and not done. A `Game.dll` that wants
+them registers its own class (see [A game class](#a-game-class)).
+
+### Missing models
+
+A model file that is not in the game folder does not stop the map: every entity with it is
+kept, with its keys, box and logic, but not drawn. The first such entity logs
+`<model> did not load: <classname> at x y z and every other entity with it are kept but not drawn`,
+once per model and map. A sequence name an entry asks for that the model does not have is
+logged once per model and name, and sequence 0 plays instead.
+
+### Overriding from Game.dll
+
+`SetEntityClassDefaults_a` replaces a built-in entry or adds a class; `nullptr` removes the
+game's entry again, so the built-in one is back. `GetEntityClassDefaults_a` reads the entry in
+use, which is the easiest way to change one field:
+
+```cpp
+EntityClassDefaults defaults = {};
+if (api->GetEntityClassDefaults_a("monster_barney", &defaults))
+{
+    strcpy_s(defaults.model, "models/barney_hd.mdl");
+    api->SetEntityClassDefaults_a("monster_barney", &defaults);
+}
+```
+
+Entities spawned afterwards use it; set entries in `Game_Init`, before a map loads. The game's
+entries are forgotten when `Game.dll` unloads (also on a hot reload, before `Game_Init` runs
+again).
+
+A `Game.dll` that has its own monster code registers a class for the `monster_*` name, which
+then spawns instead of the engine's idle behaviour. It still receives the entry's `model`,
+`mins` and `maxs` keys:
+
+```cpp
+static void ScientistSpawn(EntityHandle self)
+{
+    char model[64];
+    api->GetEntityKeyValue_a(self, "model", model, sizeof(model)); // "models/scientist.mdl" from the class defaults
+    api->SetEntityModel_a(self, model);
+    // ... the game's own schedules, thinking, talking
+}
+
+api->RegisterEntityClass_a("monster_scientist", ScientistSpawn);
+```
+
 ## The class registry
 
 There are two tables, both keyed by the lower-case classname:
@@ -232,7 +343,8 @@ There are two tables, both keyed by the lower-case classname:
 | --- | --- |
 | `LINK_ENTITY_TO_CLASS(name, spawnFunction)` | Registers an engine class. `spawnFunction` is `void (*)(Entity&)`. |
 | `Entity_RegisterGameClass(name, spawn)` | Registers a game class. False for an empty name or null function. |
-| `Entity_HasClass(name)` | Engine or game class exists. |
+| `Entity_HasClass(name)` | Engine or game class exists, or class defaults spawn it. |
+| `Entity_HasEngineClass(name)` | Engine class exists. |
 | `Entity_IsGameClass(name)` | Game class exists. |
 | `Entity_ForEachClass(visit)` | Every registered name, with whether it is a game class. |
 | `Entity_GameUnloading()` | Before `Game.dll` unloads: forgets game classes and every game callback. Game-class entities stop thinking. |
@@ -359,6 +471,7 @@ not repeated. A use with `ent_fire` or from a target is a use.
 | `cycler_sprite` | `framerate` (default 10) | | Always animating sprite, `SOLID_SLIDEBOX`. A use stops it, the next use restarts it. |
 | `cycler` | `sequence`, `framerate` | | Studio model playing its sequence. `SOLID_SLIDEBOX`, health 80000, box (-16 -16 0)..(16 16 72) unless it has a size. A use stops and restarts the animation. |
 | `env_model` | | 1 start off | Studio model for scenery, never solid. A use shows or hides it. |
+| `scripted_sequence`, `aiscripted_sequence` | `m_iszEntity`, `m_iszPlay`, `m_iszIdle`, `m_flRadius` (default 512) | 4 repeatable | Point. Makes a monster play a sequence. See [scripted_sequence](#scripted_sequence). |
 
 ### Triggers
 
@@ -488,6 +601,27 @@ defaults.
 - A use toggles it on and off. Turning on resets the frame to 0.
 
 `cycler_sprite` animates the same way but always, and wraps at the frame count.
+
+### scripted_sequence
+
+A basic `scripted_sequence` (and `aiscripted_sequence`, handled the same): it plays an
+animation on a monster spawned from the [class defaults](#class-defaults-monsters-items-and-weapons),
+with no AI.
+
+- The monster is the one whose `targetname` is `m_iszEntity`, else the nearest monster of that
+  classname within `m_flRadius` of the script.
+- A use plays `m_iszPlay`, found by name in any case, once from frame 0, looping or not. When
+  it ends the monster goes back to its idles and the script fires its targets with the monster
+  as activator. A sequence the model does not have ends at once (logged once).
+- `m_iszIdle`: the monster plays it, looping, from one second after the map loads until the
+  script is used.
+- A script without a `targetname` starts by itself one second after the map loads.
+- Without spawnflag 4 the script is removed when it ends; with it, every use plays again. A use
+  while the action plays is ignored.
+
+The monster does not walk or turn to the script first (`m_fMoveTo`), and there is no
+interruption, sentence or `m_iszEntity` matching by class pattern. A `Game.dll` class for the
+monster is not driven by the script.
 
 ## Adding a class
 
@@ -728,8 +862,8 @@ Registered by `EntityWorld_RegisterCommands`, except `changelevel` (`ChangeLevel
 | Command | Usage | What it does |
 | --- | --- | --- |
 | `ent_list` | `ent_list [classname filter]` | Lists live entities: index, classname, targetname, model, origin, `(hidden)` when `EF_NODRAW`. The filter is a case-insensitive substring of the classname. |
-| `ent_info` | `ent_info <index>` | Prints an entity's fields and every key. Keys an FGD added are marked `(FGD default)`. The header says `(game class)` or `(no class)` when it applies. |
-| `ent_info` | `ent_info <classname>` | Prints the resolved FGD class: type, description, source file and line, whether the engine or `Game.dll` spawns it, `base()`, `size()`, `color()`, model, sprite, icon and every key with its default and choices. |
+| `ent_info` | `ent_info <index>` | Prints an entity's fields and every key. Keys an FGD added are marked `(FGD default)`, keys from the class defaults `(class default)`. The header says `(game class)` or `(no class)` when it applies. |
+| `ent_info` | `ent_info <classname>` | Prints the resolved FGD class: type, description, source file and line, whether `Game.dll`, the engine or the class defaults spawn it, `base()`, `size()`, `color()`, model, sprite, icon and every key with its default and choices. Then the class defaults entry, if any. A class with an entry but no FGD class prints only that. |
 | `ent_fire` | `ent_fire <targetname> [on\|off\|toggle\|set]` | Uses every entity with that targetname, with the player as activator and caller. `0`..`3` are accepted for the use type. Default `toggle`. |
 | `ent_create` | `ent_create <classname> [key value ...]` | Spawns an entity through `Entity_SpawnFromKeys`. Without `origin`, it is placed 64 units in front of the camera (horizontally) and 64 units below the camera (the feet under a standing eye; no trace to the floor), and then, without `angle`/`angles`, it faces the camera. An entity given an `origin` gets no angles. Needs a loaded map. |
 | `ent_remove` | `ent_remove <index>` | Removes the entity at the end of the tick. Not 0 or 1. |

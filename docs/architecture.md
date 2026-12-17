@@ -424,7 +424,7 @@ Engine (`oldsrc/`):
 | Free camera | `Camera.cpp`/`.h` | [movement.md](movement.md) |
 | Player and movement | `Player.cpp`/`.h`, `PlayerMove.cpp`/`.h` | [movement.md](movement.md) |
 | Clip hull traces | `Collision.cpp`/`.h`, `WorldCollision.cpp`/`.h` | [movement.md](movement.md) |
-| Entity system | `Entity.cpp`/`.h`, `EntityClasses.cpp`, `EntityWorld.cpp`/`.h`, `Fgd.cpp`/`.h` | [entities.md](entities.md) |
+| Entity system | `Entity.cpp`/`.h`, `EntityClasses.cpp`, `EntityDefaults.cpp`/`.h`, `EntityMonsters.cpp`, `EntityWorld.cpp`/`.h`, `Fgd.cpp`/`.h` | [entities.md](entities.md) |
 | Sound | `Sound.cpp`/`.h`, `SoundSpatial.h`, `WavGS.cpp`/`.h`, `Miniaudio.cpp`, `MiniaudioConfig.h` | [sound.md](sound.md) |
 | Third-party code | `vendor/glfw`, `vendor/imgui`, `vendor/miniaudio` | [building.md](building.md) |
 

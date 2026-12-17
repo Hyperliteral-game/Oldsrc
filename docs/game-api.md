@@ -94,7 +94,7 @@ Draw calls (`DrawTexture_a`, `DrawSprite_a`) are only valid inside `Game_Render`
 ## Version and size handshake
 
 ```cpp
-constexpr u32 ENGINE_API_VERSION = 10;
+constexpr u32 ENGINE_API_VERSION = 11;
 
 struct GameInfo
 {
@@ -121,7 +121,8 @@ Rules for changing the API:
 - Two branches that each bump it must not merge on the same number. The branch merged second
   takes the next value. (History in the header: 7 added entities on one branch and traces on
   another, 8 has both, 9 added `TraceInfo::hitEntity`, 10 added `ChangeLevel_a` and the
-  optional `Game_LevelChanged` export.)
+  optional `Game_LevelChanged` export, 11 added `SetEntityClassDefaults_a` and
+  `GetEntityClassDefaults_a`.)
 - `GameInfo` must never change. The engine calls `GetGameInfo` before it knows the game's
   version, so a larger `GameInfo` in a newer DLL would write past an older engine's copy. New
   data goes into `EngineAPI` or into a new export behind the version check.
@@ -130,7 +131,7 @@ Rules for changing the API:
 
 ## EngineAPI functions
 
-`EngineAPI` has 65 function pointers. They are listed below in struct order, grouped by area.
+`EngineAPI` has 67 function pointers. They are listed below in struct order, grouped by area.
 
 ### Global and logging
 
@@ -425,6 +426,31 @@ Every entity of the old map is freed by it, so entity handles kept from before a
 afterwards (refused, as any stale handle). `Game_LevelChanged` tells the game when the new map
 is in place. Only the player moves to the new map; see [entities.md](entities.md#level-changes)
 for the details and what GoldSrc does that this does not.
+
+### Class defaults
+
+The model, box and spawn behaviour the engine gives a classname a map leaves without a model
+(Half-Life's monsters, items and weapons). See
+[entities.md](entities.md#class-defaults-monsters-items-and-weapons) for the precedence, the
+built-in table and how such entities spawn.
+
+| Field | Signature | Description |
+|-------|-----------|-------------|
+| `SetEntityClassDefaults_a` | `bool (const char* classname, const EntityClassDefaults* defaults)` | Replaces the built-in entry of `classname` (case-insensitive) or adds a class. `nullptr` removes the game's entry, so the built-in one, if any, is used again. Entities spawned afterwards use it. `false` for an empty classname. The strings are cut at their array size. Every entry the game set is forgotten when `Game.dll` unloads. |
+| `GetEntityClassDefaults_a` | `bool (const char* classname, EntityClassDefaults* outDefaults)` | Copies the entry in use: the game's, else the built-in one. `false` when there is none or `outDefaults` is `nullptr`. |
+
+| `EntityClassDefaults` field | Type | Meaning |
+| --- | --- | --- |
+| `model` | `char[64]` | Model path given as the `model` key. `""` leaves it to the map (`monster_generic`). |
+| `mins`, `maxs` | `Vec3f` | The box, relative to the origin, given as `mins`/`maxs` when `ENTITY_DEFAULTS_SIZE` is set. |
+| `flags` | `u32` | `ENTITY_DEFAULTS_MONSTER` (1): a monster (`FL_MONSTER`, `SOLID_SLIDEBOX`, idle by activity); without it an item (`SOLID_TRIGGER`, not animated). `ENTITY_DEFAULTS_SIZE` (2): `mins`/`maxs` are given. `ENTITY_DEFAULTS_NO_DROP` (4): flies, swims or hangs, so it does not drop to the floor. |
+| `body` | `i32` | 0 or more replaces the map's `body`; -1 keeps it. |
+| `randomBodies` | `i32` | More than 0: a map `body` of -1 picks one of 0 .. `randomBodies` - 1. |
+| `sequence` | `i32` | 0 or more: always this sequence instead of an idle. -1 otherwise. |
+| `sequenceNames` | `char[128]` | A fixed sequence by name instead of an idle. Several names separated by commas: the entity's `pose` key picks one. `""` picks an idle. |
+
+Only an entity with no game or engine class is spawned by the class defaults. A game class for
+the same name gets the entry's `model`, `mins` and `maxs` as keys and does the rest itself.
 
 ## Other declarations in api.h
 

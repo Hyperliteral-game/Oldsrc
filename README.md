@@ -247,6 +247,16 @@ only advances while they move. The engine's classes:
 | `trigger_relay`, `multi_manager` | pass a use on (`triggerstate`); fire every key as a target after its value in seconds (`name#2` fires a name twice) |
 | `env_sprite`, `cycler_sprite` | animated sprite at `framerate`; a named `env_sprite` starts off unless spawnflag 1, and a use switches it |
 | `cycler`, `env_model` | studio model playing `sequence`; a use stops/starts a `cycler`, hides/shows an `env_model` |
+| `scripted_sequence`, `aiscripted_sequence` | a use makes the monster named `m_iszEntity` play `m_iszPlay` once, then it idles again (no AI, no walking to the script) |
+
+**Class defaults**: Half-Life maps leave out the model of monsters, items and weapons because
+the game code sets it. The engine has a built-in table of those classes (model, box, whether
+it is a monster and drops to the floor), so a `monster_scientist` or `weapon_crowbar` shows
+its model from the game folder without an FGD. Monsters drop to the floor, face their angles
+and loop an idle picked by activity with a fixed seed per entity; items drop to the floor. A
+map's `model` key, then the FGD, then an entry `Game.dll` sets win over the table, and a
+`Game.dll` class for the name replaces the behaviour. A model file that is missing is logged
+once and its entities are kept. See [docs/entities.md](docs/entities.md).
 
 Game classes are registered by `Game.dll` through the EngineAPI and win over the engine's of
 the same name; after a hot reload their entities are spawned again from their keys (what
@@ -265,8 +275,8 @@ leave it out when no flag is ticked, so a missing one stays 0). `fgd_classes [fi
 the classes read.
 
 Console: `ent_list [classname]` lists the entities (index, class, name, model, origin),
-`ent_info <index>` prints one with all its fields and keys (those an FGD filled in are marked),
-`ent_info <classname>` prints an FGD class, `ent_fire <targetname> [on|off|toggle|set]` uses
+`ent_info <index>` prints one with all its fields and keys (those an FGD or the class defaults
+filled in are marked), `ent_info <classname>` prints an FGD class and its class defaults, `ent_fire <targetname> [on|off|toggle|set]` uses
 every entity of that name, `ent_create <classname> [key value ...]` spawns one 64 units in
 front of the camera, facing it, and `ent_remove <index>` removes one. `developer 1` logs the
 keys an FGD filled in and the entities `killtarget` removes.
@@ -283,8 +293,10 @@ ceiling is sky and light entities set styles 32 (flickering) and 33 (off). Every
 its own colour and its name written on it, with a white bar along the image's top edge, so
 the orientation of each side can be checked. Between the player start and the fence stand
 two `cycler`s with the test studio model (see [Studio models](#studio-models)), the second
-with skin 1, body 1 and half the frame rate, and a `monster_scientist` without a `model` key,
-which must not show. Walking up to the fence, which blocks the whole room, enters a
+with skin 1, body 1 and half the frame rate, and a `monster_scientist` and a `weapon_crowbar`
+without a `model` key, which get theirs from the class defaults (synthetic models written by
+`make_test_mdl.py`): the scientist drops to the floor and idles, and walking back into the
+`trigger_once` behind the player start makes it wave (a `scripted_sequence`). Walking up to the fence, which blocks the whole room, enters a
 `trigger_once` that fires a `multi_manager`: the fence disappears and an `env_sprite` appears at once, and the
 door slides open half a second later (`ent_fire relay` does the same). Behind the fence stand
 a `monster_oldsrc_test` without a `model` key, which shows the model `oldsrc_test.fgd` gives
