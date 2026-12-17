@@ -238,7 +238,7 @@ The order in `Entry` (`oldsrc/main.cpp`):
 2. Video options (`-width`, `-height`, `-fullscreen`, `-windowed`) are read and the window is
    created. The console is created with it.
 3. Engine cvars and commands are registered, with the commands and cvars of the file system,
-   WAD, camera, player, map, studio model and entity systems. `EntityWorld_Init` then registers
+   WAD, camera, player, map, level change, studio model and entity systems. `EntityWorld_Init` then registers
    the sky light cvars and loads the FGD files, `Sound_Init` registers the sound cvars (and
    reads `-nosound`) before the sound commands, and `MapRender_Init` registers the rendering
    cvars.
@@ -383,6 +383,14 @@ See [movement.md](movement.md) for what the buttons do.
 | `lightstyle` | `<0-63> [pattern]` | Show or set a light style's pattern (letters `a` to `z`, `a` = dark, `m` = normal, `z` = bright). |
 
 See [rendering.md](rendering.md).
+
+### Level changes (`oldsrc/ChangeLevel.cpp`)
+
+| Command | Arguments | Description |
+| --- | --- | --- |
+| `changelevel` | `<map> [landmark]` | Go to `maps/<map>.bsp` at the end of the frame, keeping the player's offset from the `info_landmark` named `landmark` in both maps, its view, velocity and crouch. Without a landmark (or one missing from either map) the player starts at `info_player_start`. Needs a loaded map. |
+
+See [entities.md](entities.md#level-changes).
 
 ### Studio models (`oldsrc/StudioModel.cpp`)
 

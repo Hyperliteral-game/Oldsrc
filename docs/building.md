@@ -223,6 +223,7 @@ Options of `make_test_bsp.py`, for map variants that test brush entity rendering
 | `--wall-class NAME` | `func_door` | classname of the first wall (only a `func_door` gets the door's keys) |
 | `--wall-angles "P Y R"` | not written | `angles` of the first wall |
 | `--name NAME` | `test_box` | file name of the map and manifest |
+| `--second-map NAME2` | not written | also write `NAME2.bsp` and link the two maps with `info_landmark` + `trigger_changelevel` pairs (level changes, see [entities.md](entities.md#level-changes)) |
 
 The map itself is described in [formats.md](formats.md) and [entities.md](entities.md).
 
@@ -232,9 +233,10 @@ From the repository root, for a Release build:
 
 ```
 python tools/make_test_assets.py test_assets
-python tools/make_test_bsp.py test_assets
+python tools/make_test_bsp.py test_assets --second-map test_box2
 mkdir oldsrc\x64\Release\valve\maps
 copy test_assets\test_box.bsp oldsrc\x64\Release\valve\maps\
+copy test_assets\test_box2.bsp oldsrc\x64\Release\valve\maps\
 copy test_assets\oldsrc_test.wad oldsrc\x64\Release\valve\
 copy test_assets\test.wad oldsrc\x64\Release\valve\
 copy test_assets\oldsrc_test.fgd oldsrc\x64\Release\valve\

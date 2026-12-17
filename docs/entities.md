@@ -12,6 +12,7 @@ Source files:
 | `oldsrc/EntityClasses.cpp` | The engine's own classes (`worldspawn`, `light`, `func_door`, `trigger_once` ...). |
 | `oldsrc/EntityWorld.h`, `oldsrc/EntityWorld.cpp` | The glue to the rest of the engine (`EntityHost`), FGD loading, rendering sync, console commands and the entity part of the EngineAPI. |
 | `oldsrc/Fgd.h`, `oldsrc/Fgd.cpp` | The Valve FGD parser and class database. No engine dependencies. |
+| `oldsrc/ChangeLevel.h`, `oldsrc/ChangeLevel.cpp` | Level changes: the queued request, the landmark offset, the `changelevel` command and `ChangeLevel_a`. |
 | `shared/api.h` | The entity types and functions `Game.dll` sees (`EntityHandle`, `USE_*`, `SOLID_*`, `MOVETYPE_*`, `RegisterEntityClass_a` ...). |
 | `Game/entities.cpp` | The demo game's class, `game_spinner`. |
 | `tools/oldsrc_test.fgd` | The entity definitions of the test map. |
@@ -349,6 +350,9 @@ not repeated. A use with `ent_fire` or from a target is a use.
 | `trigger_once` | `message` | 1 allow monsters, 2 no clients | Hidden `SOLID_TRIGGER` volume. Fires its targets once, then is removed 0.1 s later. |
 | `trigger_multiple` | `message`, `wait` (default 0.2, 0 becomes 0.2) | as `trigger_once` | Fires, then ignores touches for `wait` seconds. A negative `wait` fires once, as `trigger_once`. |
 | `trigger_relay` | `triggerstate` (0 off, 1 on, anything else toggle; default 2) | 1 remove after firing | A use fires its targets with that use type. |
+| `trigger_changelevel` | `map`, `landmark`, `changetarget`, `changedelay` | 2 use only | Hidden `SOLID_TRIGGER` volume that goes to another map. See [Level changes](#level-changes). |
+| `info_landmark` | | | Point. The reference a level change keeps the player's offset from. |
+| `fireanddie` | `target`, `delay` | | Made by a level change on the new map: on the first tick it fires its targets (through `delay`) with itself as activator, then removes itself. |
 | `multi_manager` | every non-common key | 1 multithreaded | See [multi_manager](#multi_manager). |
 | `env_sprite` | `framerate` (default 0), `scale` | 1 start on, 2 play once | See [Sprites and models](#sprites-and-models). |
 | `cycler_sprite` | `framerate` (default 10) | | Always animating sprite, `SOLID_SLIDEBOX`. A use stops it, the next use restarts it. |
@@ -368,6 +372,77 @@ or a monster (`FL_MONSTER`) and spawnflag 1 is set. When it fires:
   `trigger_once` clears its touch and removes itself 0.1 s later.
 
 A use toggles the trigger between `SOLID_TRIGGER` and `SOLID_NOT` (GoldSrc's `ToggleUse`).
+
+### Level changes
+
+`trigger_changelevel` and `info_landmark` work as in Half-Life, for the player only.
+
+**The trigger.** `SpawnChangeLevel` reads `map`, `landmark`, `changetarget` and `changedelay`
+(seconds, default 0) and warns, as GoldSrc does, when `map` (`a trigger_changelevel doesn't
+have a map`) or `landmark` is missing. It is an invisible trigger like `trigger_once` (brush
+model or `mins`/`maxs`, angles cleared). Without spawnflag 2 the player's touch fires it; with
+spawnflag 2 only a use does. Only a `trigger_changelevel` with a `targetname` can be used, and
+a use never switches it off. Only clients (`FL_CLIENT`) fire it by touch; monsters never do.
+
+When it fires (`ChangeLevelNow`):
+
+1. A second firing in the same entity tick is ignored (several player commands run per tick).
+   Without a `map` it only logs `trigger_changelevel without a map; ignored`.
+2. Its own `target` and `killtarget` fire through `Entity_UseTargets`, as GoldSrc's does.
+3. It asks the engine through `EntityHost::changeLevel(map, landmark, changetarget,
+   changedelay)`. The engine only queues the request (`ChangeLevel_Request`): the load frees
+   every entity, the trigger included, so it cannot happen inside the touch.
+
+**No bounce back.** A touch only counts once the trigger is *armed*. It starts unarmed; from
+the map's first tick, a think (`ChangeLevelArmThink`) looks every 0.1 s whether the player
+entity's box is in the trigger (`Entity_IsInTrigger`, the same test as touching, brush shape
+included) and arms it once the player is not. After it fires it is unarmed again, so a change
+that fails (missing map) is retried only after the player has stepped out and back in. GoldSrc
+avoids an immediate bounce only by the mapper putting the way back just outside where the
+player arrives. Here a player who arrives inside a `trigger_changelevel` (a landmark offset
+that lands in it, a `changelevel` typed while standing where it maps into one, a spawn point in
+one) stays until it has walked out and comes back in.
+
+**The change** happens in `ChangeLevel_RunPending`, called by the main loop after the frame's
+entity and game ticks (see [architecture.md](architecture.md#frame-loop)):
+
+1. The request is dropped if another map was loaded since it was made (a `map` command in between).
+2. `Player_SaveForLevelChange` keeps the player's state and gives its origin (the box centre).
+   The first `info_landmark` whose `targetname` is the landmark name gives the old landmark
+   origin (GoldSrc's `FindLandmark`; targetnames compare exactly). If there is none, a warning
+   is logged.
+3. `Map_Load(map)`. If the map does not load, the old one keeps running (the file was already
+   checked to exist when the request was queued).
+4. If both maps have the landmark, the player is put at
+   `new landmark origin + (old player origin - old landmark origin)` with its view angles,
+   velocity and duck state (see [movement.md](movement.md#level-changes)), and the log says
+   `Arrived on <map> by landmark "<name>": player x y z (was x y z on <old map>)`. Otherwise it
+   starts at `info_player_start` as after `map`, with `Arrived on <map> at info_player_start`
+   (and a warning naming the map without the landmark when the old map had it).
+5. `Game_LevelChanged(previousMap, map, landmark)` runs in `Game.dll`, if it exports it
+   (see [game-api.md](game-api.md#game-exports)).
+6. With a `changetarget`, a `fireanddie` entity is spawned with `target` = changetarget and
+   `delay` = changedelay. It fires on the new map's first tick, through `Entity_UseTargets`, so
+   the targets are used `changedelay` seconds after that, with the `fireanddie` as activator,
+   as GoldSrc's `CFireAndDie` does.
+
+Only one change waits at a time; a second request in the same frame is refused with a warning.
+Once one is waiting, the player runs no more movement commands that frame, so it leaves from
+where it touched the trigger.
+
+The same change is available as the console command `changelevel <map> [landmark]` and to the
+game as `ChangeLevel_a(map, landmark)` (no changetarget). Both check that a map is loaded and
+that `maps/<map>.bsp` exists before queuing.
+
+**Known differences from Half-Life:**
+
+| Half-Life | oldsrc |
+| --- | --- |
+| Entities inside the `trigger_transition` volume (or the landmark's PVS) around the landmark go to the next map with the player, monsters included. | Only the player goes. `trigger_transition` has no class; nothing else is carried over. |
+| Visited maps are saved and restored as they were left when the player comes back. | Every map starts fresh from its BSP, each time it is entered. |
+| `changelevel` keeps the player's health, weapons and other game state. | The engine keeps the movement state only; anything else is up to `Game.dll` (`Game_LevelChanged`). |
+| Deathmatch ignores `trigger_changelevel`. | There is no game mode; it always works. |
+| The player could be sent straight back if it arrives in the next map's way back. | It is not: see *No bounce back* above. |
 
 ### func_door
 
@@ -646,7 +721,8 @@ model and box.
 
 ## Console commands and cvars
 
-Registered by `EntityWorld_RegisterCommands`. See [console.md](console.md) for the console.
+Registered by `EntityWorld_RegisterCommands`, except `changelevel` (`ChangeLevel_RegisterCommands`). See
+[console.md](console.md) for the console.
 
 | Command | Usage | What it does |
 | --- | --- | --- |
@@ -658,6 +734,7 @@ Registered by `EntityWorld_RegisterCommands`. See [console.md](console.md) for t
 | `ent_remove` | `ent_remove <index>` | Removes the entity at the end of the tick. Not 0 or 1. |
 | `fgd_load` | `fgd_load <file.fgd>` | Loads an FGD file (see [Loading](#loading)). |
 | `fgd_classes` | `fgd_classes [filter]` | Lists the FGD classes (`base`, `point`, `solid`, name, description). Non-base classes with no engine or game class are marked `[no class]`. |
+| `changelevel` | `changelevel <map> [landmark]` | Goes to `maps/<map>.bsp` keeping the player's offset from the `info_landmark` named `landmark` (registered by `ChangeLevel_RegisterCommands`, see [Level changes](#level-changes)). Without a landmark, or one missing from either map, the player starts at `info_player_start`. |
 
 | Cvar | Default | Meaning |
 | --- | --- | --- |
@@ -698,3 +775,7 @@ Things that matter when mapping for this engine:
   `func_door` and the triggers clear their angles.
 - Use `ent_list`, `ent_info <index>` and `ent_fire <name>` to check a map's logic in the
   engine, and `developer 1` to see FGD defaults and killtargets.
+- For map chaining, give both maps an `info_landmark` with the same name in matching places of
+  the shared geometry, and put each map's `trigger_changelevel` (with `map` and `landmark`)
+  where the player arrives *outside* the other map's one, as in Half-Life. Entities in a
+  `trigger_transition` volume do not come along.

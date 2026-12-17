@@ -21,7 +21,7 @@ From the repository root, after building `Debug|x64` (or `Release|x64`) of `olds
 
 ```bat
 python tools/make_test_assets.py
-python tools/make_test_bsp.py
+python tools/make_test_bsp.py --second-map test_box2
 python tools/make_test_mdl.py
 
 oldsrc\x64\Debug\Tests\ParserFuzz.exe test_assets
@@ -136,6 +136,7 @@ Test functions, in the order `main` calls them:
 | `TestKeyValues`, `TestHandles` | keyvalues, entity handles, slot reuse and stale handles |
 | `TestFiringOrder`, `TestDelayAndKill` | target firing order (`multi_manager`, `trigger_relay`), `delay`, `killtarget` |
 | `TestTriggers`, `TestBrushTrigger` | triggers touched by a box, brush triggers only where the brush is |
+| `TestChangeLevel` | `trigger_changelevel`: the player walking in asks the host (`EntityHost::changeLevel`, recorded by the test) once with `map`, `landmark`, `changetarget` and `changedelay`, and fires its own target; it does not ask again while the player stays inside, only after the player left and came back; a player standing in one from the start (where it arrived) does not set it off until it has left; spawnflag 2 ignores touches but a use changes the level; no `map`, no request; `info_landmark` is a named point; `fireanddie` fires its target `delay` after the first tick and goes away |
 | `TestDoorAndToggle`, `TestBlockedDoor` | a door's travel on its own clock, `func_wall_toggle`, a door blocked by something it cannot push |
 | `TestGameReload` | game classes spawned again after a reload, without doubling children |
 | `TestFgdDefaults` | FGD defaults applied at spawn; a missing `spawnflags` stays 0 |
@@ -168,6 +169,7 @@ loaded it prints how to write it and returns 1.
 | `TestDuck` | crouching under the beam, staying crouched with no room to stand, crouching in the air |
 | `TestAirStrafe` | air strafing gains speed, holding forward in the air does not |
 | `TestTunnelling` | 200-unit moves do not pass the 4-unit fence, fast falls stop on the step, 300 fast moves in changing directions never end inside a wall or outside the room |
+| `TestLevelChange` | only when the map has a `trigger_changelevel` whose `map` lies next to it (`make_test_bsp.py --second-map`): walking at it from 128 units away reaches it; moved by the landmark offset into the next map (as `ChangeLevel.cpp` does), the player fits there, is outside that map's `trigger_changelevel` and still walking; walking back reaches that one, and back on the first map the player fits and is outside the trigger it came through |
 
 Each check prints an `ok:` or `FAIL:` line with the measured value, so a failing run shows how
 far off it was. The last two lines are `<n> checks, <n> failures` and `PASS` or `FAIL`. The
@@ -199,7 +201,8 @@ Each manifest line is one check:
 | `contents` | `contents <hull> <model> <x> <y> <z> <contents>` | `GetBspHullPointContents` |
 
 The manifest must cover every face and every visible leaf. After the manifest the test checks
-the 17 entities and entity-tokenizer edge cases (`ParseBspEntities`), cross references between
+the 17 entities (19 for a map written with `--second-map`: the `info_landmark` and the
+`trigger_changelevel` follow) and entity-tokenizer edge cases (`ParseBspEntities`), cross references between
 lumps, a wrong version and a null buffer. It then parses every truncated length of the file and
 every shorter length of each lump in the header (all truncated files must be rejected), and
 applies seeded byte flips (seed `20261216`, a quarter of them in the header). Every buffer that
@@ -312,8 +315,10 @@ Default folder: `tools/out`. It writes:
 | `--wall-class NAME` | `func_door` | classname of the first wall; only a `func_door` gets the door's keys |
 | `--wall-angles "P Y R"` | not written | `angles` of the first wall; it has no origin brush, so it turns about the map origin |
 | `--name NAME` | `test_box` | file name of the map and manifest, without extension |
+| `--second-map NAME2` | not written | also write `NAME2.bsp` (the same room with other entities) and link both maps with an `info_landmark` + `trigger_changelevel` pair each, to walk from one to the other and back (see `LANDMARK_NAME` in the script) |
 
-The tests use the default map. The options write variants for looking at brush entity
+The tests use the default map, `--second-map test_box2` for `MovementTest`'s level change
+check. The options write variants for looking at brush entity
 rendering in the engine (see [rendering.md](rendering.md)). The room, its entities and the
 movement course are described in the docstring at the top of the script and in
 [entities.md](entities.md).
@@ -387,13 +392,18 @@ Launcher.exe -nosound +volume 0 +snd_show 2 +play test_loop +game_sound "test_to
 
 rem Test map with a studio model in front of the camera
 Launcher.exe +map test_box +mdl_spawn oldsrc_test.mdl 1
+
+rem Level change: walk east into test_box's trigger_changelevel; the log shows
+rem "Arrived on test_box2 by landmark "box_link"" and getpos the landmark-relative position
+Launcher.exe -nosound +map test_box +setpos 380 0 66 +setang 0 0 0 +wait 40 ++forward +wait 15 +-forward +getpos
 ```
 
 To put the test map where the engine finds it:
 
 ```bat
-python tools/make_test_bsp.py test_assets
+python tools/make_test_bsp.py test_assets --second-map test_box2
 copy test_assets\test_box.bsp oldsrc\x64\Release\valve\maps\
+copy test_assets\test_box2.bsp oldsrc\x64\Release\valve\maps\
 copy test_assets\oldsrc_test.wad oldsrc\x64\Release\valve\
 xcopy /s /i test_assets\gfx oldsrc\x64\Release\valve\gfx
 xcopy /s /i test_assets\models oldsrc\x64\Release\valve\models

@@ -107,6 +107,7 @@ GameHost_Poll(now)                      hot reload check
 while accumulator >= 1/60 and ticks < 10:
     EntityWorld_Tick(1/60)
     GameHost_Update(1/60)               Game_Update
+ChangeLevel_RunPending()                a level change asked for this frame: new map, player placed
 Player_UpdateEye()                      if any tick ran (movers may have pushed the player)
 Sound_Update()
 if minimised: Log_FlushToConsole, Sleep(10), next iteration
@@ -417,6 +418,7 @@ Engine (`oldsrc/`):
 | MDL v10 parser and animation | `MdlGS.cpp`/`.h` | [formats.md](formats.md) |
 | 2D renderer, textures, screenshots | `Render2D.cpp`/`.h`, `Texture.cpp`/`.h`, `IndexedTexture.h`, `Screenshot.cpp`/`.h`, `SpriteVS.hlsl`, `SpritePS.hlsl` | this page, [rendering.md](rendering.md) |
 | Map loading, light styles | `Map.cpp`/`.h` | [rendering.md](rendering.md) |
+| Level changes (`changelevel`, `trigger_changelevel`) | `ChangeLevel.cpp`/`.h` | [entities.md](entities.md#level-changes) |
 | Map renderer (world, sky, brush entities) | `MapRender.cpp`/`.h`, `WorldVS.hlsl`, `WorldPS.hlsl`, `SkyVS.hlsl`, `SkyPS.hlsl` | [rendering.md](rendering.md) |
 | Studio model renderer | `StudioModel.cpp`/`.h`, `StudioVS.hlsl`, `StudioPS.hlsl` | [rendering.md](rendering.md) |
 | Free camera | `Camera.cpp`/`.h` | [movement.md](movement.md) |
@@ -434,7 +436,7 @@ Game (`Game/`):
 
 | File | Content |
 | --- | --- |
-| `main.cpp` | The five exports; defines the global `EngineAPI* api`. |
+| `main.cpp` | The five required exports and the optional `Game_LevelChanged`; defines the global `EngineAPI* api`. |
 | `triangle.cpp` | The current demo content (sprite, WAD texture, model, sound). |
 | `entities.cpp` | The game's entity class `game_spinner`, registered through `RegisterEntityClass_a`. |
 
