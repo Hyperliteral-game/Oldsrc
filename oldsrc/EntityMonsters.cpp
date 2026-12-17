@@ -504,6 +504,11 @@ double Entity_SequenceDuration(const EntitySequenceInfo& sequence, float framera
 	return static_cast<double>(sequence.frameCount - 1) / (static_cast<double>(sequence.fps) * framerate);
 }
 
+bool Entity_SpawnedWithDefaults(const Entity& entity)
+{
+	return dynamic_cast<const DefaultsData*>(entity.classData.get()) != nullptr;
+}
+
 void Entity_SpawnWithDefaults(Entity& self, const EntityClassDefaults& defaults)
 {
 	auto owned = std::make_unique<DefaultsData>();

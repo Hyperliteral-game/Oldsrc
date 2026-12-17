@@ -411,6 +411,20 @@ namespace
 		}
 	}
 
+	// The keys ApplyClassDefaults added go, so it can add the ones of the entry in use now
+	void RemoveClassDefaults(Entity& entity)
+	{
+		const size_t first = static_cast<size_t>(entity.classFirstDefault);
+		const size_t count = static_cast<size_t>(entity.classDefaults);
+		if (count > 0 && first + count <= entity.keyValues.size())
+		{
+			entity.keyValues.erase(entity.keyValues.begin() + static_cast<std::ptrdiff_t>(first),
+				entity.keyValues.begin() + static_cast<std::ptrdiff_t>(first + count));
+		}
+		entity.classDefaults = 0;
+		entity.classFirstDefault = 0;
+	}
+
 	void CallSpawn(Entity& entity)
 	{
 		ClassRegistry& registry = Registry();
@@ -1502,12 +1516,19 @@ void Entity_GameLoaded()
 		}
 	}
 	// Only what was there before the reload, by handle: what the spawns below make is new and
-	// already spawned, even when it lands in a slot below the last one listed here
+	// already spawned, even when it lands in a slot below the last one listed here. Entities the
+	// engine spawned from class defaults come too: the new game.dll may give their class another
+	// model, box or animation, or none at all.
 	std::vector<EntityHandle> respawn;
+	EntityClassDefaults defaults;
 	for (u32 i = 0; i < count; ++i)
 	{
 		const Entity& entity = g_entities[i];
-		if (entity.used && !(entity.flags & FL_KILLME) && entity.gameClass)
+		if (!entity.used || (entity.flags & FL_KILLME))
+			continue;
+		const bool fromDefaults = !Entity_HasEngineClass(entity.classname.c_str()) &&
+			(entity.classDefaults > 0 || Entity_SpawnedWithDefaults(entity) || EntityDefaults_Find(entity.classname.c_str(), defaults));
+		if (entity.gameClass || fromDefaults)
 			respawn.push_back(entity.Handle());
 	}
 	for (const EntityHandle handle : respawn)
@@ -1515,8 +1536,11 @@ void Entity_GameLoaded()
 		Entity* entity = Entity_FromHandle(handle);
 		if (!entity || (entity->flags & FL_KILLME))
 			continue;
-		// From the keys again: the old game's state went with its dll
+		// From the keys again: the old game's state went with its dll, and so did its class
+		// defaults, whose model and box keys are replaced by the ones in use now
 		ResetFields(*entity);
+		RemoveClassDefaults(*entity);
+		ApplyClassDefaults(*entity);
 		ApplyKeys(*entity);
 		CallSpawn(*entity);
 	}

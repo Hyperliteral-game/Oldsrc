@@ -30,6 +30,8 @@ constexpr int ACT_IDLE = 1;
 // Spawns an entity of a class with defaults and no engine or game class: a monster or an item
 // as EntityClassDefaults::flags says (called by Entity_SpawnFromKeys)
 void Entity_SpawnWithDefaults(Entity& self, const EntityClassDefaults& defaults);
+// The entity was spawned by Entity_SpawnWithDefaults (and not spawned again since by something else)
+bool Entity_SpawnedWithDefaults(const Entity& entity);
 
 // The per-entity random state classes with defaults use: fixed for an entity slot, so a map
 // picks the same idles and heads every time it is loaded

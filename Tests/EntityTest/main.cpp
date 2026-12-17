@@ -1122,6 +1122,39 @@ namespace
 		Entity* again = Spawn({ { "classname", "monster_scientist" } });
 		Check(again && again->model == "models/scientist.mdl" && !Entity_HasClass("monster_custom"),
 			"the game's entries go with game.dll");
+
+		// A reloaded game.dll's entries apply to the entities already on the map
+		BeginMap();
+		EntityClassDefaults first = game;
+		std::snprintf(first.model, sizeof(first.model), "%s", "models/a.mdl");
+		first.flags = ENTITY_DEFAULTS_MONSTER | ENTITY_DEFAULTS_SIZE;
+		first.mins = { -8, -8, 0 };
+		first.maxs = { 8, 8, 16 };
+		EntityDefaults_SetGame("monster_foo", &first);
+		Entity* foo = Spawn({ { "classname", "monster_foo" }, { "origin", "0 0 0" } });
+		Entity* builtIn = Spawn({ { "classname", "monster_scientist" }, { "origin", "50 0 0" } });
+		Check(foo && foo->model == "models/a.mdl" && Near(foo->maxs[2], 16), "the first game's entry");
+		const EntityHandle fooHandle = foo ? foo->Handle() : INVALID_HANDLE;
+		const EntityHandle builtInHandle = builtIn ? builtIn->Handle() : INVALID_HANDLE;
+		Entity_GameUnloading();
+		EntityClassDefaults second = first;
+		std::snprintf(second.model, sizeof(second.model), "%s", "models/b.mdl");
+		second.maxs = { 8, 8, 40 };
+		second.flags |= ENTITY_DEFAULTS_FROZEN;
+		EntityDefaults_SetGame("monster_foo", &second);
+		EntityDefaults_SetGame("monster_scientist", &second);
+		Entity_GameLoaded();
+		foo = Entity_FromHandle(fooHandle);
+		builtIn = Entity_FromHandle(builtInHandle);
+		Check(foo && foo->model == "models/b.mdl" && Near(foo->maxs[2], 40) && foo->framerate == 0.0f && foo->classDefaults == 3,
+			"after a reload the entity has the new game's model, box and animation");
+		Check(builtIn && builtIn->model == "models/b.mdl", "and the new game's entry replaces the built-in one on the map");
+		Entity_GameUnloading();
+		Entity_GameLoaded();
+		foo = Entity_FromHandle(fooHandle);
+		builtIn = Entity_FromHandle(builtInHandle);
+		Check(foo && foo->model.empty() && foo->classDefaults == 0, "a class the new game does not give defaults loses them");
+		Check(builtIn && builtIn->model == "models/scientist.mdl" && Near(builtIn->maxs[2], 72), "and a built-in class gets the built-in entry back");
 	}
 
 	void TestIdleChoice()
