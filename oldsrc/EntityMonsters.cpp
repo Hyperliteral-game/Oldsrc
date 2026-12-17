@@ -171,9 +171,14 @@ namespace
 		{
 			return;
 		}
-		const float end[3] = { self.origin[0], self.origin[1], self.origin[2] - kDropDistance };
+		// StartMonster lifts a monster one unit before it drops, so one whose box the map sank
+		// slightly into the floor still lands on it instead of starting in solid. Items do not.
+		float start[3] = { self.origin[0], self.origin[1], self.origin[2] };
+		if (self.flags & FL_MONSTER)
+			start[2] += 1.0f;
+		const float end[3] = { start[0], start[1], start[2] - kDropDistance };
 		EntityTrace trace;
-		host.traceBox(self.origin, end, self.mins, self.maxs, trace);
+		host.traceBox(start, end, self.mins, self.maxs, trace);
 		if (trace.allSolid)
 		{
 			Entity_Printf(1, "%s at %g %g %g is stuck in solid; left where the map put it", self.classname.c_str(),

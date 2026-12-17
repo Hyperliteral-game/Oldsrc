@@ -1266,6 +1266,8 @@ namespace
 		Entity* crowbar = Spawn({ { "classname", "weapon_crowbar" }, { "origin", "120 10 130" } });
 		Entity* high = Spawn({ { "classname", "item_battery" }, { "origin", "0 100 300" } });
 		Entity* stuck = Spawn({ { "classname", "monster_scientist" }, { "origin", "132 0 50" } });
+		Entity* sunk = Spawn({ { "classname", "monster_scientist" }, { "origin", "-200 -100 -0.5" } });
+		Entity* sunkItem = Spawn({ { "classname", "item_battery" }, { "origin", "-200 -150 -0.5" } });
 		Check(onBrush && Near(onBrush->origin[2], 150), "nothing drops before the first tick");
 		RunFor(kTick);
 		Check(onBrush && Near(onBrush->origin[2], 96), "a monster drops onto the brush below it");
@@ -1275,6 +1277,8 @@ namespace
 		Check(crowbar && Near(crowbar->origin[2], 96), "a weapon falls as a point");
 		Check(high && Near(high->origin[2], 300) && !high->IsRemoved(), "nothing within 256 units: it stays");
 		Check(stuck && Near(stuck->origin[2], 50) && !stuck->IsRemoved(), "inside a brush: it stays");
+		Check(sunk && Near(sunk->origin[2], 0), "a monster half a unit into the floor is lifted one unit and lands on it");
+		Check(sunkItem && Near(sunkItem->origin[2], -0.5f), "an item is not lifted");
 		RunFor(0.5f);
 		Check(inRoom && Near(inRoom->origin[2], 0), "dropped once");
 		host.traceBox = nullptr;
