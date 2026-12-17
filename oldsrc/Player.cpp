@@ -250,6 +250,13 @@ void Player_UpdateEye()
 	{
 		return;
 	}
+	if (Camera_GetTeleportCount() != g_seenTeleports)
+	{
+		// The camera was put somewhere since the player was placed (a new map's
+		// info_player_start, setpos): the player is still where it was, possibly on the map
+		// before, and the next Player_Update places it under the camera instead
+		return;
+	}
 	// The eye between the last two commands, so movement looks smooth above 100 frames per second
 	const float alpha = static_cast<float>(g_accumulator / kCommandSeconds);
 	float eye[3];
