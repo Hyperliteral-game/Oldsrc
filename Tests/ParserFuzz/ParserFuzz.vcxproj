@@ -68,8 +68,10 @@
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
+    <!-- The tests share one output folder and build in parallel: a copy that loses the race to
+         another test's finds the runtime there already -->
     <PostBuildEvent>
-      <Command>copy /Y "$(VCToolsInstallDir)bin\Hostx64\x64\clang_rt.asan_dynamic-x86_64.dll" "$(OutDir)"</Command>
+      <Command>copy /Y "$(VCToolsInstallDir)bin\Hostx64\x64\clang_rt.asan_dynamic-x86_64.dll" "$(OutDir)" || if exist "$(OutDir)clang_rt.asan_dynamic-x86_64.dll" exit /b 0</Command>
       <Message>Copy the AddressSanitizer runtime next to ParserFuzz.exe</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
@@ -93,11 +95,13 @@
     <ClCompile Include="main.cpp" />
     <!-- The engine's parser sources themselves, so the test covers exactly what ships -->
     <ClCompile Include="..\..\oldsrc\SprGS.cpp" />
+    <ClCompile Include="..\..\oldsrc\Tga.cpp" />
     <ClCompile Include="..\..\oldsrc\WadGS.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\oldsrc\IndexedTexture.h" />
     <ClInclude Include="..\..\oldsrc\SprGS.h" />
+    <ClInclude Include="..\..\oldsrc\Tga.h" />
     <ClInclude Include="..\..\oldsrc\WadGS.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

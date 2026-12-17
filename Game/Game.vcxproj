@@ -130,6 +130,7 @@
   <ItemGroup>
     <ClCompile Include="triangle.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="entities.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\shared\api.h" />

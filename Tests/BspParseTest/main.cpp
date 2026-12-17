@@ -244,7 +244,9 @@ namespace
 
 	void CheckEntities(const BspFile& bsp)
 	{
-		if (bsp.entities.size() != 4)
+		// The ten below, then the entity system's trigger, multi_manager, relay, two sprites,
+		// FGD monster and game_spinner
+		if (bsp.entities.size() != 17)
 		{
 			Check(false, "entity count");
 			return;
@@ -257,12 +259,24 @@ namespace
 			};
 		Check(equals(world, "classname", "worldspawn"), "worldspawn classname");
 		Check(equals(world, "wad", "\\oldsrc\\test\\oldsrc_test.wad"), "worldspawn wad");
-		Check(equals(world, "skyname", "desert"), "worldspawn skyname");
+		Check(equals(world, "skyname", "oldsrc_testsky"), "worldspawn skyname");
 		Check(equals(world, "message", "Box room {test}"), "braces inside quotes");
 		Check(world.Find("missing") == nullptr, "missing key");
 		Check(equals(bsp.entities[1], "classname", "info_player_start") && equals(bsp.entities[1], "origin", "-320 0 37"), "player start");
 		Check(equals(bsp.entities[2], "classname", "light") && equals(bsp.entities[2], "_light", "255 240 200 300"), "light");
-		Check(equals(bsp.entities[3], "classname", "func_wall") && equals(bsp.entities[3], "model", "*1"), "func_wall");
+		Check(equals(bsp.entities[3], "classname", "func_door") && equals(bsp.entities[3], "model", "*1") &&
+			equals(bsp.entities[3], "angle", "90"), "func_door");
+		Check(equals(bsp.entities[4], "classname", "func_wall_toggle") && equals(bsp.entities[4], "model", "*2"), "fence func_wall_toggle");
+		Check(equals(bsp.entities[5], "style", "32") && equals(bsp.entities[6], "spawnflags", "1"), "styled lights");
+		Check(equals(bsp.entities[7], "classname", "cycler") && equals(bsp.entities[7], "model", "models/oldsrc_test.mdl") &&
+			equals(bsp.entities[7], "sequence", "1"), "cycler");
+		Check(equals(bsp.entities[8], "skin", "1") && equals(bsp.entities[8], "body", "1") && equals(bsp.entities[8], "framerate", "0.5"),
+			"second cycler");
+		Check(equals(bsp.entities[9], "classname", "monster_scientist") && bsp.entities[9].Find("model") == nullptr, "monster without a model");
+		Check(equals(bsp.entities[10], "classname", "trigger_once") && equals(bsp.entities[10], "target", "mm"), "trigger_once");
+		Check(equals(bsp.entities[15], "classname", "monster_oldsrc_test") && bsp.entities[15].Find("model") == nullptr,
+			"FGD monster without a model");
+		Check(equals(bsp.entities[16], "classname", "game_spinner"), "game_spinner");
 
 		// Tokenizer edge cases that the map does not contain.
 		std::vector<BspEntity> entities;

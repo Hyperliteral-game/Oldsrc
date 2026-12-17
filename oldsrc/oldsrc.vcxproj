@@ -156,24 +156,42 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="api.cpp" />
+    <ClCompile Include="BspGS.cpp" />
+    <ClCompile Include="Camera.cpp" />
+    <ClCompile Include="Collision.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Cvar.cpp" />
+    <ClCompile Include="Entity.cpp" />
+    <ClCompile Include="EntityClasses.cpp" />
+    <ClCompile Include="EntityWorld.cpp" />
+    <ClCompile Include="Fgd.cpp" />
     <ClCompile Include="FileSystem.cpp" />
     <ClCompile Include="Init.cpp" />
     <ClCompile Include="Input.cpp" />
     <ClCompile Include="KeyNames.cpp" />
     <ClCompile Include="Log.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Map.cpp" />
+    <ClCompile Include="MapRender.cpp" />
+    <ClCompile Include="MdlGS.cpp" />
+    <ClCompile Include="Miniaudio.cpp" />
+    <ClCompile Include="Player.cpp" />
+    <ClCompile Include="PlayerMove.cpp" />
     <ClCompile Include="Render2D.cpp" />
     <ClCompile Include="Screenshot.cpp" />
+    <ClCompile Include="Sound.cpp" />
+    <ClCompile Include="StudioModel.cpp" />
     <ClCompile Include="exports_log.cpp" />
     <ClCompile Include="FrameTiming.cpp" />
     <ClCompile Include="GameModule.cpp" />
     <ClCompile Include="SprGS.cpp" />
     <ClCompile Include="SprGSBlend.cpp" />
     <ClCompile Include="Texture.cpp" />
+    <ClCompile Include="Tga.cpp" />
     <ClCompile Include="WadGS.cpp" />
+    <ClCompile Include="WavGS.cpp" />
     <ClCompile Include="WadManager.cpp" />
+    <ClCompile Include="WorldCollision.cpp" />
     <ClCompile Include="Utils.cpp" />
     <ClCompile Include="vendor\imgui\backends\imgui_impl_dx11.cpp" />
     <ClCompile Include="vendor\imgui\backends\imgui_impl_glfw.cpp" />
@@ -185,9 +203,15 @@
   <ItemGroup>
     <ClInclude Include="..\shared\api.h" />
     <ClInclude Include="AppContext.h" />
+    <ClInclude Include="BspGS.h" />
+    <ClInclude Include="Camera.h" />
+    <ClInclude Include="Collision.h" />
     <ClInclude Include="Console.h" />
     <ClInclude Include="Cvar.h" />
+    <ClInclude Include="Entity.h" />
+    <ClInclude Include="EntityWorld.h" />
     <ClInclude Include="exports_log.h" />
+    <ClInclude Include="Fgd.h" />
     <ClInclude Include="FileSystem.h" />
     <ClInclude Include="FrameTiming.h" />
     <ClInclude Include="GameModule.h" />
@@ -195,18 +219,49 @@
     <ClInclude Include="Input.h" />
     <ClInclude Include="KeyNames.h" />
     <ClInclude Include="Log.h" />
+    <ClInclude Include="Map.h" />
+    <ClInclude Include="MapRender.h" />
+    <ClInclude Include="MdlGS.h" />
+    <ClInclude Include="MiniaudioConfig.h" />
+    <ClInclude Include="Player.h" />
+    <ClInclude Include="PlayerMove.h" />
     <ClInclude Include="Render2D.h" />
     <ClInclude Include="Screenshot.h" />
+    <ClInclude Include="Sound.h" />
+    <ClInclude Include="SoundSpatial.h" />
     <ClInclude Include="SprGS.h" />
+    <ClInclude Include="StudioModel.h" />
     <ClInclude Include="Texture.h" />
+    <ClInclude Include="Tga.h" />
     <ClInclude Include="WadGS.h" />
     <ClInclude Include="WadManager.h" />
+    <ClInclude Include="WavGS.h" />
+    <ClInclude Include="WorldCollision.h" />
+    <ClInclude Include="vendor\miniaudio\miniaudio.h" />
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="SpritePS.hlsl">
       <ShaderType>Pixel</ShaderType>
     </FxCompile>
     <FxCompile Include="SpriteVS.hlsl">
+      <ShaderType>Vertex</ShaderType>
+    </FxCompile>
+    <FxCompile Include="SkyPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="SkyVS.hlsl">
+      <ShaderType>Vertex</ShaderType>
+    </FxCompile>
+    <FxCompile Include="StudioPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="StudioVS.hlsl">
+      <ShaderType>Vertex</ShaderType>
+    </FxCompile>
+    <FxCompile Include="WorldPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="WorldVS.hlsl">
       <ShaderType>Vertex</ShaderType>
     </FxCompile>
   </ItemGroup>

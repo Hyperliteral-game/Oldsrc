@@ -1,13 +1,20 @@
 #include "AppContext.h"
 #include "Input.h"
+#include "Camera.h"
 #include "Console.h"
 #include "Cvar.h"
+#include "EntityWorld.h"
 #include "FileSystem.h"
 #include "Log.h"
+#include "Map.h"
+#include "MapRender.h"
+#include "Player.h"
+#include "StudioModel.h"
 #include "GameModule.h"
 #include "Render2D.h"
 #include "FrameTiming.h"
 #include "Screenshot.h"
+#include "Sound.h"
 #include "WadManager.h"
 #include <defines.h>
 #include <windows.h>
@@ -233,11 +240,45 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		RegisterEngineCommands(app);
 		FS_RegisterCommands(*app.console);
 		Wad_RegisterCommands(*app.console);
+		Camera_RegisterCommands(*app.console);
+		Player_RegisterCommands(*app.console);
+		Map_RegisterCommands(*app.console);
+		Studio_RegisterCommands(*app.console);
+		EntityWorld_RegisterCommands(*app.console);
+	}
+	// The FGD files of the game folders, before game.dll registers its classes and a map spawns
+	EntityWorld_Init();
+
+	Sound_Init(lpCmdLine);
+	if (app.console)
+	{
+		Sound_RegisterCommands(*app.console);
 	}
 
 	if (!Render2D_Init(app))
 	{
 		LogError("Failed to initialize the 2D renderer!");
+		// The output's mixer thread runs code in this dll, which the launcher unloads after Entry returns
+		Sound_Shutdown();
+		ShutdownApp(app);
+		return 1;
+	}
+
+	if (!MapRender_Init(app))
+	{
+		LogError("Failed to initialize the 3D renderer!");
+		Sound_Shutdown();
+		Render2D_Shutdown();
+		ShutdownApp(app);
+		return 1;
+	}
+
+	if (!Studio_Init(app))
+	{
+		LogError("Failed to initialize the model renderer!");
+		MapRender_Shutdown();
+		Sound_Shutdown();
+		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
 	}
@@ -245,6 +286,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 	if (!GameHost_Start(engineApi))
 	{
 		LogError("Failed to start game.dll, see oldsrc.log for the reason");
+		Studio_Shutdown();
+		MapRender_Shutdown();
+		Sound_Shutdown();
 		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
@@ -330,6 +374,21 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		{
 			app.console->Update(deltaTime);
 		}
+		// Models are drawn without a map too (mdl_spawn, the game's models), and need a camera
+		// that can be moved to look at them. On a map the player walks and carries the camera,
+		// unless noclip lets it fly.
+		Camera_Update(app, deltaTime, Map_GetCurrent() != nullptr || Studio_HasVisibleInstances(), !Player_IsWalking());
+		Player_Update(deltaTime);
+		if (Map_GetCurrent())
+		{
+			// Hear the map from where it is seen. Before the game's tick, so a game that places
+			// the listener itself (SetListener_a) still has the last word this frame.
+			const CameraState& camera = Camera_Get();
+			float forward[3], right[3], up[3];
+			Camera_AngleVectors(camera.angles, forward, right, up);
+			Sound_SetListener({ camera.origin[0], camera.origin[1], camera.origin[2] },
+				{ forward[0], forward[1], forward[2] }, { right[0], right[1], right[2] }, { up[0], up[1], up[2] });
+		}
 
 		GameHost_Poll(now);
 
@@ -338,6 +397,8 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		int ticks = 0;
 		while (tickAccumulator >= kGameTickSeconds && ticks < kMaxGameTicksPerFrame)
 		{
+			// The map's entities move and think on the same fixed ticks as the game
+			EntityWorld_Tick(static_cast<float>(kGameTickSeconds));
 			GameHost_Update(static_cast<float>(kGameTickSeconds));
 			tickAccumulator -= kGameTickSeconds;
 			++ticks;
@@ -347,6 +408,14 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			// Too far behind: drop the backlog (keeping the phase) instead of spiralling
 			tickAccumulator = fmod(tickAccumulator, kGameTickSeconds);
 		}
+		if (ticks > 0)
+		{
+			// Lifts and doors may have pushed the player during the ticks
+			Player_UpdateEye();
+		}
+
+		// After the game ran, so sounds it started or moved this frame are spatialised already
+		Sound_Update();
 
 		if (minimised)
 		{
@@ -362,6 +431,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		}
 
 		Render2D_BeginFrame();
+		// The map first, then the game's 2D layer and the console on top of it
+		EntityWorld_SyncRender();
+		MapRender_Draw(Camera_Get(), now);
 		GameHost_Render(static_cast<float>(tickAccumulator / kGameTickSeconds));
 
 		if (app.context && app.renderTargetView)
@@ -383,6 +455,8 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		{
 			DrawFpsOverlay(deltaTime);
 		}
+		MapRender_DrawStatsOverlay();
+		Sound_DrawOverlay();
 
 		ImGui::Render();
 		if (app.context && ImGui::GetDrawData())
@@ -405,6 +479,11 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	Screenshot_Shutdown();
 	GameHost_Stop();
+	Map_Unload();
+	EntityWorld_Shutdown();
+	Studio_Shutdown();
+	MapRender_Shutdown();
+	Sound_Shutdown();
 	Render2D_Shutdown();
 	FrameTiming_Shutdown();
 	Wad_Shutdown();
