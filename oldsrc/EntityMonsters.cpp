@@ -3,12 +3,14 @@
 // drop to the floor, face their angles and play an idle picked by activity, the way
 // CBaseMonster's idle schedule and DROP_TO_FLOOR leave them. Moving, attacking and talking are
 // game code: game.dll can register its own class for any of these names, which then spawns
-// instead (it still gets the model and box from the defaults).
+// instead (it still gets the model and box from the defaults). scripted_sequence makes such a
+// monster play a named sequence when it is used, without walking anywhere first.
 
 #include "Entity.h"
 #include "EntityDefaults.h"
 
 #include <cctype>
+#include <cmath>
 #include <memory>
 #include <set>
 #include <string>
@@ -19,6 +21,12 @@ namespace
 	// DROP_TO_FLOOR looks this far down
 	constexpr float kDropDistance = 256.0f;
 
+	// scripted_sequence (GoldSrc's CCineMonster)
+	constexpr int SF_SCRIPT_REPEATABLE = 4;
+	constexpr float kScriptDefaultRadius = 512.0f;
+	// An unnamed script, or one with an idle, starts this long after the map, once its monster spawned
+	constexpr double kScriptStartDelay = 1.0;
+
 	struct DefaultsData : EntityClassData
 	{
 		EntityClassDefaults defaults = {};
@@ -27,7 +35,22 @@ namespace
 		bool dropPending = false; // drops on its first think, once every brush entity exists
 		bool idles = false; // picks a new idle whenever a non-looping one ends
 		double sequenceEnd = 0.0; // entity time the current sequence ends at, 0 = never
+		// The scripted_sequence holding the monster: playing its action (scriptPlaying), or
+		// standing in its idle until it is used
+		EntityHandle script = INVALID_HANDLE;
+		bool scriptPlaying = false;
 	};
+
+	struct ScriptData : EntityClassData
+	{
+		std::string monster; // m_iszEntity: a targetname, else a classname within radius
+		std::string idle; // m_iszIdle: played, looping, until the script is used
+		std::string play; // m_iszPlay: the action
+		float radius = kScriptDefaultRadius;
+		bool playing = false;
+	};
+
+	void ScriptSequenceDone(Entity& script, Entity& monster);
 
 	// Sequence names a model did not have, so each is reported once
 	std::set<std::string> g_reportedSequences;
@@ -140,12 +163,172 @@ namespace
 		if (data->sequenceEnd > 0.0 && Entity_Time() >= data->sequenceEnd)
 		{
 			data->sequenceEnd = 0.0;
-			if (data->idles)
+			if (data->scriptPlaying)
+			{
+				// Back to its own idles, then the script hears it is over (which may start another)
+				Entity* script = Entity_FromHandle(data->script);
+				data->scriptPlaying = false;
+				data->script = INVALID_HANDLE;
+				data->idles = true;
+				PlayIdle(self, *data);
+				if (script && !script->IsRemoved())
+				{
+					ScriptSequenceDone(*script, self);
+				}
+			}
+			else if (data->idles)
 			{
 				PlayIdle(self, *data);
 			}
 		}
-		self.nextthink = data->sequenceEnd;
+		self.nextthink = data->dropPending ? Entity_Time() : data->sequenceEnd;
+	}
+
+	// ---- scripted_sequence ----
+
+	// The class data of a monster this file animates, nullptr for anything else
+	DefaultsData* MonsterData(Entity& entity)
+	{
+		if (!(entity.flags & FL_MONSTER) || entity.IsRemoved())
+			return nullptr;
+		return dynamic_cast<DefaultsData*>(entity.classData.get());
+	}
+
+	// GoldSrc's FindEntity: the monster named m_iszEntity, else the nearest monster of that class
+	// within the radius
+	Entity* FindScriptMonster(Entity& script, const ScriptData& data)
+	{
+		for (Entity* named = Entity_FindByTargetname(nullptr, data.monster.c_str()); named; named = Entity_FindByTargetname(named, data.monster.c_str()))
+		{
+			if (MonsterData(*named))
+				return named;
+		}
+		Entity* nearest = nullptr;
+		float nearestDistance = 0.0f;
+		for (Entity* candidate = Entity_FindByClassname(nullptr, data.monster.c_str()); candidate;
+			candidate = Entity_FindByClassname(candidate, data.monster.c_str()))
+		{
+			if (!MonsterData(*candidate))
+				continue;
+			float distance = 0.0f;
+			for (int i = 0; i < 3; ++i)
+				distance += (candidate->origin[i] - script.origin[i]) * (candidate->origin[i] - script.origin[i]);
+			distance = std::sqrt(distance);
+			if (distance <= data.radius && (!nearest || distance < nearestDistance))
+			{
+				nearest = candidate;
+				nearestDistance = distance;
+			}
+		}
+		return nearest;
+	}
+
+	Entity* ScriptMonster(Entity& script, const ScriptData& data)
+	{
+		Entity* monster = FindScriptMonster(script, data);
+		if (!monster)
+		{
+			Entity_Printf(1, "%s \"%s\": no monster \"%s\" to play it", script.classname.c_str(), script.targetname.c_str(), data.monster.c_str());
+		}
+		return monster;
+	}
+
+	int ScriptSequence(const Entity& script, const Entity& monster, const DefaultsData& monsterData, const std::string& name)
+	{
+		const int sequence = Entity_LookupSequence(monsterData.sequences, name.c_str());
+		if (sequence < 0 && !monsterData.sequences.empty() &&
+			g_reportedSequences.insert(ToLower(monster.model + ":" + name)).second)
+		{
+			Entity_Printf(1, "%s \"%s\": %s has no sequence \"%s\"", script.classname.c_str(), script.targetname.c_str(),
+				monster.model.c_str(), name.c_str());
+		}
+		return sequence;
+	}
+
+	// The monster stands in the script's idle until the script is used
+	void HoldInScriptIdle(Entity& script, ScriptData& data)
+	{
+		Entity* monster = ScriptMonster(script, data);
+		DefaultsData* monsterData = monster ? MonsterData(*monster) : nullptr;
+		if (!monsterData || monsterData->scriptPlaying)
+			return;
+		const int idle = ScriptSequence(script, *monster, *monsterData, data.idle);
+		if (idle < 0)
+			return;
+		monsterData->idles = false;
+		monsterData->script = script.Handle();
+		StartSequence(*monster, *monsterData, idle, false);
+		monster->nextthink = monsterData->dropPending ? Entity_Time() : 0.0;
+	}
+
+	void StartScript(Entity& script, ScriptData& data)
+	{
+		if (data.playing)
+			return;
+		Entity* monster = ScriptMonster(script, data);
+		DefaultsData* monsterData = monster ? MonsterData(*monster) : nullptr;
+		if (!monsterData || monsterData->scriptPlaying)
+			return;
+		const int sequence = ScriptSequence(script, *monster, *monsterData, data.play);
+		data.playing = true;
+		monsterData->idles = false;
+		monsterData->script = script.Handle();
+		monsterData->scriptPlaying = true;
+		// The action plays once through, looping or not, as GoldSrc ends a script on
+		// m_fSequenceFinished; one that has no length (or does not exist) is over at once
+		if (sequence >= 0)
+			StartSequence(*monster, *monsterData, sequence, true);
+		if (monsterData->sequenceEnd <= 0.0)
+			monsterData->sequenceEnd = Entity_Time();
+		monster->nextthink = monsterData->dropPending ? Entity_Time() : monsterData->sequenceEnd;
+	}
+
+	void ScriptSequenceDone(Entity& script, Entity& monster)
+	{
+		ScriptData* data = static_cast<ScriptData*>(script.classData.get());
+		data->playing = false;
+		Entity_UseTargets(script, &monster, USE_TOGGLE, 0.0f);
+		if (!(script.spawnflags & SF_SCRIPT_REPEATABLE))
+		{
+			Entity_Remove(script);
+		}
+	}
+
+	void ScriptThink(Entity& self)
+	{
+		ScriptData* data = static_cast<ScriptData*>(self.classData.get());
+		if (self.targetname.empty())
+			StartScript(self, *data);
+		else if (!data->idle.empty())
+			HoldInScriptIdle(self, *data);
+	}
+
+	void UseScript(Entity& self, Entity*, Entity*, int, float)
+	{
+		StartScript(self, *static_cast<ScriptData*>(self.classData.get()));
+	}
+
+	void SpawnScriptedSequence(Entity& self)
+	{
+		auto data = std::make_unique<ScriptData>();
+		if (const std::string* value = Entity_FindKey(self, "m_iszEntity"))
+			data->monster = *value;
+		if (const std::string* value = Entity_FindKey(self, "m_iszIdle"))
+			data->idle = *value;
+		if (const std::string* value = Entity_FindKey(self, "m_iszPlay"))
+			data->play = *value;
+		const float radius = Entity_KeyFloat(self, "m_flRadius", 0.0f);
+		data->radius = radius > 0.0f ? radius : kScriptDefaultRadius;
+		self.solid = SOLID_NOT;
+		self.movetype = MOVETYPE_NONE;
+		self.use = UseScript;
+		// Without a name nothing can use it, so it starts by itself, as GoldSrc's does
+		if (self.targetname.empty() || !data->idle.empty())
+		{
+			self.think = ScriptThink;
+			self.nextthink = Entity_Time() + kScriptStartDelay;
+		}
+		self.classData = std::move(data);
 	}
 
 	u32 NextRandom(u32& state)
@@ -291,3 +474,6 @@ void Entity_SpawnWithDefaults(Entity& self, const EntityClassDefaults& defaults)
 	self.think = DefaultsThink;
 	self.nextthink = drops ? Entity_Time() : data.sequenceEnd;
 }
+
+LINK_ENTITY_TO_CLASS(scripted_sequence, SpawnScriptedSequence);
+LINK_ENTITY_TO_CLASS(aiscripted_sequence, SpawnScriptedSequence);

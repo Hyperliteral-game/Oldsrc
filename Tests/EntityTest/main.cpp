@@ -12,7 +12,7 @@
 // blocked by something it cannot push and FGD defaults applied at spawn. Last, the class defaults
 // of Half-Life's monsters, items and weapons: which model wins (map, FGD, game.dll, built-in
 // table), the idle picked by activity with a fixed seed per entity, and dropping to the floor
-// onto a brush below.
+// onto a brush below, and scripted_sequence playing a monster's action when used.
 //
 // Usage: EntityTest [path to tools/oldsrc_test.fgd]
 //   With a path, that file is parsed too and must load without errors.
@@ -1198,6 +1198,61 @@ namespace
 		host.traceBox = nullptr;
 		Entity_SetHost(host);
 	}
+
+	void TestScriptedSequence()
+	{
+		EntityHost host = Entity_GetHost();
+		host.studioSequences = StudioSequences;
+		Entity_SetHost(host);
+		BeginMap();
+		Entity* scientist = Spawn({ { "classname", "monster_scientist" }, { "targetname", "sci" }, { "origin", "0 0 0" } });
+		Entity* script = Spawn({ { "classname", "scripted_sequence" }, { "targetname", "script" }, { "m_iszEntity", "sci" },
+			{ "m_iszPlay", "WAVE" }, { "target", "after" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "after" } });
+		if (!scientist || !script)
+			return;
+		RunFor(1.5f);
+		Check(scientist->sequence == 1 || scientist->sequence == 2, "idling until the script is used");
+		Entity_FireTargets("script", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(scientist->sequence == 3, "a use plays m_iszPlay, found by name in any case");
+		const u32 starts = scientist->sequenceStarts;
+		RunFor(0.9f);
+		Check(scientist->sequence == 3 && scientist->sequenceStarts == starts && g_used.empty(), "the action plays its second");
+		RunFor(0.2f);
+		Check(scientist->sequence == 1 || scientist->sequence == 2, "then the monster goes back to its idles");
+		Check(UsedList() == "after", "the script fires its target when the action ends: " + UsedList());
+		Check(script->IsRemoved() || !script->used, "and goes, not being repeatable");
+
+		// Repeatable, by classname within the radius, holding the monster in an idle until used
+		g_used.clear();
+		Entity* nearby = Spawn({ { "classname", "monster_scientist" }, { "origin", "600 0 0" } });
+		Entity* far = Spawn({ { "classname", "monster_scientist" }, { "origin", "2000 0 0" } });
+		Entity* repeat = Spawn({ { "classname", "aiscripted_sequence" }, { "targetname", "again" }, { "origin", "700 0 0" },
+			{ "m_iszEntity", "monster_scientist" }, { "m_iszIdle", "walk" }, { "m_iszPlay", "wave" }, { "spawnflags", "4" },
+			{ "target", "after" } });
+		if (!nearby || !far || !repeat)
+			return;
+		RunFor(1.1f);
+		Check(nearby->sequence == 0 && far->sequence != 0, "m_iszIdle holds the nearest monster of the class in the radius");
+		for (int round = 0; round < 2; ++round)
+		{
+			Entity_FireTargets("again", nullptr, nullptr, USE_TOGGLE, 0.0f);
+			Check(nearby->sequence == 3, "a repeatable script plays each time it is used");
+			RunFor(1.1f);
+			Check(nearby->sequence == 1 || nearby->sequence == 2, "and gives the monster back");
+		}
+		Check(UsedList() == "after,after" && !repeat->IsRemoved(), "a repeatable script stays: " + UsedList());
+
+		// An action the model does not have ends at once
+		g_used.clear();
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "bad" }, { "m_iszEntity", "sci" }, { "m_iszPlay", "dance" },
+			{ "target", "after" } });
+		Entity_FireTargets("bad", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(kTick);
+		Check(UsedList() == "after" && (scientist->sequence == 1 || scientist->sequence == 2), "a missing action ends at once");
+		host.studioSequences = nullptr;
+		Entity_SetHost(host);
+	}
 }
 
 int main(int argc, char** argv)
@@ -1229,6 +1284,7 @@ int main(int argc, char** argv)
 	TestClassDefaults();
 	TestIdleChoice();
 	TestDropToFloor();
+	TestScriptedSequence();
 	Entity_Clear();
 
 	if (g_failures == 0)
