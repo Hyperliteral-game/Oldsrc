@@ -35,12 +35,18 @@ namespace
 	constexpr Box kBarnacleHull = { { -16, -16, -32 }, { 16, 16, 0 } };
 	constexpr Box kItemHull = { { -16, -16, 0 }, { 16, 16, 16 } }; // CItem and CBasePlayerAmmo
 	constexpr Box kAirtankHull = { { -16, -16, 0 }, { 16, 16, 36 } };
+	constexpr Box kTripmineHull = { { -8, -8, -8 }, { 8, 8, 8 } };
+	constexpr Box kPlantLightHull = { { -80, -80, 0 }, { 80, 80, 32 } };
+	constexpr Box kHairHull = { { -4, -4, 0 }, { 4, 4, 32 } };
+	constexpr Box kTreeHull = { { -30, -30, 0 }, { 30, 30, 188 } };
 
 	constexpr u32 kMonster = ENTITY_DEFAULTS_MONSTER;
 	constexpr u32 kFloating = ENTITY_DEFAULTS_MONSTER | ENTITY_DEFAULTS_NO_DROP;
 	constexpr u32 kItem = ENTITY_DEFAULTS_FROZEN;
 	constexpr u32 kFloatingItem = ENTITY_DEFAULTS_NO_DROP | ENTITY_DEFAULTS_FROZEN;
 	constexpr u32 kCorpse = ENTITY_DEFAULTS_MONSTER | ENTITY_DEFAULTS_FROZEN;
+	// Xen's plants: animated in place, not monsters
+	constexpr u32 kPlant = ENTITY_DEFAULTS_NO_DROP;
 
 	// The scientist's four heads (NUM_SCIENTIST_HEADS); "body" -1 picks one at random
 	constexpr int kScientistHeads = 4;
@@ -105,6 +111,16 @@ namespace
 		{ "monster_hgrunt_dead", "models/hgrunt.mdl", kCorpse, nullptr, 0, "deadstomach,deadside,deadsitting" },
 		// The HEV corpse always wears the player model's body 1, whatever the map says
 		{ "monster_hevsuit_dead", "models/player.mdl", kCorpse, nullptr, 0, "deadback,deadsitting,deadstomach,deadtable", 1 },
+		// A tripmine already on a wall: the view model's body 3, sequence TRIPMINE_WORLD, where it was put
+		{ "monster_tripmine", "models/v_tripmine.mdl", kFloatingItem, &kTripmineHull, 0, nullptr, 3, 7 },
+
+		// ---- Xen ----
+		{ "xen_plantlight", "models/light.mdl", kPlant, &kPlantLightHull },
+		{ "xen_hair", "models/hair.mdl", kPlant, &kHairHull },
+		{ "xen_tree", "models/tree.mdl", kFloating, &kTreeHull }, // idles by activity like a monster
+		{ "xen_spore_small", "models/fungus(small).mdl", kPlant },
+		{ "xen_spore_medium", "models/fungus.mdl", kPlant },
+		{ "xen_spore_large", "models/fungus(large).mdl", kPlant },
 
 		// ---- Weapons: the world model, falling as a point, not animated ----
 		{ "weapon_crowbar", "models/w_crowbar.mdl", kItem },
@@ -140,6 +156,7 @@ namespace
 		{ "ammo_crossbow", "models/w_crossbow_clip.mdl", kItem, &kItemHull },
 		{ "ammo_rpgclip", "models/w_rpgammo.mdl", kItem, &kItemHull },
 		{ "ammo_gaussclip", "models/w_gaussammo.mdl", kItem, &kItemHull },
+		{ "ammo_egonclip", "models/w_chainammo.mdl", kItem, &kItemHull },
 
 		// ---- Items ----
 		{ "item_healthkit", "models/w_medkit.mdl", kItem, &kItemHull },

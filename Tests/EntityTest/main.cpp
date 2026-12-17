@@ -1074,6 +1074,13 @@ namespace
 		Check(suit && suit->body == 1, "the HEV corpse wears body 1");
 		Entity* tripmine = Spawn({ { "classname", "weapon_tripmine" } });
 		Check(tripmine && tripmine->body == 3 && tripmine->sequence == 8, "the tripmine's body and sequence");
+		Entity* wallMine = Spawn({ { "classname", "monster_tripmine" }, { "origin", "0 0 50" } });
+		Check(wallMine && wallMine->model == "models/v_tripmine.mdl" && wallMine->body == 3 && wallMine->sequence == 7 &&
+			wallMine->framerate == 0.0f && wallMine->movetype == MOVETYPE_NONE, "a tripmine on a wall: body 3, TRIPMINE_WORLD, held where it is");
+		Entity* egonAmmo = Spawn({ { "classname", "ammo_egonclip" } });
+		Check(egonAmmo && egonAmmo->model == "models/w_chainammo.mdl", "ammo_egonclip");
+		Entity* hair = Spawn({ { "classname", "xen_hair" } });
+		Check(hair && hair->model == "models/hair.mdl" && hair->framerate == 1.0f && hair->movetype == MOVETYPE_NONE, "Xen's plants animate in place");
 		Entity* generic = Spawn({ { "classname", "monster_generic" }, { "model", "models/one_idle.mdl" } });
 		Check(generic && generic->model == "models/one_idle.mdl" && (generic->flags & FL_MONSTER), "monster_generic uses its model key");
 		Check(generic && Near(generic->mins[2], -36) && Near(generic->maxs[2], 36), "and VEC_HULL around its origin");
