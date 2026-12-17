@@ -70,6 +70,9 @@ void Map_Unload();
 
 // nullptr when no map is loaded
 const MapData* Map_GetCurrent();
+// Goes up whenever a map is loaded or unloaded, so something kept from one map (a queued level
+// change, the frame clock) can tell that the map it belonged to is gone, even if it had the same name
+unsigned Map_GetChangeCount();
 
 // The map name in "maps/foo.bsp", "foo.bsp" or "foo": "foo"
 std::string Map_BaseName(const char* name);

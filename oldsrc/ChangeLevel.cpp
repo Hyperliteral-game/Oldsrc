@@ -17,6 +17,7 @@ namespace
 	struct PendingChange
 	{
 		std::string fromMap; // the map the request was made on
+		unsigned fromMapChange = 0; // Map_GetChangeCount() then: a reload of the same map is another map
 		std::string map;
 		std::string landmark;
 		std::string changeTarget;
@@ -72,6 +73,7 @@ bool ChangeLevel_Request(const char* map, const char* landmark, const char* chan
 	}
 	g_pending = PendingChange();
 	g_pending.fromMap = current->name;
+	g_pending.fromMapChange = Map_GetChangeCount();
 	g_pending.map = name;
 	g_pending.landmark = landmark ? landmark : "";
 	g_pending.changeTarget = changeTarget ? changeTarget : "";
@@ -98,9 +100,9 @@ void ChangeLevel_RunPending()
 	g_hasPending = false;
 	g_pending = PendingChange();
 
-	// A map command since the request made it meaningless: its landmark was on the other map
-	const MapData* current = Map_GetCurrent();
-	if (!current || current->name != change.fromMap)
+	// A map command since the request made it meaningless: its landmark and the player's place
+	// were on the other map, even when that was the same map loaded again
+	if (!Map_GetCurrent() || Map_GetChangeCount() != change.fromMapChange)
 		return;
 
 	float playerOrigin[3] = {};

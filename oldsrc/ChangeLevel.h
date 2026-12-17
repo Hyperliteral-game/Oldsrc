@@ -12,7 +12,8 @@ class Console;
 // crouch. When either map has no such landmark, it starts at the new map's info_player_start.
 // Then the game hears of it (Game_LevelChanged) and changeTarget is fired on the new map by a
 // fireanddie entity, changeDelay seconds after the first tick. Other entities do not come
-// along (no trigger_transition) and visited maps are not kept (no save/restore).
+// along (no trigger_transition) and visited maps are not kept (no save/restore). A map command
+// (or a reload of the same map) before the change ran cancels it.
 
 // changelevel <map> [landmark]
 void ChangeLevel_RegisterCommands(Console& console);
