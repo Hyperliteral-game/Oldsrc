@@ -977,6 +977,15 @@ namespace
 				Sequence("dead_sitting", 0, 0, 1, 10, false) };
 			return true;
 		}
+		if (model == "models/sitter.mdl")
+		{
+			// Five sit poses after each other, and one more that is not one of them
+			out = { Sequence("idle1", ACT_IDLE, 1, 13, 6, true), Sequence("sitlookleft", 0, 0, 10, 10, true),
+				Sequence("sitlookright", 0, 0, 10, 10, true), Sequence("sitscared", 0, 0, 10, 10, true),
+				Sequence("sitting2", 0, 0, 10, 10, true), Sequence("sitting3", 0, 0, 10, 10, true),
+				Sequence("standup", 0, 0, 10, 10, false) };
+			return true;
+		}
 		if (model == "models/one_idle.mdl")
 		{
 			out = { Sequence("look", ACT_IDLE, 1, 11, 10, false) };
@@ -1182,6 +1191,15 @@ namespace
 		}
 		Entity* corpse = Spawn({ { "classname", "monster_scientist_dead" }, { "pose", "2" } });
 		Check(corpse && corpse->sequence == 4, "a corpse's pose picks its sequence by name");
+		std::set<int> sitPoses;
+		for (int i = 0; i < 40; ++i)
+		{
+			Entity* sitter = Spawn({ { "classname", "monster_sitting_scientist" }, { "model", "models/sitter.mdl" } });
+			if (sitter)
+				sitPoses.insert(sitter->sequence);
+		}
+		Check(sitPoses.size() > 1 && *sitPoses.begin() >= 1 && *sitPoses.rbegin() <= 5,
+			"sitting scientists take one of the five sit poses from sitlookleft on: " + std::to_string(sitPoses.size()));
 		Entity* missing = Spawn({ { "classname", "monster_zombie" } });
 		Check(missing && !missing->IsRemoved() && missing->sequence == 0 && missing->model == "models/zombie.mdl",
 			"a model that does not load keeps the entity");

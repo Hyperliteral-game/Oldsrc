@@ -356,7 +356,8 @@ struct EntityClassDefaults
     i32 randomBodies;        // > 0: a body of -1 picks one of 0 .. randomBodies - 1 (the scientist's heads)
     i32 sequence;            // >= 0: always this sequence instead of an idle
     // A fixed sequence by name instead of an idle; with several names separated by commas the
-    // entity's "pose" key picks one (corpses). "" picks an idle.
+    // entity's "pose" key picks one (corpses). "name+N" is that sequence or one of the N after
+    // it, picked at random per entity (the sitting scientist's poses). "" picks an idle.
     char sequenceNames[128];
 };
 

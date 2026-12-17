@@ -9,8 +9,10 @@
 #include "Entity.h"
 #include "EntityDefaults.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <set>
 #include <string>
@@ -111,15 +113,30 @@ namespace
 		int pick = names.size() > 1 ? Entity_KeyInt(self, "pose", 0) : 0;
 		if (pick < 0 || static_cast<size_t>(pick) >= names.size())
 			pick = 0;
-		int sequence = Entity_LookupSequence(data.sequences, names[static_cast<size_t>(pick)].c_str());
+		std::string name = names[static_cast<size_t>(pick)];
+		// "name+N": the sitting scientist takes one of the five sit sequences that follow each
+		// other in its model (CSittingScientist: m_baseSequence + RANDOM_LONG(0, 4))
+		int following = 0;
+		const size_t plus = name.find('+');
+		if (plus != std::string::npos)
+		{
+			following = (std::max)(0, std::atoi(name.c_str() + plus + 1));
+			name.erase(plus);
+		}
+		int sequence = Entity_LookupSequence(data.sequences, name.c_str());
 		if (sequence < 0)
 		{
-			if (!data.sequences.empty() && g_reportedSequences.insert(ToLower(self.model + ":" + names[static_cast<size_t>(pick)])).second)
+			if (!data.sequences.empty() && g_reportedSequences.insert(ToLower(self.model + ":" + name)).second)
 			{
 				Entity_Printf(1, "%s: %s has no sequence \"%s\"; playing sequence 0", self.classname.c_str(), self.model.c_str(),
-					names[static_cast<size_t>(pick)].c_str());
+					name.c_str());
 			}
 			sequence = 0;
+		}
+		else if (following > 0)
+		{
+			const int last = static_cast<int>(data.sequences.size()) - 1;
+			sequence = (std::min)(last, sequence + Entity_RandomInt(data.random, 0, following));
 		}
 		StartSequence(self, data, sequence, false);
 	}

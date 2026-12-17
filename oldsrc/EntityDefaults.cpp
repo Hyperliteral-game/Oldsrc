@@ -87,7 +87,7 @@ namespace
 		{ "monster_rat", "models/bigrat.mdl", kMonster },
 		{ "monster_scientist", "models/scientist.mdl", kScientist, &kHumanHull, kScientistHeads },
 		{ "monster_sentry", "models/sentry.mdl", kFloating },
-		{ "monster_sitting_scientist", "models/scientist.mdl", kScientist, &kSittingHull, kScientistHeads, "sitlookleft" },
+		{ "monster_sitting_scientist", "models/scientist.mdl", kScientist, &kSittingHull, kScientistHeads, "sitlookleft+4" },
 		{ "monster_snark", "models/w_squeak.mdl", kMonster, &kSnarkHull },
 		{ "monster_tentacle", "models/tentacle2.mdl", kFloating, &kLargeHull },
 		{ "monster_turret", "models/turret.mdl", kFloating },
