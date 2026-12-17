@@ -9,6 +9,9 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Game", "..\Game\Game.vcxpro
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Launcher", "..\Launcher\Launcher.vcxproj", "{0DAE6AF9-BBF1-4685-B413-AA6BADF8C4AD}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "BspParseTest", "..\Tests\BspParseTest\BspParseTest.vcxproj", "{010C74BA-F358-4F9D-B813-0CC260E3CF53}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "MdlParseTest", "..\Tests\MdlParseTest\MdlParseTest.vcxproj", "{BDCC9C69-A4B7-46AD-9D6C-D40EC8E64E0B}"
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ParserFuzz", "..\Tests\ParserFuzz\ParserFuzz.vcxproj", "{08E510AA-F3C3-4088-8169-DEAD7992D105}"
 EndProject
 Global
