@@ -238,6 +238,7 @@ namespace
 		params.frame = entity.frame;
 		params.frameIsCycle = true;
 		params.framerate = entity.framerate;
+		params.sequenceStarts = entity.sequenceStarts;
 		params.skin = entity.skin;
 		params.body = entity.body;
 		params.renderMode = entity.rendermode;

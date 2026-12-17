@@ -71,6 +71,9 @@ struct Entity
 	int sequence = 0;
 	float frame = 0.0f; // studio: where the sequence starts (0..256 of its length); sprite: current frame
 	float framerate = 1.0f;
+	// Changes every time a class starts its sequence again from the first frame, so the renderer
+	// restarts it even when the sequence number stays the same (an idle chosen twice in a row)
+	u32 sequenceStarts = 0;
 	int skin = 0;
 	int body = 0;
 	float scale = 1.0f;

@@ -1340,10 +1340,12 @@ void Studio_UpdateMapInstance(u32 handle, const StudioSpawnParams& params, bool 
 		return;
 	}
 	const std::vector<StudioSequenceGS>& sequences = found->model->studio.sequences;
-	if (params.sequence != found->params.sequence && params.sequence >= 0 && static_cast<size_t>(params.sequence) < sequences.size())
+	const bool restarted = params.sequence != found->params.sequence || params.sequenceStarts != found->params.sequenceStarts;
+	if (restarted && params.sequence >= 0 && static_cast<size_t>(params.sequence) < sequences.size())
 	{
 		// A new sequence starts from its first frame, as when GoldSrc's game code changes pev->sequence
 		found->params.sequence = params.sequence;
+		found->params.sequenceStarts = params.sequenceStarts;
 		found->params.frame = 0.0f;
 		found->params.frameIsCycle = false;
 		found->params.framerate = params.framerate;

@@ -394,6 +394,12 @@ Instances have an owner: `StudioOwner::Map` (entities), `Console` (`mdl_spawn`) 
 (`EngineAPI`). Each owner frees only its own. A handle is `(generation << 16) | (slot + 1)`,
 so a stale handle never reaches a reused slot.
 
+Map instances follow their entity every frame (`Studio_UpdateMapInstance`, called by
+`EntityWorld_SyncRender`): origin, angles, scale, skin, body, render mode and visibility. A new
+`sequence`, or a new `sequenceStarts` count (the entity starting the same sequence again, such
+as a monster picking the same idle twice), starts the sequence from its first frame. A new
+`framerate` carries on from the frame shown.
+
 ### Bones and GPU skinning
 
 Each frame, for each instance that has something to draw in the pass:

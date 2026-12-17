@@ -35,6 +35,8 @@ struct StudioSpawnParams
 	// frame) to 256 (last), so a cycler can start part way through whatever its length
 	bool frameIsCycle = false;
 	float framerate = 1.0f; // multiplies the sequence's own frames per second
+	// Map instances: a new value restarts the sequence from its first frame, like a new sequence
+	u32 sequenceStarts = 0;
 	int skin = 0;
 	int body = 0;
 	// GoldSrc's rendermode (RenderMode in api.h): anything but normal draws the whole model

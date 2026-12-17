@@ -56,6 +56,7 @@ pointers and keep extra state in `classData`.
 | `sequence` | 0 | Studio sequence. |
 | `frame` | 0 | Studio: where the sequence starts (0..256 of its length). Sprite: current frame. Brush: non-zero selects the alternate texture frames. |
 | `framerate` | 1 | Animation speed. |
+| `sequenceStarts` | 0 | Not a key. A class adds 1 when it starts its sequence again from the first frame, so the renderer restarts it even when `sequence` did not change. |
 | `skin`, `body` | 0 | Studio skin and body group value. |
 | `scale` | 1 | Sprite and studio scale. |
 | `rendermode` | `kRenderNormal` (0) | 0..5, see `RenderMode` in `shared/api.h`. Out-of-range values become 0. |
