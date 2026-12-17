@@ -43,6 +43,7 @@ namespace
 
 	// The scientist's four heads (NUM_SCIENTIST_HEADS); "body" -1 picks one at random
 	constexpr int kScientistHeads = 4;
+	constexpr u32 kScientist = kMonster | ENTITY_DEFAULTS_SCIENTIST_SKIN;
 
 	struct BuiltIn
 	{
@@ -84,9 +85,9 @@ namespace
 		{ "monster_nihilanth", "models/nihilanth.mdl", kFloating },
 		{ "monster_osprey", "models/osprey.mdl", kFloating, &kOspreyHull },
 		{ "monster_rat", "models/bigrat.mdl", kMonster },
-		{ "monster_scientist", "models/scientist.mdl", kMonster, &kHumanHull, kScientistHeads },
+		{ "monster_scientist", "models/scientist.mdl", kScientist, &kHumanHull, kScientistHeads },
 		{ "monster_sentry", "models/sentry.mdl", kFloating },
-		{ "monster_sitting_scientist", "models/scientist.mdl", kMonster, &kSittingHull, kScientistHeads, "sitlookleft" },
+		{ "monster_sitting_scientist", "models/scientist.mdl", kScientist, &kSittingHull, kScientistHeads, "sitlookleft" },
 		{ "monster_snark", "models/w_squeak.mdl", kMonster, &kSnarkHull },
 		{ "monster_tentacle", "models/tentacle2.mdl", kFloating, &kLargeHull },
 		{ "monster_turret", "models/turret.mdl", kFloating },
@@ -96,7 +97,7 @@ namespace
 		{ "monster_generic", nullptr, kMonster, &kHumanHull },
 		{ "monster_furniture", nullptr, kMonster, nullptr, 0, nullptr, -1, 0 },
 		// Corpses: the "pose" key picks the sequence, in the order of the game's m_szPoses
-		{ "monster_scientist_dead", "models/scientist.mdl", kCorpse, nullptr, kScientistHeads,
+		{ "monster_scientist_dead", "models/scientist.mdl", kCorpse | ENTITY_DEFAULTS_SCIENTIST_SKIN, nullptr, kScientistHeads,
 			"lying_on_back,lying_on_stomach,dead_sitting,dead_hang,dead_table1,dead_table2,dead_table3" },
 		{ "monster_barney_dead", "models/barney.mdl", kCorpse, nullptr, 0, "lying_on_back,lying_on_side,lying_on_stomach" },
 		{ "monster_hgrunt_dead", "models/hgrunt.mdl", kCorpse, nullptr, 0, "deadstomach,deadside,deadsitting" },

@@ -1159,6 +1159,14 @@ namespace
 		Check(heads.size() > 1 && idles.size() == 2, "different entities get different heads and idles");
 		Entity* barney = Spawn({ { "classname", "monster_scientist" }, { "body", "2" } });
 		Check(barney && barney->body == 2, "a body the map gave stays");
+		Check(barney && barney->skin == 1, "Luther's head (body 2) wears skin 1");
+		Entity* einstein = Spawn({ { "classname", "monster_scientist_dead" }, { "body", "1" }, { "skin", "1" } });
+		Check(einstein && einstein->skin == 0, "every other head wears skin 0, whatever the map's skin");
+		for (int i = 0; i < 40; ++i)
+		{
+			Entity* random = Spawn({ { "classname", "monster_sitting_scientist" }, { "body", "-1" } });
+			Check(random && random->skin == (random->body == 2 ? 1 : 0), "a random head gets the skin that goes with it");
+		}
 
 		// A non-looping idle ends after its second and a new one starts from the first frame
 		Entity* looker = Spawn({ { "classname", "monster_generic" }, { "model", "models/one_idle.mdl" } });

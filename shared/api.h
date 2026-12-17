@@ -341,6 +341,9 @@ enum EntityClassDefaultsFlags : u32
     // Holds the first frame of its sequence (framerate 0), as Half-Life's corpses
     // (MonsterInitDead), items and weapons do, whatever framerate the map gives
     ENTITY_DEFAULTS_FROZEN = 1 << 3,
+    // The scientist's heads: once body is resolved, body 2 (Luther, HEAD_LUTHER) wears skin 1
+    // for his darker hands and every other head skin 0, as the scientist classes set it
+    ENTITY_DEFAULTS_SCIENTIST_SKIN = 1 << 4,
 };
 
 struct EntityClassDefaults

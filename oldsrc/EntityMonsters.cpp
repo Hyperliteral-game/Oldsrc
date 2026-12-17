@@ -449,6 +449,12 @@ void Entity_SpawnWithDefaults(Entity& self, const EntityClassDefaults& defaults)
 		// The scientist's "Random" head; other classes have no meaning for -1
 		self.body = defaults.randomBodies > 0 ? Entity_RandomInt(data.random, 0, defaults.randomBodies - 1) : 0;
 	}
+	if (defaults.flags & ENTITY_DEFAULTS_SCIENTIST_SKIN)
+	{
+		// HEAD_LUTHER's skin also darkens the hands, which are on the body, not the head
+		constexpr int kLutherHead = 2;
+		self.skin = self.body == kLutherHead ? 1 : 0;
+	}
 
 	const EntityHost& host = Entity_GetHost();
 	if (self.modelKind == EntityModelKind::Studio && host.studioSequences)
