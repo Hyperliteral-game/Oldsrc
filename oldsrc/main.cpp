@@ -1,6 +1,7 @@
 #include "AppContext.h"
 #include "Input.h"
 #include "Camera.h"
+#include "ChangeLevel.h"
 #include "Console.h"
 #include "Cvar.h"
 #include "EntityWorld.h"
@@ -243,6 +244,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		Camera_RegisterCommands(*app.console);
 		Player_RegisterCommands(*app.console);
 		Map_RegisterCommands(*app.console);
+		ChangeLevel_RegisterCommands(*app.console);
 		Studio_RegisterCommands(*app.console);
 		EntityWorld_RegisterCommands(*app.console);
 	}
@@ -408,6 +410,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 			// Too far behind: drop the backlog (keeping the phase) instead of spiralling
 			tickAccumulator = fmod(tickAccumulator, kGameTickSeconds);
 		}
+		// A trigger_changelevel touched by the player or fired in the ticks loads its map here,
+		// outside every entity callback, and places the player before the frame is drawn
+		ChangeLevel_RunPending();
 		if (ticks > 0)
 		{
 			// Lifts and doors may have pushed the player during the ticks

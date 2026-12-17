@@ -314,6 +314,15 @@ typedef bool (*TraceHullFunc_a)(Vec3f start, Vec3f end, i32 hull, TraceInfo* out
 // placed at the box's bottom corner, so other sizes collide as that hull does.
 typedef bool (*TraceBoxFunc_a)(Vec3f start, Vec3f end, Vec3f mins, Vec3f maxs, TraceInfo* out);
 
+// Level changes, as GoldSrc's changelevel: loads maps/<map>.bsp and keeps the player where it
+// stands relative to the info_landmark whose targetname is landmark (in both maps), with its
+// view, velocity and crouch. Without a landmark, or one missing from either map, the player
+// starts at info_player_start. The change is queued and happens at the end of the frame's game
+// ticks, so it is safe to ask from a think, touch or use callback; entity handles of the old
+// map are stale afterwards. False when no map is loaded, map is empty or not found, or another
+// change is already waiting. The game hears of the change through Game_LevelChanged.
+typedef bool (*ChangeLevelFunc_a)(const char* map, const char* landmark);
+
 struct EngineAPI
 {
     PrintFunc_a Print_a;
@@ -387,6 +396,8 @@ struct EngineAPI
     TraceLineFunc_a TraceLine_a;
     TraceHullFunc_a TraceHull_a;
     TraceBoxFunc_a TraceBox_a;
+
+    ChangeLevelFunc_a ChangeLevel_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
@@ -394,8 +405,9 @@ struct EngineAPI
 // Branches that each bump it must not merge onto the same number: the one merged second takes
 // the next value, or two different layouts would pass the check under one version.
 // 7 added the entities on one branch and the traces (PointContents_a .. TraceBox_a) on another;
-// 8 has both; 9 names the entity a trace hit (TraceInfo::hitEntity).
-constexpr u32 ENGINE_API_VERSION = 9;
+// 8 has both; 9 names the entity a trace hit (TraceInfo::hitEntity); 10 adds level changes
+// (ChangeLevel_a and the optional Game_LevelChanged export).
+constexpr u32 ENGINE_API_VERSION = 10;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this
@@ -414,6 +426,10 @@ typedef bool (*GameInitFunc)(EngineAPI*);     // "Game_Init": once after load, f
 typedef void (*GameUpdateFunc)(float);        // "Game_Update": game logic, 0..N times per frame at a fixed dt
 typedef void (*GameRenderFunc)(float);        // "Game_Render": once per frame, alpha = fraction of a tick since the last update
 typedef void (*GameShutdownFunc)();           // "Game_Shutdown": before the dll is unloaded
+// "Game_LevelChanged", optional: after a level change (trigger_changelevel, changelevel,
+// ChangeLevel_a) loaded the new map and placed the player, before the first game tick there.
+// landmark is the one the player arrived by, "" when it started at info_player_start.
+typedef void (*GameLevelChangedFunc)(const char* previousMap, const char* map, const char* landmark);
 
 extern EngineAPI* api;
 

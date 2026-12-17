@@ -71,6 +71,9 @@ void Map_Unload();
 // nullptr when no map is loaded
 const MapData* Map_GetCurrent();
 
+// The map name in "maps/foo.bsp", "foo.bsp" or "foo": "foo"
+std::string Map_BaseName(const char* name);
+
 // Brightness of every light style (index 0..255) at a time in seconds, as the factor the
 // lightmap of that style is scaled by: about 1 for normal ('m'), 0 for dark ('a'). The style
 // patterns animate at 10 letters per second; the unused-slot marker (255) is 0.

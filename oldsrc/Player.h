@@ -35,6 +35,13 @@ void Player_UpdateEye();
 // True while a map is loaded and noclip is off: the camera then belongs to the player
 bool Player_IsWalking();
 
+// A level change (ChangeLevel.cpp) carries the player over, as GoldSrc's landmark transition
+// does. Before the old map goes: remembers the player's state (velocity, crouching, view angles;
+// in noclip only the view) and gives the centre of its box (in noclip, where the box would be
+// under the eye). After the new map loaded: the player goes on from that state at origin.
+void Player_SaveForLevelChange(float outOrigin[3]);
+void Player_RestoreAfterLevelChange(const float origin[3]);
+
 // A brush entity (solid, where it is now, owner its entity handle) has just moved by move and
 // turned by amove about its origin: a walking player standing on it rides along, one it moved
 // into is pushed out, both carried round by the turn as well (and the view turned by its yaw).

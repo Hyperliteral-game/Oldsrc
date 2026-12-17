@@ -98,6 +98,9 @@
     <ClCompile Include="Camera.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
+    <ClCompile Include="ChangeLevel.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
     <ClCompile Include="Entity.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
@@ -224,6 +227,9 @@
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Camera.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="ChangeLevel.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
     <ClInclude Include="Entity.h">

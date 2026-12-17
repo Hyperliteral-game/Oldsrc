@@ -25,3 +25,6 @@ void GameHost_Render(float alpha);
 
 // Shuts down and unloads the game and deletes its copy.
 void GameHost_Stop();
+
+// Tells the game a level change happened (its Game_LevelChanged export, if it has one).
+void GameHost_LevelChanged(const char* previousMap, const char* map, const char* landmark);

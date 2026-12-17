@@ -23,6 +23,7 @@ namespace
 		GameUpdateFunc update = nullptr;
 		GameRenderFunc render = nullptr;
 		GameShutdownFunc shutdown = nullptr;
+		GameLevelChangedFunc levelChanged = nullptr; // optional export
 	};
 
 	constexpr double kPollInterval = 0.5;
@@ -287,6 +288,7 @@ namespace
 			return false;
 		}
 
+		module.levelChanged = reinterpret_cast<GameLevelChangedFunc>(GetProcAddress(dll, "Game_LevelChanged"));
 		module.dll = dll;
 		module.path = dllPath;
 		return true;
@@ -475,6 +477,14 @@ void GameHost_Render(float alpha)
 	if (g_game.dll)
 	{
 		g_game.render(alpha);
+	}
+}
+
+void GameHost_LevelChanged(const char* previousMap, const char* map, const char* landmark)
+{
+	if (g_game.dll && g_game.levelChanged)
+	{
+		g_game.levelChanged(previousMap ? previousMap : "", map ? map : "", landmark ? landmark : "");
 	}
 }
 

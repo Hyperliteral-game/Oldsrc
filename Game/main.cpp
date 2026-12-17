@@ -1,6 +1,8 @@
 #include "api.h"
 #include <defines.h>
 
+#include <cstdio>
+
 EngineAPI* api = nullptr;
 
 // The sprite demo in triangle.cpp is the current game content.
@@ -48,4 +50,16 @@ extern "C" DLL_EXPORT void Game_Render(float alpha)
 extern "C" DLL_EXPORT void Game_Shutdown()
 {
 	ShutdownTriangle();
+}
+
+// Optional: the engine calls it after a level change placed the player on the new map. Entity
+// handles kept from the old map are stale now; this demo game keeps none, it only reports it.
+extern "C" DLL_EXPORT void Game_LevelChanged(const char* previousMap, const char* map, const char* landmark)
+{
+	char text[256];
+	if (landmark[0] != '\0')
+		std::snprintf(text, sizeof(text), "Game: level changed from %s to %s by landmark %s", previousMap, map, landmark);
+	else
+		std::snprintf(text, sizeof(text), "Game: level changed from %s to %s, started at info_player_start", previousMap, map);
+	api->Print_a(text, SYS_OK);
 }

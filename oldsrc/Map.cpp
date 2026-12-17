@@ -247,6 +247,11 @@ const MapData* Map_GetCurrent()
 	return g_map.get();
 }
 
+std::string Map_BaseName(const char* name)
+{
+	return MapBaseName(name ? name : "");
+}
+
 void Map_GetLightStyleValues(double time, float outValues[256])
 {
 	// GoldSrc scales lightmaps by (letter - 'a') * 22 / 256, so 'm' is slightly above 1. Styles

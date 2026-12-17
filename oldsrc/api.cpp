@@ -1,6 +1,7 @@
 #include "api.h"
 #include "AppContext.h"
 #include "Cvar.h"
+#include "ChangeLevel.h"
 #include "EntityWorld.h"
 #include "exports_log.h"
 #include "Render2D.h"
@@ -133,4 +134,6 @@ void InitializeEngineAPI()
 	eng.TraceLine_a = World_TraceLineForGame;
 	eng.TraceHull_a = World_TraceHullForGame;
 	eng.TraceBox_a = World_TraceBoxForGame;
+
+	eng.ChangeLevel_a = ChangeLevelApi_Request;
 }

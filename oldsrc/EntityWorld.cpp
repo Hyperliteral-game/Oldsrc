@@ -1,5 +1,6 @@
 #include "EntityWorld.h"
 #include "Camera.h"
+#include "ChangeLevel.h"
 #include "Console.h"
 #include "Cvar.h"
 #include "Entity.h"
@@ -398,6 +399,10 @@ void EntityWorld_Init()
 	host.releaseRender = HostReleaseRender;
 	host.pushEntities = HostPushEntities;
 	host.print = HostPrint;
+	host.changeLevel = [](const char* map, const char* landmark, const char* changeTarget, float changeDelay)
+		{
+			ChangeLevel_Request(map, landmark, changeTarget, changeDelay);
+		};
 	Entity_SetHost(host);
 	Entity_SetFgd(&g_fgd);
 
