@@ -1,5 +1,6 @@
 #include "api.h"
 
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -20,6 +21,12 @@ namespace
 	// sprite format and WAD texture can be checked without rebuilding the game
 	TextureHandle g_backgroundTexture = INVALID_HANDLE;
 	TextureHandle g_wadTexture = INVALID_HANDLE;
+
+	// A studio model the game places in the world (game_model) and turns around its up axis
+	ModelHandle g_model = INVALID_HANDLE;
+	ModelInstanceHandle g_modelInstance = INVALID_HANDLE;
+	float g_modelYaw = 0.0f;
+	constexpr float kModelTurnSpeed = 45.0f; // degrees per second
 
 	TextureHandle CreateTestTexture()
 	{
@@ -134,6 +141,71 @@ namespace
 		}
 	}
 
+	void FreeModel()
+	{
+		if (g_modelInstance != INVALID_HANDLE)
+		{
+			api->FreeModelInstance_a(g_modelInstance);
+			g_modelInstance = INVALID_HANDLE;
+		}
+		if (g_model != INVALID_HANDLE)
+		{
+			api->FreeModel_a(g_model);
+			g_model = INVALID_HANDLE;
+		}
+	}
+
+	// Plays game_model_sequence from its first frame, if the model has it
+	void ApplyModelSequence()
+	{
+		ModelInfo info = {};
+		if (g_modelInstance == INVALID_HANDLE || !api->GetModelInfo_a(g_model, &info))
+		{
+			return;
+		}
+		const i32 sequence = api->GetCvarInt_a("game_model_sequence");
+		ModelSequenceInfo sequenceInfo = {};
+		if (sequence < 0 || !api->GetModelSequenceInfo_a(g_model, static_cast<u32>(sequence), &sequenceInfo))
+		{
+			char msg[128];
+			std::snprintf(msg, sizeof(msg), "game_model_sequence: the model has sequences 0 to %u", info.sequenceCount - 1);
+			GamePrint(msg, SYS_WARNING);
+			return;
+		}
+		api->SetModelInstanceSequence_a(g_modelInstance, sequence, 0.0f, 1.0f);
+	}
+
+	// Loads game_model and puts it at game_model_origin, or removes it when the cvar is empty
+	void LoadModel()
+	{
+		FreeModel();
+		char path[260] = {};
+		api->GetCvarString_a("game_model", path, sizeof(path));
+		if (path[0] == '\0')
+		{
+			return;
+		}
+		g_model = api->LoadModel_a(path);
+		if (g_model == INVALID_HANDLE)
+		{
+			return; // The engine logged why
+		}
+		const f32 origin[3] = {};
+		const f32 angles[3] = { 0.0f, g_modelYaw, 0.0f };
+		g_modelInstance = api->SpawnModelInstance_a(g_model, origin, angles);
+		ApplyModelSequence();
+	}
+
+	void OnModelChanged(const char*, const char*, void*)
+	{
+		LoadModel();
+	}
+
+	void OnModelSequenceChanged(const char*, const char*, void*)
+	{
+		ApplyModelSequence();
+	}
+
 	void OnSpriteChanged(const char*, const char*, void*)
 	{
 		LoadSprite();
@@ -160,6 +232,11 @@ bool InitTriangle()
 	api->RegisterCvar_a("game_wadtexture", "", CVAR_NONE,
 		"\"<wad file> <texture>\" (or just \"<texture>\" from the mounted WADs) drawn at full, 1/2, 1/4 and 1/8 size (mip 0 to 3)",
 		OnWadTextureChanged, nullptr);
+	api->RegisterCvar_a("game_model", "", CVAR_NONE,
+		"Studio model the game places at game_model_origin and turns, e.g. models/oldsrc_test.mdl (empty = none)",
+		OnModelChanged, nullptr);
+	api->RegisterCvar_a("game_model_origin", "0 0 0", CVAR_NONE, "Where game_model stands: \"x y z\"", nullptr, nullptr);
+	api->RegisterCvar_a("game_model_sequence", "0", CVAR_NONE, "Sequence game_model plays", OnModelSequenceChanged, nullptr);
 
 	if (!LoadSprite())
 	{
@@ -167,6 +244,7 @@ bool InitTriangle()
 		return false;
 	}
 	LoadWadTexture();
+	LoadModel();
 
 	return true;
 }
@@ -184,6 +262,17 @@ void UpdateTriangle(float dt)
 			g_currentFrame = (g_currentFrame + 1u) % g_frameCount;
 			interval = api->GetSpriteFrameInterval_a(g_sprite, g_currentFrame);
 		}
+	}
+
+	if (g_modelInstance != INVALID_HANDLE)
+	{
+		g_modelYaw = std::fmod(g_modelYaw + kModelTurnSpeed * dt, 360.0f);
+		char value[128] = {};
+		api->GetCvarString_a("game_model_origin", value, sizeof(value));
+		f32 origin[3] = {};
+		sscanf_s(value, "%f %f %f", &origin[0], &origin[1], &origin[2]);
+		const f32 angles[3] = { 0.0f, g_modelYaw, 0.0f };
+		api->SetModelInstanceTransform_a(g_modelInstance, origin, angles, 1.0f);
 	}
 }
 
@@ -244,6 +333,7 @@ void RenderTriangle(float alpha)
 void ShutdownTriangle()
 {
 	FreeSprite();
+	FreeModel();
 	if (g_backgroundTexture != INVALID_HANDLE)
 	{
 		api->FreeTexture_a(g_backgroundTexture);

@@ -62,6 +62,12 @@
     <ClCompile Include="GameModule.cpp">
       <Filter>Sources\Api</Filter>
     </ClCompile>
+    <ClCompile Include="BspGS.cpp">
+      <Filter>Sources\formats</Filter>
+    </ClCompile>
+    <ClCompile Include="MdlGS.cpp">
+      <Filter>Sources\formats</Filter>
+    </ClCompile>
     <ClCompile Include="WadGS.cpp">
       <Filter>Sources\formats</Filter>
     </ClCompile>
@@ -81,6 +87,21 @@
       <Filter>Sources\Common</Filter>
     </ClCompile>
     <ClCompile Include="Render2D.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="Camera.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="Map.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="MapRender.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="StudioModel.cpp">
+      <Filter>Sources\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="Tga.cpp">
       <Filter>Sources\Common</Filter>
     </ClCompile>
     <ClCompile Include="Screenshot.cpp">
@@ -115,6 +136,12 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="BspGS.h">
+      <Filter>Sources\formats</Filter>
+    </ClInclude>
+    <ClInclude Include="MdlGS.h">
+      <Filter>Sources\formats</Filter>
+    </ClInclude>
     <ClInclude Include="WadGS.h">
       <Filter>Sources\formats</Filter>
     </ClInclude>
@@ -160,6 +187,21 @@
     <ClInclude Include="Render2D.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
+    <ClInclude Include="Camera.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Map.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="MapRender.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="StudioModel.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Tga.h">
+      <Filter>Sources\Common</Filter>
+    </ClInclude>
     <ClInclude Include="Screenshot.h">
       <Filter>Sources\Common</Filter>
     </ClInclude>
@@ -171,10 +213,28 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <FxCompile Include="StudioPS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
+    <FxCompile Include="StudioVS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
+    <FxCompile Include="WorldPS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
+    <FxCompile Include="WorldVS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
     <FxCompile Include="SpritePS.hlsl">
       <Filter>Sources\Common</Filter>
     </FxCompile>
     <FxCompile Include="SpriteVS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
+    <FxCompile Include="SkyPS.hlsl">
+      <Filter>Sources\Common</Filter>
+    </FxCompile>
+    <FxCompile Include="SkyVS.hlsl">
       <Filter>Sources\Common</Filter>
     </FxCompile>
   </ItemGroup>

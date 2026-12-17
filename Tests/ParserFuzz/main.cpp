@@ -1,6 +1,6 @@
-// Robustness test for the WAD3 and SPR parsers (oldsrc/WadGS.cpp, oldsrc/SprGS.cpp). WADs go
-// through Wad3_ReadDirectory / Wad3_ReadTexture, the same code the engine's WAD manager runs on
-// files on disk, with every read handed an exactly sized buffer.
+// Robustness test for the WAD3, SPR and TGA parsers (oldsrc/WadGS.cpp, oldsrc/SprGS.cpp,
+// oldsrc/Tga.cpp). WADs go through Wad3_ReadDirectory / Wad3_ReadTexture, the same code the
+// engine's WAD manager runs on files on disk, with every read handed an exactly sized buffer.
 //
 // Builds the same synthetic files as tools/make_test_assets.py in memory, checks that they parse
 // to the expected images, then feeds the parsers every truncation of them, random byte changes
@@ -14,6 +14,7 @@
 // Exit code 0 = every check passed.
 
 #include "SprGS.h"
+#include "Tga.h"
 #include "WadGS.h"
 
 #include <algorithm>
@@ -765,6 +766,209 @@ namespace
 			++runs;
 		}
 	}
+	// ---------------------------------------------------------------------------------------
+	// TGA: the layouts skyboxes come in, then the same truncation, byte change and hostile
+	// header checks as the other parsers
+	// ---------------------------------------------------------------------------------------
+
+	struct TgaCase
+	{
+		std::string name;
+		Bytes data;
+		TgaImage expected;
+	};
+
+	// A 13x7 image (odd sizes, so rows and columns cannot be confused) with runs of equal pixels
+	// for the run-length encoder and a distinct alpha per pixel
+	TgaImage TgaReference()
+	{
+		TgaImage image;
+		image.width = 13;
+		image.height = 7;
+		image.rgba.resize(image.width * image.height * 4);
+		for (uint32_t y = 0; y < image.height; ++y)
+		{
+			for (uint32_t x = 0; x < image.width; ++x)
+			{
+				uint8_t* p = image.rgba.data() + (y * image.width + x) * 4;
+				p[0] = static_cast<uint8_t>(x < 6 ? 200 : x * 17);
+				p[1] = static_cast<uint8_t>(y * 31);
+				p[2] = static_cast<uint8_t>(x < 6 ? 10 : 90 + y);
+				p[3] = static_cast<uint8_t>(40 + x * 9 + y);
+			}
+		}
+		return image;
+	}
+
+	// Writes reference as a TGA: 24 or 32 bits, rows bottom-up or top-down, columns
+	// right-to-left if asked, plain or run-length encoded (packets cross scanlines)
+	Bytes BuildTga(const TgaImage& image, int bits, bool topDown, bool rightToLeft, bool rle, const Bytes& id = {})
+	{
+		Bytes out;
+		Put<uint8_t>(out, static_cast<uint8_t>(id.size()));
+		Put<uint8_t>(out, 0);
+		Put<uint8_t>(out, rle ? 10 : 2);
+		for (int i = 0; i < 5; ++i)
+			Put<uint8_t>(out, 0);
+		Put<uint16_t>(out, 0);
+		Put<uint16_t>(out, 0);
+		Put<uint16_t>(out, static_cast<uint16_t>(image.width));
+		Put<uint16_t>(out, static_cast<uint16_t>(image.height));
+		Put<uint8_t>(out, static_cast<uint8_t>(bits));
+		Put<uint8_t>(out, static_cast<uint8_t>((bits == 32 ? 8 : 0) | (rightToLeft ? 0x10 : 0) | (topDown ? 0x20 : 0)));
+		out.insert(out.end(), id.begin(), id.end());
+
+		std::vector<Bytes> pixels;
+		for (uint32_t row = 0; row < image.height; ++row)
+		{
+			const uint32_t y = topDown ? row : image.height - 1 - row;
+			for (uint32_t column = 0; column < image.width; ++column)
+			{
+				const uint32_t x = rightToLeft ? image.width - 1 - column : column;
+				const uint8_t* p = image.rgba.data() + (y * image.width + x) * 4;
+				Bytes pixel = { p[2], p[1], p[0] };
+				if (bits == 32)
+					pixel.push_back(p[3]);
+				pixels.push_back(pixel);
+			}
+		}
+		if (!rle)
+		{
+			for (const Bytes& pixel : pixels)
+				out.insert(out.end(), pixel.begin(), pixel.end());
+			return out;
+		}
+		size_t i = 0;
+		while (i < pixels.size())
+		{
+			size_t run = 1;
+			while (i + run < pixels.size() && run < 128 && pixels[i + run] == pixels[i])
+				++run;
+			if (run > 1)
+			{
+				Put<uint8_t>(out, static_cast<uint8_t>(0x80 | (run - 1)));
+				out.insert(out.end(), pixels[i].begin(), pixels[i].end());
+				i += run;
+				continue;
+			}
+			size_t raw = 1;
+			while (i + raw < pixels.size() && raw < 128 && pixels[i + raw] != pixels[i + raw - 1])
+				++raw;
+			Put<uint8_t>(out, static_cast<uint8_t>(raw - 1));
+			for (size_t k = 0; k < raw; ++k)
+				out.insert(out.end(), pixels[i + k].begin(), pixels[i + k].end());
+			i += raw;
+		}
+		return out;
+	}
+
+	bool ParseTga(const Bytes& data, const std::string& what, TgaImage* outImage = nullptr)
+	{
+		try
+		{
+			TgaImage image;
+			if (!Tga_Decode(data.data(), data.size(), image))
+			{
+				return false;
+			}
+			if (image.width == 0 || image.height == 0 || image.width > TGA_MAX_SIZE || image.height > TGA_MAX_SIZE ||
+				image.rgba.size() != static_cast<size_t>(image.width) * image.height * 4)
+			{
+				Fail(what + ": TGA sizes disagree with the pixel data");
+			}
+			if (outImage)
+			{
+				*outImage = std::move(image);
+			}
+			return true;
+		}
+		catch (const std::exception& e)
+		{
+			Fail(what + ": TGA threw " + e.what());
+			return false;
+		}
+	}
+
+	size_t TgaTests(std::mt19937& rng)
+	{
+		const TgaImage reference = TgaReference();
+		TgaImage opaque = reference;
+		for (size_t i = 3; i < opaque.rgba.size(); i += 4)
+			opaque.rgba[i] = 255;
+
+		std::vector<TgaCase> cases;
+		cases.push_back({ "24-bit bottom-up", BuildTga(reference, 24, false, false, false), opaque });
+		cases.push_back({ "32-bit top-down", BuildTga(reference, 32, true, false, false), reference });
+		cases.push_back({ "24-bit RLE bottom-up", BuildTga(reference, 24, false, false, true), opaque });
+		cases.push_back({ "32-bit RLE top-down right-to-left", BuildTga(reference, 32, true, true, true, { 'i', 'd' }), reference });
+
+		size_t runs = 0;
+		for (const TgaCase& test : cases)
+		{
+			TgaImage image;
+			if (!ParseTga(test.data, test.name, &image) || image.width != test.expected.width ||
+				image.height != test.expected.height || image.rgba != test.expected.rgba)
+			{
+				Fail("TGA " + test.name + ": not decoded to the expected image");
+			}
+			++runs;
+
+			// Every byte of these files is pixel data or header, so no shorter version may parse
+			size_t accepted = 0;
+			for (size_t length = 0; length < test.data.size(); ++length)
+			{
+				const Bytes cut(test.data.begin(), test.data.begin() + length);
+				accepted += ParseTga(cut, "TGA " + test.name + " cut to " + std::to_string(length)) ? 1 : 0;
+				++runs;
+			}
+			if (accepted != 0)
+			{
+				Fail("TGA " + test.name + ": " + std::to_string(accepted) + " truncated versions were accepted");
+			}
+
+			std::uniform_int_distribution<size_t> position(0, test.data.size() - 1);
+			std::uniform_int_distribution<int> byte(0, 255);
+			for (int i = 0; i < 4000; ++i)
+			{
+				Bytes changed = test.data;
+				for (int c = 0; c < 1 + (i % 8); ++c)
+					changed[position(rng)] = static_cast<uint8_t>(byte(rng));
+				ParseTga(changed, "TGA " + test.name + " byte change #" + std::to_string(i));
+				++runs;
+			}
+		}
+
+		// Header fields at their extremes: id length, colour map type and length, image type,
+		// width, height, bits per pixel and descriptor
+		const size_t fields[] = { 0, 1, 2, 5, 7, 12, 14, 16, 17 };
+		for (const TgaCase& test : cases)
+		{
+			for (size_t field : fields)
+			{
+				for (uint16_t value : { uint16_t(0), uint16_t(1), uint16_t(0x7F), uint16_t(0xFF), uint16_t(0x1000), uint16_t(0x1001), uint16_t(0xFFFF) })
+				{
+					Bytes data = test.data;
+					if (field == 5 || field == 12 || field == 14)
+						std::memcpy(data.data() + field, &value, sizeof(value));
+					else
+						data[field] = static_cast<uint8_t>(value);
+					ParseTga(data, "TGA " + test.name + " field @" + std::to_string(field) + " = " + std::to_string(value));
+					++runs;
+				}
+			}
+		}
+
+		// A 4096x4096 RLE header over a few bytes must be refused before anything is allocated
+		Bytes huge = BuildTga(reference, 32, false, false, true);
+		const uint16_t side = 4096;
+		std::memcpy(huge.data() + 12, &side, sizeof(side));
+		std::memcpy(huge.data() + 14, &side, sizeof(side));
+		if (ParseTga(huge, "TGA huge header"))
+		{
+			Fail("TGA: a 4096x4096 header over a small file was accepted");
+		}
+		return runs + 1;
+	}
 }
 
 int main(int argc, char** argv)
@@ -841,10 +1045,13 @@ int main(int argc, char** argv)
 	DuplicateNames(brick, fence);
 	printf("Duplicate lump names: failures so far: %d\n", g_failures);
 
+	const size_t tgaRuns = TgaTests(rng);
+	printf("TGA: %zu inputs (4 layouts, truncations, byte changes, header extremes), failures so far: %d\n", tgaRuns, g_failures);
+
 	// The valid files must still parse after all of the above (no hidden state in the parsers)
 	CheckValidFiles(files, brick, fence, expectedSprites);
 
-	const size_t total = files.size() + truncationRuns + changeRuns + garbageRuns + hostileRuns;
+	const size_t total = files.size() + truncationRuns + changeRuns + garbageRuns + hostileRuns + tgaRuns;
 	printf("%s: %zu parser inputs, %d failures\n", g_failures == 0 ? "PASSED" : "FAILED", total, g_failures);
 	return g_failures == 0 ? 0 : 1;
 }

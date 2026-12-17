@@ -156,6 +156,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="api.cpp" />
+    <ClCompile Include="BspGS.cpp" />
+    <ClCompile Include="Camera.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Cvar.cpp" />
     <ClCompile Include="FileSystem.cpp" />
@@ -164,14 +166,19 @@
     <ClCompile Include="KeyNames.cpp" />
     <ClCompile Include="Log.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Map.cpp" />
+    <ClCompile Include="MapRender.cpp" />
+    <ClCompile Include="MdlGS.cpp" />
     <ClCompile Include="Render2D.cpp" />
     <ClCompile Include="Screenshot.cpp" />
+    <ClCompile Include="StudioModel.cpp" />
     <ClCompile Include="exports_log.cpp" />
     <ClCompile Include="FrameTiming.cpp" />
     <ClCompile Include="GameModule.cpp" />
     <ClCompile Include="SprGS.cpp" />
     <ClCompile Include="SprGSBlend.cpp" />
     <ClCompile Include="Texture.cpp" />
+    <ClCompile Include="Tga.cpp" />
     <ClCompile Include="WadGS.cpp" />
     <ClCompile Include="WadManager.cpp" />
     <ClCompile Include="Utils.cpp" />
@@ -185,6 +192,8 @@
   <ItemGroup>
     <ClInclude Include="..\shared\api.h" />
     <ClInclude Include="AppContext.h" />
+    <ClInclude Include="BspGS.h" />
+    <ClInclude Include="Camera.h" />
     <ClInclude Include="Console.h" />
     <ClInclude Include="Cvar.h" />
     <ClInclude Include="exports_log.h" />
@@ -195,10 +204,15 @@
     <ClInclude Include="Input.h" />
     <ClInclude Include="KeyNames.h" />
     <ClInclude Include="Log.h" />
+    <ClInclude Include="Map.h" />
+    <ClInclude Include="MapRender.h" />
+    <ClInclude Include="MdlGS.h" />
     <ClInclude Include="Render2D.h" />
     <ClInclude Include="Screenshot.h" />
     <ClInclude Include="SprGS.h" />
+    <ClInclude Include="StudioModel.h" />
     <ClInclude Include="Texture.h" />
+    <ClInclude Include="Tga.h" />
     <ClInclude Include="WadGS.h" />
     <ClInclude Include="WadManager.h" />
   </ItemGroup>
@@ -207,6 +221,24 @@
       <ShaderType>Pixel</ShaderType>
     </FxCompile>
     <FxCompile Include="SpriteVS.hlsl">
+      <ShaderType>Vertex</ShaderType>
+    </FxCompile>
+    <FxCompile Include="SkyPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="SkyVS.hlsl">
+      <ShaderType>Vertex</ShaderType>
+    </FxCompile>
+    <FxCompile Include="StudioPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="StudioVS.hlsl">
+      <ShaderType>Vertex</ShaderType>
+    </FxCompile>
+    <FxCompile Include="WorldPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="WorldVS.hlsl">
       <ShaderType>Vertex</ShaderType>
     </FxCompile>
   </ItemGroup>

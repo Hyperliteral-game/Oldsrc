@@ -6,8 +6,8 @@ class Console;
 
 // Keeps every WAD that was opened, by full path, so each file is read and its directory parsed
 // only once. The lump directory is kept in a hash map (lower-case name -> lump); lumps are read
-// on demand. Mounted WADs form an ordered search list for textures (maps add theirs later;
-// for now "wad_add <file>").
+// on demand. Mounted WADs form an ordered search list for textures: the ones a map names in
+// its "wad" key, and any added with "wad_add <file>".
 //
 // Lump reads re-open the file instead of keeping a handle: textures are only read while
 // loading, the extra open is cheap there, and no WAD stays locked while a WAD tool edits it.
@@ -16,6 +16,12 @@ class Console;
 // Opens path (through the file system) if needed and appends it to the search list.
 // True if it is mounted, including when it already was.
 bool Wad_Mount(const char* path);
+
+// Takes one WAD out of the search list (it stays cached). False if it was not mounted.
+bool Wad_Unmount(const char* path);
+
+// True if path names a WAD in the search list
+bool Wad_IsMounted(const char* path);
 
 // Empties the search list. Opened WADs stay cached for the next mount.
 void Wad_UnmountAll();

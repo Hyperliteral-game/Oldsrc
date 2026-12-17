@@ -93,11 +93,13 @@
     <ClCompile Include="main.cpp" />
     <!-- The engine's parser sources themselves, so the test covers exactly what ships -->
     <ClCompile Include="..\..\oldsrc\SprGS.cpp" />
+    <ClCompile Include="..\..\oldsrc\Tga.cpp" />
     <ClCompile Include="..\..\oldsrc\WadGS.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\oldsrc\IndexedTexture.h" />
     <ClInclude Include="..\..\oldsrc\SprGS.h" />
+    <ClInclude Include="..\..\oldsrc\Tga.h" />
     <ClInclude Include="..\..\oldsrc\WadGS.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
