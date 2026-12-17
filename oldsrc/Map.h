@@ -64,7 +64,8 @@ void Map_RegisterCommands(Console& console);
 
 // Loads maps/<name>.bsp through the file system, spawns its entities, mounts the WADs its
 // worldspawn names, builds the renderer's data and puts the camera at info_player_start. A map
-// that is missing or does not parse leaves the current one running.
+// that is missing or does not parse leaves the current one running; one whose renderer data
+// cannot be built fails after the current one was unloaded, leaving no map.
 bool Map_Load(const char* name);
 void Map_Unload();
 

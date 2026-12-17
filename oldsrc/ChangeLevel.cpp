@@ -117,7 +117,14 @@ void ChangeLevel_RunPending()
 	Log_Printf(LogLevel::Info, "Changing level: %s -> %s", change.fromMap.c_str(), change.map.c_str());
 	if (!Map_Load(change.map.c_str()))
 	{
-		// Map_Load logged why; a map that did not parse leaves the old one running
+		// Map_Load logged why. A map that did not parse leaves the old one running, but one whose
+		// renderer data could not be built fails after the old map was unloaded: the game has to
+		// hear that its map and every entity handle are gone.
+		if (!Map_GetCurrent())
+		{
+			Log_Printf(LogLevel::Error, "changelevel: %s was unloaded and %s could not be loaded; no map is loaded", change.fromMap.c_str(), change.map.c_str());
+			GameHost_LevelChanged(change.fromMap.c_str(), "", "");
+		}
 		return;
 	}
 

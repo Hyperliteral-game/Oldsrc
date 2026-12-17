@@ -57,7 +57,9 @@ extern "C" DLL_EXPORT void Game_Shutdown()
 extern "C" DLL_EXPORT void Game_LevelChanged(const char* previousMap, const char* map, const char* landmark)
 {
 	char text[256];
-	if (landmark[0] != '\0')
+	if (map[0] == '\0')
+		std::snprintf(text, sizeof(text), "Game: left %s, but the next map could not be loaded", previousMap);
+	else if (landmark[0] != '\0')
 		std::snprintf(text, sizeof(text), "Game: level changed from %s to %s by landmark %s", previousMap, map, landmark);
 	else
 		std::snprintf(text, sizeof(text), "Game: level changed from %s to %s, started at info_player_start", previousMap, map);

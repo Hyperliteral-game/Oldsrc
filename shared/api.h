@@ -469,7 +469,8 @@ typedef void (*GameRenderFunc)(float);        // "Game_Render": once per frame, 
 typedef void (*GameShutdownFunc)();           // "Game_Shutdown": before the dll is unloaded
 // "Game_LevelChanged", optional: after a level change (trigger_changelevel, changelevel,
 // ChangeLevel_a) loaded the new map and placed the player, before the first game tick there.
-// landmark is the one the player arrived by, "" when it started at info_player_start.
+// landmark is the one the player arrived by, "" when it started at info_player_start. map is ""
+// when the new map failed after the old one was already unloaded: no map is loaded then.
 typedef void (*GameLevelChangedFunc)(const char* previousMap, const char* map, const char* landmark);
 
 extern EngineAPI* api;
