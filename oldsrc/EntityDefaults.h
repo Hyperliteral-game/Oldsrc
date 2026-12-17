@@ -14,7 +14,9 @@ struct EntitySequenceInfo;
 // floor, pick and loop an idle, scripted_sequence) is in EntityMonsters.cpp.
 
 // The entry for classname (case-insensitive): game.dll's, else the built-in one. False when there is none.
-bool EntityDefaults_Find(const char* classname, EntityClassDefaults& outDefaults);
+// With the model the entity has, a built-in box that depends on it is the one for that model
+// (monster_generic's).
+bool EntityDefaults_Find(const char* classname, EntityClassDefaults& outDefaults, const char* model = nullptr);
 // game.dll's entry for classname, replacing the built-in one; nullptr removes it. False for an empty name.
 bool EntityDefaults_SetGame(const char* classname, const EntityClassDefaults* defaults);
 // Before game.dll unloads: its entries go, the built-in ones apply again

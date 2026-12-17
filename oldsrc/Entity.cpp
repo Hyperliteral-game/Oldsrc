@@ -387,7 +387,8 @@ namespace
 	void ApplyClassDefaults(Entity& entity)
 	{
 		EntityClassDefaults defaults;
-		if (!EntityDefaults_Find(entity.classname.c_str(), defaults))
+		const std::string* model = Entity_FindKey(entity, "model");
+		if (!EntityDefaults_Find(entity.classname.c_str(), defaults, model ? model->c_str() : nullptr))
 		{
 			return;
 		}

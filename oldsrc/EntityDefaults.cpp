@@ -22,6 +22,7 @@ namespace
 
 	// The boxes Half-Life's classes use
 	constexpr Box kHumanHull = { { -16, -16, 0 }, { 16, 16, 72 } }; // VEC_HUMAN_HULL_MIN/MAX
+	constexpr Box kHull = { { -16, -16, -36 }, { 16, 16, 36 } }; // VEC_HULL_MIN/MAX, around the origin
 	constexpr Box kLargeHull = { { -32, -32, 0 }, { 32, 32, 64 } };
 	constexpr Box kCrabHull = { { -12, -12, 0 }, { 12, 12, 24 } };
 	constexpr Box kHoundeyeHull = { { -16, -16, 0 }, { 16, 16, 36 } };
@@ -93,8 +94,9 @@ namespace
 		{ "monster_turret", "models/turret.mdl", kFloating },
 		{ "monster_zombie", "models/zombie.mdl", kMonster, &kHumanHull },
 		// Models chosen by the mapper: monster_generic acts as a monster with an idle,
-		// monster_furniture only plays its first sequence
-		{ "monster_generic", nullptr, kMonster, &kHumanHull },
+		// monster_furniture only plays its first sequence. monster_generic's box depends on that
+		// model (kModelBoxes).
+		{ "monster_generic", nullptr, kMonster, &kHull },
 		{ "monster_furniture", nullptr, kMonster, nullptr, 0, nullptr, -1, 0 },
 		// Corpses: the "pose" key picks the sequence, in the order of the game's m_szPoses
 		{ "monster_scientist_dead", "models/scientist.mdl", kCorpse | ENTITY_DEFAULTS_SCIENTIST_SKIN, nullptr, kScientistHeads,
@@ -149,6 +151,19 @@ namespace
 		// Flies (MOVETYPE_FLY) where the mapper put it, on a wall or under water
 		{ "item_airtank", "models/w_oxygen.mdl", kFloatingItem, &kAirtankHull },
 		{ "item_sodacan", "models/can.mdl", kItem },
+	};
+
+	// A box that replaces a built-in row's for one model the map gives: CGenericMonster uses the
+	// human hull for models/player.mdl only, VEC_HULL for every other model
+	struct ModelBox
+	{
+		const char* classname;
+		const char* model;
+		const Box* box;
+	};
+
+	const ModelBox kModelBoxes[] = {
+		{ "monster_generic", "models/player.mdl", &kHumanHull },
 	};
 
 	std::string ToLower(const char* text)
@@ -207,7 +222,7 @@ namespace
 	std::map<std::string, EntityClassDefaults> g_gameDefaults;
 }
 
-bool EntityDefaults_Find(const char* classname, EntityClassDefaults& outDefaults)
+bool EntityDefaults_Find(const char* classname, EntityClassDefaults& outDefaults, const char* model)
 {
 	const std::string lower = ToLower(classname);
 	if (lower.empty())
@@ -227,6 +242,18 @@ bool EntityDefaults_Find(const char* classname, EntityClassDefaults& outDefaults
 		return false;
 	}
 	outDefaults = builtIn->second;
+	if (model && (outDefaults.flags & ENTITY_DEFAULTS_SIZE))
+	{
+		const std::string lowerModel = ToLower(model);
+		for (const ModelBox& row : kModelBoxes)
+		{
+			if (lower == row.classname && lowerModel == row.model)
+			{
+				outDefaults.mins = { row.box->mins[0], row.box->mins[1], row.box->mins[2] };
+				outDefaults.maxs = { row.box->maxs[0], row.box->maxs[1], row.box->maxs[2] };
+			}
+		}
+	}
 	return true;
 }
 

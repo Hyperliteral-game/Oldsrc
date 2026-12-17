@@ -1076,6 +1076,9 @@ namespace
 		Check(tripmine && tripmine->body == 3 && tripmine->sequence == 8, "the tripmine's body and sequence");
 		Entity* generic = Spawn({ { "classname", "monster_generic" }, { "model", "models/one_idle.mdl" } });
 		Check(generic && generic->model == "models/one_idle.mdl" && (generic->flags & FL_MONSTER), "monster_generic uses its model key");
+		Check(generic && Near(generic->mins[2], -36) && Near(generic->maxs[2], 36), "and VEC_HULL around its origin");
+		Entity* player = Spawn({ { "classname", "monster_generic" }, { "model", "models/Player.mdl" } });
+		Check(player && Near(player->mins[2], 0) && Near(player->maxs[2], 72), "but the human hull with the player model");
 		Entity* unknown = Spawn({ { "classname", "monster_made_up" } });
 		Check(unknown && unknown->model.empty() && unknown->classDefaults == 0 && !Entity_HasClass("monster_made_up"),
 			"an unknown classname stays as it is");
