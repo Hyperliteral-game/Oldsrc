@@ -1059,6 +1059,10 @@ namespace
 		Check(battery && battery->framerate == 0.0f, "items are not animated");
 		Entity* corpse = Spawn({ { "classname", "monster_barney_dead" }, { "framerate", "2" } });
 		Check(corpse && corpse->framerate == 0.0f && (corpse->flags & FL_MONSTER), "a corpse holds its pose, whatever the map's framerate");
+		Entity* airtank = Spawn({ { "classname", "item_airtank" }, { "origin", "0 0 100" } });
+		Check(airtank && airtank->movetype == MOVETYPE_NONE && Near(airtank->maxs[2], 36), "item_airtank stays where it is put, with its own box");
+		Entity* suit = Spawn({ { "classname", "monster_hevsuit_dead" }, { "body", "0" } });
+		Check(suit && suit->body == 1, "the HEV corpse wears body 1");
 		Entity* tripmine = Spawn({ { "classname", "weapon_tripmine" } });
 		Check(tripmine && tripmine->body == 3 && tripmine->sequence == 8, "the tripmine's body and sequence");
 		Entity* generic = Spawn({ { "classname", "monster_generic" }, { "model", "models/one_idle.mdl" } });
