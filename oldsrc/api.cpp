@@ -3,7 +3,7 @@
 #include "Cvar.h"
 #include "exports_log.h"
 #include "Render2D.h"
-#include "Sound.h"
+#include "StudioModel.h"
 
 namespace
 {
@@ -60,6 +60,21 @@ void InitializeEngineAPI()
 	eng.GetSpriteFrameInterval_a = Render2D_GetSpriteFrameInterval;
 	eng.DrawSprite_a = Render2D_DrawSprite;
 	eng.FreeSprite_a = Render2D_FreeSprite;
+
+	/*
+	Studio models
+	*/
+	eng.LoadModel_a = Studio_LoadModelForGame;
+	eng.GetModelInfo_a = Studio_GetModelInfoForGame;
+	eng.GetModelSequenceInfo_a = Studio_GetSequenceInfoForGame;
+	eng.FreeModel_a = Studio_FreeModelForGame;
+	eng.SpawnModelInstance_a = Studio_SpawnInstanceForGame;
+	eng.SetModelInstanceTransform_a = Studio_SetInstanceTransformForGame;
+	eng.SetModelInstanceSequence_a = Studio_SetInstanceSequenceForGame;
+	eng.SetModelInstanceAppearance_a = Studio_SetInstanceAppearanceForGame;
+	eng.SetModelInstanceVisible_a = Studio_SetInstanceVisibleForGame;
+	eng.GetModelInstanceFrame_a = Studio_GetInstanceFrameForGame;
+	eng.FreeModelInstance_a = Studio_FreeInstanceForGame;
 
 	/*
 	Cvars

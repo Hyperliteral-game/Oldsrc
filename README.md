@@ -1,9 +1,11 @@
 Hello, welcome to the oldsrc repo.
 
 oldsrc is a small hobby engine in the spirit of GoldSrc, written in C++ for Windows with
-Direct3D 11, GLFW, Dear ImGui and miniaudio. It reads GoldSrc file formats (WAD3 textures,
-`.spr` sprites and `.wav` sounds so far), has a GoldSrc-style developer console, and runs the
-game code from a separate `Game.dll` that can be rebuilt and reloaded while the engine is running.
+Direct3D 11, GLFW and Dear ImGui. It reads GoldSrc file formats (WAD3 textures, `.spr`
+sprites, BSP v30 maps, which it draws with their lightmaps and visibility data, and animated
+MDL v10 studio models), has a
+GoldSrc-style developer console, and runs the game code from a
+separate `Game.dll` that can be rebuilt and reloaded while the engine is running.
 
 ![oldsrc running with the synthetic test assets: console open, an IndexAlpha sprite over the checkerboard and a '{' WAD texture with its mips](docs/screenshot.png)
 
@@ -17,18 +19,8 @@ An MSVC v143 solution in `oldsrc/` compiles every project. Each folder is a proj
 | `oldsrc/` | The engine (`oldsrc.dll`): window, D3D11 2D renderer, sound, console, cvars, file system, WAD/SPR/WAV loaders, game DLL host. Also holds `oldsrc.sln` and the third-party code in `oldsrc/vendor/` (see below). |
 | `Game/` | `Game.dll`, the game code. For now a sprite/texture demo in `triangle.cpp`. |
 | `shared/` | Headers used by all projects, most importantly `api.h` (the engine/game interface). |
-| `tools/` | `make_test_assets.py`, which writes synthetic test assets (see below). |
-| `Tests/` | `ParserFuzz`, a robustness test for the WAD and SPR parsers, and `SoundTest` for the WAV parser and the sound math. |
-
-### Third-party code
-
-Everything is in `oldsrc/vendor/`, unmodified, each under its own licence:
-
-- [GLFW](https://www.glfw.org/) (zlib licence): window and input.
-- [Dear ImGui](https://github.com/ocornut/imgui) (MIT): console and overlays.
-- [miniaudio](https://github.com/mackron/miniaudio) 0.11.26 (public domain or MIT-0, your
-  choice; the licence text is at the end of `miniaudio/miniaudio.h`): sound output. It is a
-  single header; its implementation is compiled once, in `oldsrc/Miniaudio.cpp`.
+| `tools/` | `make_test_assets.py`, `make_test_bsp.py` and `make_test_mdl.py`, which write synthetic test assets (see below). |
+| `Tests/` | `ParserFuzz`, a robustness test for the WAD, SPR and TGA parsers. |
 
 ## Building
 
@@ -100,6 +92,158 @@ Launcher.exe +game_sprite test_indexalpha.spr +game_background 1 +wad_add test.w
 
 That is the command used for the screenshot above (plus `-console` and `+r_drawfps 1`).
 
+## Maps
+
+`map <name>` loads `maps/<name>.bsp` (GoldSrc BSP version 30) through the search paths,
+`maps [filter]` lists the maps there and `disconnect` unloads the current one. The console
+closes when a map starts and the camera is put at the map's `info_player_start`, at eye
+height (28 units above it).
+
+- **Textures**: textures embedded in the BSP are used first. The others come from the WADs
+  in the worldspawn's `wad` key: only the file name is kept (the mapper's folders are
+  dropped, as GoldSrc does) and looked up through the search paths, so copy the WADs into
+  `valve/`. A texture that cannot be found is drawn as a magenta and black checker, with one
+  warning in the log. `disconnect` unmounts the map's WADs again, but not the ones added with
+  `wad_add`.
+- **Sky**: the worldspawn's `skyname` (default `desert`) names six TGA images,
+  `gfx/env/<skyname>rt.tga`, `bk`, `lf`, `ft`, `up` and `dn` (24 or 32 bits, plain or
+  run-length encoded), loaded through the search paths. They are drawn as a cube around the
+  camera before anything else, with the engine's side layout: `rt` faces +X, `lf` -X, `bk`
+  +Y, `ft` -Y, the top of every wall image is up, and the top of `up` faces -X. Faces with the
+  `sky` texture are not drawn themselves: they only write depth, so the sky shows through them
+  and hides whatever lies behind them. Missing images are drawn in a flat colour, with one
+  warning listing them.
+- **Animated textures**: `+0name` ... `+9name` are the frames of an animation, shown at 5 frames
+  per second (each frame for 0.2 s) on one clock, so every face of the animation shows the same
+  frame whichever one it names. `+aname` ... `+jname` are a second frame set: a brush entity
+  with a non-zero `frame` key shows the other set (for example a button that is switched on).
+  `-0name` ... `-9name` are random tiling variants: each face keeps one variant, picked from a
+  fixed table by its position in texture space, so large floors do not repeat. As in GoldSrc,
+  only the frames in the map's own texture list count, and they must be numbered without gaps
+  (frames after a gap are left out, with a warning).
+- **Gamma**: `gamma` (default 2.5, 1.8 to 3), `brightness` (0 to 2, default 0), `texgamma`
+  (2.0) and `lightgamma` (2.5) follow GoldSrc's gamma tables: textures are raised to
+  `texgamma / gamma`, lightmaps are turned into linear light with `lightgamma`, lifted in the
+  dark range by `brightness`, then put back with `1 / gamma`. They are applied in the pixel
+  shaders, so a change shows on the next frame.
+- **Lighting**: every face's lightmap goes into one atlas texture (one layer per light style
+  slot), and up to four light styles per face are added together in the pixel shader with
+  each style's current brightness. Styles 0 to 12 are the standard GoldSrc patterns (flicker,
+  pulse, candle, strobe ...), animated at 10 letters per second; `light` and `light_spot`
+  entities with a `style` of 32 or more set their style from their `pattern` key (or switch
+  it off with spawnflag 1). `lightstyle <n> [pattern]` shows or changes a style. As in
+  GoldSrc, the light is doubled and clamped (overbright), so a lightmap value of 128 shows a
+  texture at its full brightness.
+- **Visibility**: the leaf the camera is in decides, through the map's PVS, which leaves are
+  drawn; nodes and leaves outside the view are skipped as well, and faces turned away from
+  the camera are not sent to the GPU. `r_novis 1` ignores the PVS. `r_speeds 1` shows the
+  drawn faces, leaves and draw calls in the top-left corner and logs them when they change.
+- **Brush entities** (`func_wall`, `func_door` ... any entity with `"model" "*N"`) are drawn at
+  their `origin` and `angles`. `rendermode` 0 (normal) and 4 (solid) are opaque, 2 (texture)
+  blends with `renderamt` as the opacity and 5 (additive) adds the brush times `renderamt`.
+  The transparent texels of `{` textures are cut out in every mode. Translucent brushes are drawn
+  without their lightmap and after everything else, as in GoldSrc. `trigger_*` brushes are
+  not drawn.
+- `fov` (default 90) is the horizontal field of view on a 4:3 screen; wider windows keep its
+  vertical angle and see more to the sides. `r_lightmap 1` draws the lighting without textures.
+
+### Free camera
+
+While a map is loaded, or a studio model is shown without one, the camera flies freely
+(noclip): the mouse looks around (scaled by `sensitivity`) while the console is closed and the
+window has focus, and `+forward`, `+back`, `+moveleft`, `+moveright`, `+moveup` and
+`+movedown` move it at `noclip_speed` units per second. While none of them is bound to a key
+(the first start, or a `config.cfg` saved before they existed) W, S, A, D, Space and Ctrl are
+bound to them. `getpos` prints the camera's position and angles as a `setpos x y z;setang
+pitch yaw roll` line, which can be pasted back to return to the same view, for example for
+comparable screenshots.
+
+### Test map
+
+`tools/make_test_bsp.py` writes `test_box.bsp`, a closed room split into 40 leaves with a
+`func_wall`, generated lightmaps (colour gradients across every face, so their alignment is
+easy to check) and a made-up visibility table where each leaf only sees the three leaves on
+either side. The end walls are an animated lava texture (red `0`, yellow `1` and magenta `2`
+frames, plus a green `A` alternate frame), the floor uses two random tiling variants (light
+and dark tiles), a second `func_wall` with the `{fence` texture stands across the room, the
+ceiling is sky and light entities set styles 32 (flickering) and 33 (off). Every sky side has
+its own colour and its name written on it, with a white bar along the image's top edge, so
+the orientation of each side can be checked. Between the player start and the fence stand
+two `cycler`s with the test studio model (see [Studio models](#studio-models)), the second
+with skin 1, body 1 and half the frame rate, and a `monster_scientist` without a `model` key,
+which must not show. It also writes `oldsrc_test.wad`, the WAD the map names, the sky images,
+the cyclers' model files in `models/` and a manifest that `BspParseTest` compares the parser
+with:
+
+```
+python tools/make_test_bsp.py test_assets
+copy test_assets\test_box.bsp oldsrc\x64\Release\valve\maps\
+copy test_assets\oldsrc_test.wad oldsrc\x64\Release\valve\
+xcopy /s /i test_assets\gfx oldsrc\x64\Release\valve\gfx
+xcopy /s /i test_assets\models oldsrc\x64\Release\valve\models
+Launcher.exe +map test_box +r_speeds 1
+```
+
+`--wall-rendermode`, `--wall-renderamt`, `--wall-texture` (for example `{grate`, which is in
+the WAD, or `+0lava`), `--wall-frame` (1 shows the alternate frames) and `--name` write
+variants of the map for testing the brush entity render modes.
+
+## Studio models
+
+GoldSrc studio models (`.mdl`, version 10) are drawn in the 3D view. A model is loaded once
+through the search paths, together with the files GoldSrc keeps next to it: `<name>T.mdl` when
+the model has no textures of its own, and `<name>01.mdl`, `<name>02.mdl` ... for its sequence
+groups (or the file name the group stores). Each placed copy (an instance) has its own
+sequence, frame, skin and body.
+
+- **Map entities**: every entity whose `model` key ends in `.mdl` (`cycler`, `env_model`,
+  monsters ...) is drawn at its `origin` and `angles`, with the keys `sequence`, `frame`
+  (where the sequence starts: 0 is its first frame, 256 its last, as GoldSrc reads the key),
+  `framerate` (1 = the sequence's own speed), `skin`, `body` and `scale` (0 = 1). A
+  `rendermode` other than 0 draws the whole model blended at `renderamt` (0..255) opacity, after
+  the translucent brush entities and without writing depth: 3 (glow) and 5 (additive) add it to
+  the screen, 1, 2 and 4 mix it in, and `renderamt` 0 hides it. Entities
+  without a model key draw nothing; the game code that would give monsters their models does
+  not exist yet.
+- **Animation**: a sequence advances at its frames per second times the instance's framerate.
+  Looping sequences wrap at their last frame (which `studiomdl` writes as a copy of the
+  first), the others stop on it. Bone positions and rotations are blended between the two
+  frames around the current time, so slow sequences stay smooth.
+- **Textures**: uploaded from their own palettes, with mipmaps unless flagged `nomips`.
+  Masked textures cut out palette index 255, additive ones are added to what is behind them
+  (drawn after everything opaque, without writing depth), chrome textures take their
+  coordinates from the normals as seen from the camera (GoldSrc's spherical chrome mapping),
+  flat-shaded ones skip the directional shading and fullbright ones ignore the light. A
+  missing texture file shows as a magenta checker.
+- **Skinning** runs on the GPU: each instance sends its bone matrices (up to 128, GoldSrc's
+  limit) in a constant buffer and the vertex shader moves every vertex and normal with its
+  bone, so a model costs one constant buffer update plus one draw per mesh.
+- **Lighting** follows GoldSrc's studio lighting: the light comes from the lightmap of the
+  first surface below the model's origin (all its light styles, animated), which gives an
+  ambient part (at most 128) and a shading part (the two together at most 255) and the light's
+  colour. The light falls straight down; faces turned away lose the shading part with
+  GoldSrc's lambert wrap of 1.5, so they darken gradually. Lit this way the top of a model
+  shows the same brightness as the floor it stands on, until the floor saturates. Approximations: the sky direction
+  (`sv_skyvec`) and dynamic lights are not used yet. Without a map models get a fixed grey
+  light.
+- Models are drawn after the opaque brushes and before translucent brush entities. `r_lightmap
+  1` shows them in white, lit as usual.
+
+Console commands: `mdl_spawn <path> [sequence]` puts a model 64 units in front of the camera,
+64 units below it (on the floor under a camera at standing height) and facing it (a name
+without a folder is also looked for in `models/`), also without a map; `mdl_list` lists every instance with its owner, sequence and
+frame; `mdl_clear` removes the ones `mdl_spawn` made. The game uses models through the
+`EngineAPI` (see below).
+
+`tools/make_test_mdl.py` writes the parser test models and, in `models/`, `oldsrc_test.mdl`
+with `oldsrc_testT.mdl` and `oldsrc_test01.mdl`: a mast whose top bone turns a full circle in 4
+seconds in sequence 1 (`rotate`, stored in the group file), a masked grid panel, a chrome cube,
+an additive glow plate, a second skin and a second body.
+
+```
+Launcher.exe +map test_box +mdl_spawn oldsrc_test.mdl 1
+```
+
 ## Console
 
 - Press `~` (the key below Esc) to open and close the console, Esc also closes it. Tab
@@ -109,7 +253,8 @@ That is the command used for the screenshot above (plus `-console` and `+r_drawf
   `cvarlist` are saved to `config.cfg`. Some useful ones: `fps_max` (0 = no cap, vsync),
   `r_drawfps 1` (frame rate overlay), `sensitivity`, `vid_fullscreen` (borderless; Alt+Enter
   toggles it), `con_maxlines`. The demo game adds `game_sprite`, `game_sprite_scale`,
-  `game_background` and `game_wadtexture`.
+  `game_background`, `game_wadtexture` and `game_model`, `game_model_origin` and
+  `game_model_sequence` (a studio model the game places and turns, through the EngineAPI).
 - `vid_size <width> <height>` resizes the window; the window can also be dragged to any size.
 - **Commands**: several on one line are separated with `;`, arguments with spaces go in
   double quotes, and `//` starts a comment.
@@ -123,6 +268,8 @@ That is the command used for the screenshot above (plus `-console` and `+r_drawf
 - **Screenshots**: `screenshot [name]` saves the next frame, console included, to
   `<game folder>/screenshots/<name>.bmp` (`shotNNNN.bmp` without a name).
 - `wad_add <file.wad>` mounts a WAD for texture lookups, `wadlist` lists the mounted ones.
+- `map`, `maps`, `disconnect`, `setpos`, `setang` and `getpos`: see [Maps](#maps).
+- `mdl_spawn`, `mdl_list` and `mdl_clear`: see [Studio models](#studio-models).
 - `wait [frames]` pauses the command buffer, `quit` exits (and saves `config.cfg`).
 - Sound: `play <sound>` and `playvol <sound> <volume>` (see [Sound](#sound)), `stopsound`,
   `soundlist`, `soundinfo`.
@@ -179,8 +326,8 @@ folder), so the original stays unlocked. Leave the engine running, rebuild the `
 and about a second after the new `Game.dll` is written the engine loads it, calls
 `Game_Shutdown` on the old one and `Game_Init` on the new one. If the new DLL cannot be
 loaded, the old game keeps running and the engine retries on the next change. Game cvars and
-callbacks are re-registered by the new DLL; textures and sprites it forgot to free are
-released by the engine.
+callbacks are re-registered by the new DLL; textures, sprites, models and model instances it
+forgot to free are released by the engine.
 
 A game DLL exports `GetGameInfo`, `Game_Init`, `Game_Update`, `Game_Render` and
 `Game_Shutdown` (see `shared/api.h`). `Game_Update(dt)` runs at a fixed 60 ticks per second,
@@ -190,8 +337,8 @@ fraction of a tick since the last update, for interpolation.
 ### EngineAPI version check
 
 Everything the game calls in the engine goes through the `EngineAPI` table of function
-pointers in `shared/api.h`. It only uses plain C types and opaque texture/sprite/sound handles,
-so no STL containers, D3D11 or miniaudio objects cross the DLL boundary.
+pointers in `shared/api.h`. It only uses plain C types and opaque texture, sprite and model
+handles, so no STL containers or D3D11 objects cross the DLL boundary.
 
 Before calling anything else the engine calls the game's `GetGameInfo`, which reports the
 `ENGINE_API_VERSION` and `sizeof(EngineAPI)` the game was compiled with. If either differs

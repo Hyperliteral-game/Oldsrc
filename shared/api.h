@@ -22,8 +22,8 @@ enum SysErrCode : int
 // so a stale handle draws nothing instead of drawing someone else's texture.
 typedef u32 TextureHandle;
 typedef u32 SpriteHandle;
-typedef u32 SoundHandle;        // a precached sound file
-typedef u32 SoundChannelHandle; // one playing instance of a sound
+typedef u32 ModelHandle;
+typedef u32 ModelInstanceHandle;
 constexpr u32 INVALID_HANDLE = 0;
 
 struct Color4f
@@ -44,6 +44,22 @@ struct SpriteInfo
     u32 maxWidth;   // pixels, largest frame
     u32 maxHeight;
     u32 texFormat;  // SPR texture format: 0 normal, 1 additive, 2 index alpha, 3 alpha test
+};
+
+struct ModelInfo
+{
+    u32 sequenceCount;
+    u32 skinCount;  // skin families
+    u32 bodyCount;  // different "body" values: the product of the body parts' submodel counts
+    u32 boneCount;
+};
+
+struct ModelSequenceInfo
+{
+    char name[32];
+    u32 frameCount;
+    f32 fps;
+    u32 looping;    // 1 = wraps at its last frame, 0 = stops on it
 };
 
 typedef int(*PrintFunc_a)(const char*, enum SysErrCode);
@@ -75,6 +91,25 @@ typedef bool (*GetSpriteInfoFunc_a)(SpriteHandle, SpriteInfo* outInfo);
 typedef f32 (*GetSpriteFrameIntervalFunc_a)(SpriteHandle, u32 frame);
 typedef void (*DrawSpriteFunc_a)(SpriteHandle, u32 frame, f32 x, f32 y, f32 w, f32 h, Color4f tint);
 typedef void (*FreeSpriteFunc_a)(SpriteHandle);
+
+// Studio models (.mdl) in the 3D view. A model is loaded once (with its <name>T.mdl and
+// <name>01.mdl.. files) and placed in the world as instances, which the engine draws every frame
+// while they are visible, lit by the map, from the next frame on. Each instance plays its own
+// sequence at the sequence's frames per second times its framerate. Origins are in world units,
+// angles are pitch, yaw and roll in degrees. Instances keep their model alive after FreeModel.
+// Everything the game still holds is freed when game.dll is unloaded.
+typedef ModelHandle (*LoadModelFunc_a)(const char* mdlPath);
+typedef bool (*GetModelInfoFunc_a)(ModelHandle, ModelInfo* outInfo);
+typedef bool (*GetModelSequenceInfoFunc_a)(ModelHandle, u32 sequence, ModelSequenceInfo* outInfo);
+typedef void (*FreeModelFunc_a)(ModelHandle);
+typedef ModelInstanceHandle (*SpawnModelInstanceFunc_a)(ModelHandle, const f32* origin3, const f32* angles3);
+typedef void (*SetModelInstanceTransformFunc_a)(ModelInstanceHandle, const f32* origin3, const f32* angles3, f32 scale);
+// Starts the sequence at frame; framerate multiplies its speed (0 holds the frame)
+typedef void (*SetModelInstanceSequenceFunc_a)(ModelInstanceHandle, i32 sequence, f32 frame, f32 framerate);
+typedef void (*SetModelInstanceAppearanceFunc_a)(ModelInstanceHandle, i32 skin, i32 body);
+typedef void (*SetModelInstanceVisibleFunc_a)(ModelInstanceHandle, bool visible);
+typedef f32 (*GetModelInstanceFrameFunc_a)(ModelInstanceHandle); // frame the instance is at now, drawn or not
+typedef void (*FreeModelInstanceFunc_a)(ModelInstanceHandle);
 
 // Console variables, shared with the engine console ("name" prints it, "name value" sets it).
 // Registering an existing name keeps its current value (for example one loaded from config.cfg)
@@ -144,6 +179,18 @@ struct EngineAPI
     DrawSpriteFunc_a DrawSprite_a;
     FreeSpriteFunc_a FreeSprite_a;
 
+    LoadModelFunc_a LoadModel_a;
+    GetModelInfoFunc_a GetModelInfo_a;
+    GetModelSequenceInfoFunc_a GetModelSequenceInfo_a;
+    FreeModelFunc_a FreeModel_a;
+    SpawnModelInstanceFunc_a SpawnModelInstance_a;
+    SetModelInstanceTransformFunc_a SetModelInstanceTransform_a;
+    SetModelInstanceSequenceFunc_a SetModelInstanceSequence_a;
+    SetModelInstanceAppearanceFunc_a SetModelInstanceAppearance_a;
+    SetModelInstanceVisibleFunc_a SetModelInstanceVisible_a;
+    GetModelInstanceFrameFunc_a GetModelInstanceFrame_a;
+    FreeModelInstanceFunc_a FreeModelInstance_a;
+
     RegisterCvarFunc_a RegisterCvar_a;
     SetCvarFunc_a SetCvar_a;
     GetCvarFloatFunc_a GetCvarFloat_a;
@@ -159,8 +206,6 @@ struct EngineAPI
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
 // game.dll built against another version instead of calling through a stale layout.
-// Branches that each bump it must not merge onto the same number: the one merged second takes
-// the next value, or two different layouts would pass the check under one version.
 constexpr u32 ENGINE_API_VERSION = 5;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.

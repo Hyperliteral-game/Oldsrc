@@ -126,6 +126,56 @@ def write_wad3(path, textures):
 
 
 # --------------------------------------------------------------------------------------
+# TGA (Truevision), as GoldSrc stores skyboxes (gfx/env/<name><side>.tga)
+#
+#   header      u8   idLength, colorMapType (0), imageType (2 = true colour, 10 = run-length)
+#               u16  colorMapFirst, colorMapLength; u8 colorMapEntryBits   (all 0)
+#               u16  xOrigin, yOrigin, width, height
+#               u8   bitsPerPixel (24 or 32)
+#               u8   descriptor   (bits 0-3 alpha bits, bit 5 = rows stored top-down)
+#   pixels      BGR or BGRA, bottom row first unless bit 5 is set. Run-length packets: a
+#               header byte, bit 7 set = the next pixel repeated (low 7 bits + 1) times,
+#               clear = (low 7 bits + 1) literal pixels. The format lets packets cross
+#               rows; the ones written here do not.
+# --------------------------------------------------------------------------------------
+
+def write_tga(path, width, height, rgba, bits=24, rle=False, top_down=False):
+    """rgba: width*height*4 bytes, top row first."""
+    rows = range(height) if top_down else range(height - 1, -1, -1)
+    pixels = []
+    for y in rows:
+        for x in range(width):
+            r, g, b, a = rgba[(y * width + x) * 4:(y * width + x) * 4 + 4]
+            pixels.append(bytes((b, g, r, a)) if bits == 32 else bytes((b, g, r)))
+    data = bytearray()
+    if not rle:
+        for p in pixels:
+            data += p
+    else:
+        # Packets end at each row, as most writers do, so any TGA reader can open the files
+        for start in range(0, len(pixels), width):
+            row = pixels[start:start + width]
+            i = 0
+            while i < len(row):
+                run = 1
+                while i + run < len(row) and run < 128 and row[i + run] == row[i]:
+                    run += 1
+                if run > 1:
+                    data += bytes((0x80 | (run - 1),)) + row[i]
+                    i += run
+                    continue
+                raw = 1
+                while i + raw < len(row) and raw < 128 and row[i + raw] != row[i + raw - 1]:
+                    raw += 1
+                data += bytes((raw - 1,)) + b"".join(row[i:i + raw])
+                i += raw
+    descriptor = (8 if bits == 32 else 0) | (0x20 if top_down else 0)
+    header = struct.pack('<BBBHHBHHHHBB', 0, 0, 10 if rle else 2, 0, 0, 0, 0, 0, width, height, bits, descriptor)
+    with open(path, 'wb') as f:
+        f.write(header + data)
+
+
+# --------------------------------------------------------------------------------------
 # SPR version 2 (GoldSrc) layout
 #
 #   header      char  magic[4] = "IDSP"

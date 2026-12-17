@@ -2,7 +2,7 @@
 #include "Cvar.h"
 #include "Log.h"
 #include "Render2D.h"
-#include "Sound.h"
+#include "StudioModel.h"
 
 #include <cstring>
 #include <fstream>
@@ -314,9 +314,9 @@ namespace
 		{
 			Log_Printf(LogLevel::Warning, "Game left %u textures/sprites allocated; freed them", leaked);
 		}
-		if (const u32 playing = Sound_StopGameChannels())
+		if (const u32 leaked = Studio_FreeOwner(StudioOwner::Game))
 		{
-			Log_Printf(LogLevel::Warning, "Game left %u sounds playing; stopped them", playing);
+			Log_Printf(LogLevel::Warning, "Game left %u models/model instances allocated; freed them", leaked);
 		}
 		UnloadModule(g_game);
 	}

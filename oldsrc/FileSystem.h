@@ -33,6 +33,10 @@ bool FS_Exists(const char* path);
 // Reads the whole file into outData (cleared first). False if it is missing or unreadable.
 bool FS_ReadFile(const char* path, std::vector<uint8_t>& outData);
 
+// Names of the files in a folder of every search path whose extension matches (e.g. ".bsp",
+// any case), each name once and sorted, for listings such as "maps". Folder names are left out.
+std::vector<std::string> FS_ListFiles(const char* directory, const char* extension);
+
 // Last write time in 100 ns ticks; only meaningful compared with other FS_FileTime values
 bool FS_FileTime(const char* path, uint64_t& outTime);
 

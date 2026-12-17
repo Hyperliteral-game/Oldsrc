@@ -1,9 +1,13 @@
 #include "AppContext.h"
 #include "Input.h"
+#include "Camera.h"
 #include "Console.h"
 #include "Cvar.h"
 #include "FileSystem.h"
 #include "Log.h"
+#include "Map.h"
+#include "MapRender.h"
+#include "StudioModel.h"
 #include "GameModule.h"
 #include "Render2D.h"
 #include "FrameTiming.h"
@@ -234,6 +238,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		RegisterEngineCommands(app);
 		FS_RegisterCommands(*app.console);
 		Wad_RegisterCommands(*app.console);
+		Camera_RegisterCommands(*app.console);
+		Map_RegisterCommands(*app.console);
+		Studio_RegisterCommands(*app.console);
 	}
 
 	Sound_Init(lpCmdLine);
@@ -251,10 +258,28 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		return 1;
 	}
 
+	if (!MapRender_Init(app))
+	{
+		LogError("Failed to initialize the 3D renderer!");
+		Render2D_Shutdown();
+		ShutdownApp(app);
+		return 1;
+	}
+
+	if (!Studio_Init(app))
+	{
+		LogError("Failed to initialize the model renderer!");
+		MapRender_Shutdown();
+		Render2D_Shutdown();
+		ShutdownApp(app);
+		return 1;
+	}
+
 	if (!GameHost_Start(engineApi))
 	{
 		LogError("Failed to start game.dll, see oldsrc.log for the reason");
-		Sound_Shutdown();
+		Studio_Shutdown();
+		MapRender_Shutdown();
 		Render2D_Shutdown();
 		ShutdownApp(app);
 		return 1;
@@ -340,6 +365,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		{
 			app.console->Update(deltaTime);
 		}
+		// Models are drawn without a map too (mdl_spawn, the game's models), and need a camera
+		// that can be moved to look at them
+		Camera_Update(app, deltaTime, Map_GetCurrent() != nullptr || Studio_HasVisibleInstances());
 
 		GameHost_Poll(now);
 
@@ -375,6 +403,8 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		}
 
 		Render2D_BeginFrame();
+		// The map first, then the game's 2D layer and the console on top of it
+		MapRender_Draw(Camera_Get(), now);
 		GameHost_Render(static_cast<float>(tickAccumulator / kGameTickSeconds));
 
 		if (app.context && app.renderTargetView)
@@ -396,7 +426,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		{
 			DrawFpsOverlay(deltaTime);
 		}
-		Sound_DrawOverlay();
+		MapRender_DrawStatsOverlay();
 
 		ImGui::Render();
 		if (app.context && ImGui::GetDrawData())
@@ -419,7 +449,9 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 
 	Screenshot_Shutdown();
 	GameHost_Stop();
-	Sound_Shutdown();
+	Map_Unload();
+	Studio_Shutdown();
+	MapRender_Shutdown();
 	Render2D_Shutdown();
 	FrameTiming_Shutdown();
 	Wad_Shutdown();
