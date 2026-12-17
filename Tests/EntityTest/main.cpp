@@ -986,6 +986,12 @@ namespace
 				Sequence("standup", 0, 0, 10, 10, false) };
 			return true;
 		}
+		if (model == "models/fidget.mdl")
+		{
+			// A subtle idle that loops (weight 3) and a fidget that does not (weight 1)
+			out = { Sequence("idle", ACT_IDLE, 3, 11, 10, true), Sequence("fidget", ACT_IDLE, 1, 11, 10, false) };
+			return true;
+		}
 		if (model == "models/one_idle.mdl")
 		{
 			out = { Sequence("look", ACT_IDLE, 1, 11, 10, false) };
@@ -1199,6 +1205,37 @@ namespace
 			RunFor(1.0f);
 			Check(looker->sequenceStarts == 3, "and again a second later");
 		}
+		// Each pass of the looping idle may start the fidget; the fidget always goes back to the
+		// heaviest idle; a loop picked again goes on without restarting
+		Check(Entity_LookupActivityHeaviest(sequences, ACT_IDLE) == 2 && Entity_LookupActivityHeaviest(sequences, 99) == -1,
+			"the heaviest idle");
+		int fidgets = 0;
+		int loopsKept = 0;
+		bool fidgetThenIdle = true;
+		for (int i = 0; i < 20; ++i)
+		{
+			Entity* fidgeter = Spawn({ { "classname", "monster_generic" }, { "model", "models/fidget.mdl" } });
+			if (!fidgeter)
+				break;
+			int previous = fidgeter->sequence;
+			u32 starts = fidgeter->sequenceStarts;
+			for (int pass = 0; pass < 12; ++pass)
+			{
+				RunFor(1.0f);
+				const bool restarted = fidgeter->sequenceStarts != starts;
+				if (previous == 1)
+					fidgetThenIdle = fidgetThenIdle && restarted && fidgeter->sequence == 0;
+				else if (fidgeter->sequence == 1)
+					++fidgets;
+				else if (!restarted)
+					++loopsKept;
+				previous = fidgeter->sequence;
+				starts = fidgeter->sequenceStarts;
+			}
+		}
+		Check(fidgets > 20 && loopsKept > 60, "a looping idle may fidget at the end of a pass: " + std::to_string(fidgets) +
+			" fidgets, " + std::to_string(loopsKept) + " loops kept");
+		Check(fidgetThenIdle, "a fidget is always followed by the heaviest idle");
 		Entity* corpse = Spawn({ { "classname", "monster_scientist_dead" }, { "pose", "2" } });
 		Check(corpse && corpse->sequence == 4, "a corpse's pose picks its sequence by name");
 		std::set<int> sitPoses;

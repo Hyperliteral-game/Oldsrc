@@ -39,6 +39,8 @@ int Entity_RandomInt(u32& state, int low, int high);
 // GoldSrc's LookupActivity: among the sequences with this activity, one picked at random with
 // their activity weights as odds; -1 when none has it
 int Entity_LookupActivity(const std::vector<EntitySequenceInfo>& sequences, int activity, u32& randomState);
+// GoldSrc's LookupActivityHeaviest: the sequence with this activity and the highest weight; -1 when none
+int Entity_LookupActivityHeaviest(const std::vector<EntitySequenceInfo>& sequences, int activity);
 // The sequence with this name (case-insensitive), -1 when there is none
 int Entity_LookupSequence(const std::vector<EntitySequenceInfo>& sequences, const char* name);
 // The idle a monster plays: by ACT_IDLE, else the first sequence whose name contains "idle",

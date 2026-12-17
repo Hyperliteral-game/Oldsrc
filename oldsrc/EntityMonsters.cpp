@@ -35,7 +35,7 @@ namespace
 		u32 random = 0;
 		std::vector<EntitySequenceInfo> sequences; // empty when the model could not be loaded
 		bool dropPending = false; // drops on its first think, once every brush entity exists
-		bool idles = false; // picks a new idle whenever a non-looping one ends
+		bool idles = false; // picks the next idle whenever one ends (PlayIdle)
 		double sequenceEnd = 0.0; // entity time the current sequence ends at, 0 = never
 		// The scripted_sequence holding the monster: playing its action (scriptPlaying), or
 		// standing in its idle until it is used
@@ -84,11 +84,31 @@ namespace
 		}
 	}
 
-	void PlayIdle(Entity& self, DefaultsData& data)
+	// GoldSrc's MonsterThink picks the next idle whenever one ends, a looping one at the end of
+	// every pass: after a loop by LookupActivity, so the weighted pick may start a fidget, and
+	// after a fidget (an idle that does not loop) LookupActivityHeaviest, back to the subtle
+	// idle. endedAt: when the idle before ended, 0 for the first one.
+	void PlayIdle(Entity& self, DefaultsData& data, double endedAt)
 	{
-		const int idle = Entity_ChooseIdle(data.sequences, data.random);
-		const bool looping = static_cast<size_t>(idle) < data.sequences.size() && data.sequences[static_cast<size_t>(idle)].looping;
-		StartSequence(self, data, idle, !looping);
+		const size_t count = data.sequences.size();
+		const bool afterIdle = endedAt > 0.0 && self.sequence >= 0 && static_cast<size_t>(self.sequence) < count;
+		const bool afterFidget = afterIdle && !data.sequences[static_cast<size_t>(self.sequence)].looping;
+		int idle = afterFidget ? Entity_LookupActivityHeaviest(data.sequences, ACT_IDLE) : -1;
+		if (idle < 0)
+			idle = Entity_ChooseIdle(data.sequences, data.random);
+		const bool known = idle >= 0 && static_cast<size_t>(idle) < count;
+		const bool looping = known && data.sequences[static_cast<size_t>(idle)].looping;
+		if (afterIdle && looping && idle == self.sequence)
+		{
+			// The same loop again goes on from where it is rather than restarting the frame
+			const double duration = Entity_SequenceDuration(data.sequences[static_cast<size_t>(idle)], self.framerate);
+			data.sequenceEnd = duration > 0.0 ? endedAt + duration : 0.0;
+			return;
+		}
+		// Only a pick by activity can change; an idle found by its name (or sequence 0) that
+		// loops just loops
+		const bool byActivity = known && data.sequences[static_cast<size_t>(idle)].activity == ACT_IDLE;
+		StartSequence(self, data, idle, byActivity || !looping);
 	}
 
 	// A fixed sequence by name; with several names the "pose" key picks one (Half-Life's corpses)
@@ -179,6 +199,7 @@ namespace
 		}
 		if (data->sequenceEnd > 0.0 && Entity_Time() >= data->sequenceEnd)
 		{
+			const double ended = data->sequenceEnd;
 			data->sequenceEnd = 0.0;
 			if (data->scriptPlaying)
 			{
@@ -187,7 +208,7 @@ namespace
 				data->scriptPlaying = false;
 				data->script = INVALID_HANDLE;
 				data->idles = true;
-				PlayIdle(self, *data);
+				PlayIdle(self, *data, 0.0);
 				if (script && !script->IsRemoved())
 				{
 					ScriptSequenceDone(*script, self);
@@ -195,7 +216,7 @@ namespace
 			}
 			else if (data->idles)
 			{
-				PlayIdle(self, *data);
+				PlayIdle(self, *data, ended);
 			}
 		}
 		self.nextthink = data->dropPending ? Entity_Time() : data->sequenceEnd;
@@ -295,6 +316,8 @@ namespace
 		// m_fSequenceFinished; one that has no length (or does not exist) is over at once
 		if (sequence >= 0)
 			StartSequence(*monster, *monsterData, sequence, true);
+		else
+			monsterData->sequenceEnd = 0.0; // not when the idle it interrupts would have ended
 		if (monsterData->sequenceEnd <= 0.0)
 			monsterData->sequenceEnd = Entity_Time();
 		monster->nextthink = monsterData->dropPending ? Entity_Time() : monsterData->sequenceEnd;
@@ -396,6 +419,22 @@ int Entity_LookupActivity(const std::vector<EntitySequenceInfo>& sequences, int 
 	return sequence;
 }
 
+int Entity_LookupActivityHeaviest(const std::vector<EntitySequenceInfo>& sequences, int activity)
+{
+	// As GoldSrc's: the first sequence with the highest weight; a weight of 0 never counts
+	int weight = 0;
+	int sequence = -1;
+	for (size_t i = 0; i < sequences.size(); ++i)
+	{
+		if (sequences[i].activity == activity && sequences[i].activityWeight > weight)
+		{
+			weight = sequences[i].activityWeight;
+			sequence = static_cast<int>(i);
+		}
+	}
+	return sequence;
+}
+
 int Entity_LookupSequence(const std::vector<EntitySequenceInfo>& sequences, const char* name)
 {
 	const std::string wanted = ToLower(name ? name : "");
@@ -490,7 +529,7 @@ void Entity_SpawnWithDefaults(Entity& self, const EntityClassDefaults& defaults)
 	else if (monster)
 	{
 		data.idles = true;
-		PlayIdle(self, data);
+		PlayIdle(self, data, 0.0);
 	}
 
 	if (defaults.flags & ENTITY_DEFAULTS_FROZEN)
