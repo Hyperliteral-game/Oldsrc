@@ -1336,6 +1336,27 @@ namespace
 		Entity_FireTargets("bad", nullptr, nullptr, USE_TOGGLE, 0.0f);
 		RunFor(kTick);
 		Check(UsedList() == "after" && (scientist->sequence == 1 || scientist->sequence == 2), "a missing action ends at once");
+
+		// A script whose monster is not there yet looks again every second until it is
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "later" }, { "m_iszEntity", "latecomer" }, { "m_iszIdle", "walk" } });
+		RunFor(2.5f);
+		Entity* latecomer = Spawn({ { "classname", "monster_scientist" }, { "targetname", "latecomer" }, { "origin", "-300 0 0" } });
+		RunFor(1.1f);
+		Check(latecomer && latecomer->sequence == 0, "m_iszIdle holds a monster that spawned after the script");
+
+		// A repeatable script whose monster was removed in the middle of the action plays again
+		g_used.clear();
+		Entity* first = Spawn({ { "classname", "monster_scientist" }, { "targetname", "actor" }, { "origin", "-600 0 0" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "replay" }, { "m_iszEntity", "actor" }, { "m_iszPlay", "wave" },
+			{ "spawnflags", "4" } });
+		Entity_FireTargets("replay", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(first && first->sequence == 3, "the first actor plays the action");
+		if (first)
+			Entity_Remove(*first);
+		RunFor(0.2f);
+		Entity* second = Spawn({ { "classname", "monster_scientist" }, { "targetname", "actor" }, { "origin", "-600 0 0" } });
+		Entity_FireTargets("replay", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(second && second->sequence == 3, "a script whose monster went mid-action plays again on the next use");
 		host.studioSequences = nullptr;
 		Entity_SetHost(host);
 	}

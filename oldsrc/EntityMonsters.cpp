@@ -26,7 +26,8 @@ namespace
 	// scripted_sequence (GoldSrc's CCineMonster)
 	constexpr int SF_SCRIPT_REPEATABLE = 4;
 	constexpr float kScriptDefaultRadius = 512.0f;
-	// An unnamed script, or one with an idle, starts this long after the map, once its monster spawned
+	// An unnamed script, or one with an idle, starts this long after the map, once its monster
+	// spawned, and looks again this often while its monster is not there (CineThink)
 	constexpr double kScriptStartDelay = 1.0;
 
 	struct DefaultsData : EntityClassData
@@ -50,6 +51,8 @@ namespace
 		std::string play; // m_iszPlay: the action
 		float radius = kScriptDefaultRadius;
 		bool playing = false;
+		EntityHandle playingMonster = INVALID_HANDLE; // while playing
+		bool reportedMissing = false; // the missing monster is logged once, not on every retry
 	};
 
 	void ScriptSequenceDone(Entity& script, Entity& monster);
@@ -266,11 +269,12 @@ namespace
 		return nearest;
 	}
 
-	Entity* ScriptMonster(Entity& script, const ScriptData& data)
+	Entity* ScriptMonster(Entity& script, ScriptData& data)
 	{
 		Entity* monster = FindScriptMonster(script, data);
-		if (!monster)
+		if (!monster && !data.reportedMissing)
 		{
+			data.reportedMissing = true;
 			Entity_Printf(1, "%s \"%s\": no monster \"%s\" to play it", script.classname.c_str(), script.targetname.c_str(), data.monster.c_str());
 		}
 		return monster;
@@ -288,32 +292,46 @@ namespace
 		return sequence;
 	}
 
-	// The monster stands in the script's idle until the script is used
-	void HoldInScriptIdle(Entity& script, ScriptData& data)
+	// The monster stands in the script's idle until the script is used. False while there is no
+	// monster for it, or only one busy with another script's action, so the caller tries again.
+	bool HoldInScriptIdle(Entity& script, ScriptData& data)
 	{
 		Entity* monster = ScriptMonster(script, data);
 		DefaultsData* monsterData = monster ? MonsterData(*monster) : nullptr;
-		if (!monsterData || monsterData->scriptPlaying)
-			return;
+		if (!monsterData)
+			return false;
+		if (monsterData->scriptPlaying)
+			return monsterData->script == script.Handle();
 		const int idle = ScriptSequence(script, *monster, *monsterData, data.idle);
 		if (idle < 0)
-			return;
+			return true;
 		monsterData->idles = false;
 		monsterData->script = script.Handle();
 		StartSequence(*monster, *monsterData, idle, false);
 		monster->nextthink = monsterData->dropPending ? Entity_Time() : 0.0;
+		return true;
 	}
 
-	void StartScript(Entity& script, ScriptData& data)
+	// False while there is no monster free to play the action, as HoldInScriptIdle
+	bool StartScript(Entity& script, ScriptData& data)
 	{
 		if (data.playing)
-			return;
+		{
+			// A monster removed (killtarget) while it played the action never reports back that
+			// it ended: the script is free again then, or a repeatable one would ignore every use
+			Entity* playing = Entity_FromHandle(data.playingMonster);
+			DefaultsData* playingData = playing ? MonsterData(*playing) : nullptr;
+			if (playingData && playingData->scriptPlaying && playingData->script == script.Handle())
+				return true;
+			data.playing = false;
+		}
 		Entity* monster = ScriptMonster(script, data);
 		DefaultsData* monsterData = monster ? MonsterData(*monster) : nullptr;
 		if (!monsterData || monsterData->scriptPlaying)
-			return;
+			return false;
 		const int sequence = ScriptSequence(script, *monster, *monsterData, data.play);
 		data.playing = true;
+		data.playingMonster = monster->Handle();
 		monsterData->idles = false;
 		monsterData->script = script.Handle();
 		monsterData->scriptPlaying = true;
@@ -326,12 +344,14 @@ namespace
 		if (monsterData->sequenceEnd <= 0.0)
 			monsterData->sequenceEnd = Entity_Time();
 		monster->nextthink = monsterData->dropPending ? Entity_Time() : monsterData->sequenceEnd;
+		return true;
 	}
 
 	void ScriptSequenceDone(Entity& script, Entity& monster)
 	{
 		ScriptData* data = static_cast<ScriptData*>(script.classData.get());
 		data->playing = false;
+		data->playingMonster = INVALID_HANDLE;
 		Entity_UseTargets(script, &monster, USE_TOGGLE, 0.0f);
 		if (!(script.spawnflags & SF_SCRIPT_REPEATABLE))
 		{
@@ -342,10 +362,16 @@ namespace
 	void ScriptThink(Entity& self)
 	{
 		ScriptData* data = static_cast<ScriptData*>(self.classData.get());
+		bool found = true;
 		if (self.targetname.empty())
-			StartScript(self, *data);
+			found = StartScript(self, *data);
 		else if (!data->idle.empty())
-			HoldInScriptIdle(self, *data);
+			found = HoldInScriptIdle(self, *data);
+		if (!found)
+		{
+			// CineThink looks again every second: the monster may spawn later or walk into range
+			self.nextthink = Entity_Time() + kScriptStartDelay;
+		}
 	}
 
 	void UseScript(Entity& self, Entity*, Entity*, int, float)
