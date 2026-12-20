@@ -34,6 +34,11 @@ void Player_UpdateEye();
 
 // True while a map is loaded and noclip is off: the camera then belongs to the player
 bool Player_IsWalking();
+// Whether the walking player stands on something
+bool Player_IsOnGround();
+// A push from outside (damage knockback), added to the walking player's velocity. Movement then
+// carries it, so a push upwards lifts the player off the ground.
+void Player_AddVelocity(const float impulse[3]);
 
 // A level change (ChangeLevel.cpp) carries the player over, as GoldSrc's landmark transition
 // does. Before the old map goes: remembers the player's state (velocity, crouching, view angles;

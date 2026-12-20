@@ -3,6 +3,7 @@
 #include "ChangeLevel.h"
 #include "Console.h"
 #include "Cvar.h"
+#include "Entity.h"
 #include "EntityWorld.h"
 #include "Log.h"
 #include "Map.h"
@@ -101,6 +102,13 @@ namespace
 			cmd.buttons |= PLAYER_IN_JUMP;
 		if (buttons.duck)
 			cmd.buttons |= PLAYER_IN_DUCK;
+		// A dead player lies where it fell: gravity and friction still apply, the keys do not
+		const Entity* playerEntity = Entity_ByIndex(ENTITY_PLAYER);
+		if (playerEntity && playerEntity->deadFlag)
+		{
+			cmd.forwardMove = cmd.sideMove = cmd.upMove = 0.0f;
+			cmd.buttons = 0;
+		}
 		cmd.frameTime = static_cast<float>(kCommandSeconds);
 		return cmd;
 	}
@@ -269,6 +277,19 @@ void Player_UpdateEye()
 bool Player_IsWalking()
 {
 	return Map_GetCurrent() != nullptr && !g_noclip;
+}
+
+bool Player_IsOnGround()
+{
+	return g_placed && !g_noclip && g_player.groundSolid != -1;
+}
+
+void Player_AddVelocity(const float impulse[3])
+{
+	if (!g_placed || g_noclip)
+		return;
+	for (int i = 0; i < 3; ++i)
+		g_player.velocity[i] += impulse[i];
 }
 
 void Player_SaveForLevelChange(float outOrigin[3])

@@ -299,6 +299,10 @@ namespace
 		}
 		else if (is("health"))
 			entity.health = ParseFloat(value, 0.0f);
+		else if (is("takedamage"))
+			entity.takeDamage = std::atoi(value) != 0 ? 1 : 0;
+		else if (is("deadflag"))
+			entity.deadFlag = std::atoi(value) != 0 ? 1 : 0;
 		else if (is("speed"))
 			entity.speed = ParseFloat(value, 0.0f);
 		else if (is("delay"))
@@ -799,6 +803,8 @@ void Entity_Remove(Entity& entity)
 	entity.gameThink = nullptr;
 	entity.gameTouch = nullptr;
 	entity.gameUse = nullptr;
+	entity.gameDamaged = nullptr;
+	entity.gameKilled = nullptr;
 	entity.solid = SOLID_NOT;
 	entity.effects |= EF_NODRAW;
 }
@@ -929,7 +935,7 @@ bool Entity_IsCommonKey(const char* key)
 		"classname", "targetname", "target", "killtarget", "netname", "message", "origin", "angles", "angle",
 		"velocity", "avelocity", "model", "sequence", "frame", "framerate", "skin", "body", "scale", "rendermode",
 		"renderamt", "rendercolor", "renderfx", "spawnflags", "solid", "movetype", "effects", "flags", "mins", "maxs",
-		"health", "speed", "delay", "nextthink", "ltime",
+		"health", "takedamage", "deadflag", "speed", "delay", "nextthink", "ltime",
 	};
 	for (const char* name : kCommon)
 	{
@@ -975,6 +981,8 @@ bool Entity_GetKeyValue(const Entity& entity, const char* key, std::string& outV
 	else if (is("absmin")) outValue = FormatVector(entity.absmin);
 	else if (is("absmax")) outValue = FormatVector(entity.absmax);
 	else if (is("health")) outValue = FormatFloat(entity.health);
+	else if (is("takedamage")) outValue = std::to_string(entity.takeDamage);
+	else if (is("deadflag")) outValue = std::to_string(entity.deadFlag);
 	else if (is("speed")) outValue = FormatFloat(entity.speed);
 	else if (is("delay")) outValue = FormatFloat(entity.delay);
 	else if (is("nextthink")) outValue = FormatFloat(entity.nextthink);
@@ -1476,6 +1484,8 @@ void Entity_GameUnloading()
 		entity.gameThink = nullptr;
 		entity.gameTouch = nullptr;
 		entity.gameUse = nullptr;
+		entity.gameDamaged = nullptr;
+		entity.gameKilled = nullptr;
 		if (entity.gameClass)
 		{
 			// Nothing thinks for it until the new game.dll spawns it again

@@ -368,6 +368,152 @@ typedef bool (*SetEntityClassDefaultsFunc_a)(const char* classname, const Entity
 // The entry in use for classname (the game's, else the built-in one); false when there is none
 typedef bool (*GetEntityClassDefaultsFunc_a)(const char* classname, EntityClassDefaults* outDefaults);
 
+// Combat: damage, hit boxes, view model, effects and the buttons the player holds.
+//
+// Damage: an entity takes damage when it has been made damageable (SetEntityDamageHandlers_a,
+// or the engine's own player). DamageEntity_a lowers its health by the amount (the game has
+// already applied whatever multipliers it wants, such as a hit group's), pushes it along
+// "direction" by "knockback" units per second when it can move, and calls the handlers. When
+// health reaches 0 the entity is dead ("deadflag" 1): it takes no more damage and "killed" runs
+// once. Entity 1, the player, is damageable from the start.
+//
+// Hit boxes: studio models carry boxes bound to bones, each with a group number. TraceBullet_a
+// moves a ray through the map and through every entity that has a hit box model (or else a
+// solid box), the models posed as they are drawn, and stops at the nearest thing hit.
+enum DamageKind : i32
+{
+    DAMAGEKIND_GENERIC = 0,
+    DAMAGEKIND_BULLET,
+    DAMAGEKIND_MELEE,
+    DAMAGEKIND_BLAST,
+    DAMAGEKIND_FALL,
+    DAMAGEKIND_CRUSH,
+    DAMAGEKIND_BURN,
+    DAMAGEKIND_POISON,
+};
+
+// The group numbers studiomdl writes for hit boxes ($hgroup); 0 is "not a particular part"
+enum HitGroup : i32
+{
+    HITGROUP_GENERIC = 0,
+    HITGROUP_HEAD,
+    HITGROUP_CHEST,
+    HITGROUP_STOMACH,
+    HITGROUP_LEFT_ARM,
+    HITGROUP_RIGHT_ARM,
+    HITGROUP_LEFT_LEG,
+    HITGROUP_RIGHT_LEG,
+    HITGROUP_COUNT
+};
+
+// What a surface is made of, for the sound and the mark a hit leaves. The engine reads it from
+// the first letter of the texture's name (c concrete, m metal, d dirt, v vent, g grate, t tile,
+// w wood, p computer, y glass, f flesh; a leading '{', '~' or "+N" is skipped, and water, '!', counts
+// as concrete).
+enum SurfaceMaterial : i32
+{
+    SURFACE_CONCRETE = 0,
+    SURFACE_METAL,
+    SURFACE_DIRT,
+    SURFACE_VENT,
+    SURFACE_GRATE,
+    SURFACE_TILE,
+    SURFACE_WOOD,
+    SURFACE_COMPUTER,
+    SURFACE_GLASS,
+    SURFACE_FLESH,
+    SURFACE_SKY,
+    SURFACE_COUNT
+};
+
+struct DamageInfo
+{
+    EntityHandle attacker;   // who gets the credit (the player for a weapon), INVALID_HANDLE for the world
+    EntityHandle inflictor;  // what did it (a weapon, a projectile), INVALID_HANDLE if the same as the attacker
+    f32 amount;              // health taken
+    i32 kind;                // DamageKind
+    Vec3f direction;         // unit vector from the source towards the target
+    Vec3f point;             // where it hit, world space
+    i32 hitGroup;            // HitGroup of the box that was hit, HITGROUP_GENERIC if not known
+    f32 knockback;           // units per second added to the target's velocity along direction
+};
+
+struct BulletTraceInfo
+{
+    TraceInfo trace;         // where the ray stopped; hitEntity is the entity hit, worldspawn for the map
+    i32 hitbox;              // index of the hit box in the model, -1 when no hit box was hit
+    i32 hitGroup;            // HitGroup of that box, HITGROUP_GENERIC otherwise
+    i32 material;            // SurfaceMaterial of what was hit (flesh for a model, sky for the sky)
+};
+
+// The player's view, where shots start and where the view model is held
+struct ViewInfo
+{
+    Vec3f eye;
+    Vec3f angles;            // pitch (positive looks down), yaw, roll in degrees
+    Vec3f forward;
+    Vec3f right;
+    Vec3f up;
+    Vec3f velocity;          // of the player
+    u32 onGround;            // 1 while the player stands on something
+};
+
+// Buttons the player holds, from the console commands +attack, +attack2 and +reload (bound to
+// the left and right mouse buttons and R when the player has not bound them)
+enum InputButtons : u32
+{
+    INPUT_ATTACK = 1u << 0,
+    INPUT_ATTACK2 = 1u << 1,
+    INPUT_RELOAD = 1u << 2,
+};
+
+// An event of the sequence a model instance played, written into the model by its author
+// (a footstep, a muzzle flash, a sound). event and type are the numbers studiomdl stored, options
+// is its text.
+struct ModelEvent
+{
+    i32 event;
+    i32 type;
+    char options[64];
+};
+
+// Marks left on surfaces
+enum DecalKind : i32
+{
+    DECAL_BULLET_HOLE = 0,
+    DECAL_MELEE_MARK = 1,
+};
+
+// Called after the entity lost health (applied is what was taken); the entity may be dead
+typedef void (*EntityDamagedFunc_a)(EntityHandle self, const DamageInfo* info, f32 applied);
+// Called once when health reaches 0
+typedef void (*EntityKilledFunc_a)(EntityHandle self, const DamageInfo* info);
+// Makes the entity damageable and sets its handlers (either may be null)
+typedef void (*SetEntityDamageHandlersFunc_a)(EntityHandle, EntityDamagedFunc_a damaged, EntityKilledFunc_a killed);
+// Returns the damage taken (0 for an entity that cannot be hurt or is dead already)
+typedef f32 (*DamageEntityFunc_a)(EntityHandle target, const DamageInfo* info);
+// Whether anything was hit before end. ignore (usually the shooter) is skipped.
+typedef bool (*TraceBulletFunc_a)(Vec3f start, Vec3f end, EntityHandle ignore, BulletTraceInfo* out);
+typedef bool (*GetViewFunc_a)(ViewInfo* out);
+typedef u32 (*GetInputButtonsFunc_a)();
+// The weapon slot the player asked for with the console commands slot1, slot2 ... (1 and up),
+// -1 for "lastinv"; 0 when nothing was asked. Each request is returned once.
+typedef i32 (*TakeWeaponSelectFunc_a)();
+// Events passed since the last call for this instance (its sequence started over counts as a
+// new start, so an event at frame 0 plays again), at most maxEvents, in the order they come.
+// Only the game's own instances.
+typedef u32 (*PollModelEventsFunc_a)(ModelInstanceHandle, ModelEvent* outEvents, u32 maxEvents);
+// Draws the instance as the player's view model: placed at the eye along the view angles with
+// offset (forward, right, up) added, projected with its own field of view (degrees, horizontal
+// on a 4:3 screen), after the world and with the depth buffer cleared so it never sinks into
+// walls. enabled false makes it an ordinary instance again.
+typedef void (*SetModelInstanceViewModelFunc_a)(ModelInstanceHandle, bool enabled, f32 fov, const f32* offset3);
+typedef void (*AddDecalFunc_a)(i32 kind, Vec3f position, Vec3f normal, f32 size);
+// A short additive flash at an attachment of an instance (it follows the instance)
+typedef void (*AddMuzzleFlashFunc_a)(ModelInstanceHandle, i32 attachment, f32 size, f32 seconds);
+// Text in pixels from the top-left of the window, drawn over everything for one frame
+typedef void (*DrawTextFunc_a)(f32 x, f32 y, const char* text, Color4f color, f32 scale);
+
 struct EngineAPI
 {
     PrintFunc_a Print_a;
@@ -446,6 +592,18 @@ struct EngineAPI
 
     SetEntityClassDefaultsFunc_a SetEntityClassDefaults_a;
     GetEntityClassDefaultsFunc_a GetEntityClassDefaults_a;
+
+    SetEntityDamageHandlersFunc_a SetEntityDamageHandlers_a;
+    DamageEntityFunc_a DamageEntity_a;
+    TraceBulletFunc_a TraceBullet_a;
+    GetViewFunc_a GetView_a;
+    GetInputButtonsFunc_a GetInputButtons_a;
+    TakeWeaponSelectFunc_a TakeWeaponSelect_a;
+    PollModelEventsFunc_a PollModelEvents_a;
+    SetModelInstanceViewModelFunc_a SetModelInstanceViewModel_a;
+    AddDecalFunc_a AddDecal_a;
+    AddMuzzleFlashFunc_a AddMuzzleFlash_a;
+    DrawTextFunc_a DrawText_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
@@ -455,8 +613,9 @@ struct EngineAPI
 // 7 added the entities on one branch and the traces (PointContents_a .. TraceBox_a) on another;
 // 8 has both; 9 names the entity a trace hit (TraceInfo::hitEntity); 10 adds level changes
 // (ChangeLevel_a and the optional Game_LevelChanged export); 11 adds class defaults
-// (SetEntityClassDefaults_a, GetEntityClassDefaults_a).
-constexpr u32 ENGINE_API_VERSION = 11;
+// (SetEntityClassDefaults_a, GetEntityClassDefaults_a); 12 adds combat (damage, bullet traces
+// against hit boxes, model events, the view model, decals, muzzle flashes, input buttons, text).
+constexpr u32 ENGINE_API_VERSION = 12;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this

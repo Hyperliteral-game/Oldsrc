@@ -2,8 +2,11 @@
 #include "AppContext.h"
 #include "Cvar.h"
 #include "ChangeLevel.h"
+#include "Combat.h"
 #include "EntityWorld.h"
 #include "exports_log.h"
+#include "GameInput.h"
+#include "HudText.h"
 #include "Render2D.h"
 #include "Sound.h"
 #include "StudioModel.h"
@@ -139,4 +142,19 @@ void InitializeEngineAPI()
 
 	eng.SetEntityClassDefaults_a = EntityApi_SetClassDefaults;
 	eng.GetEntityClassDefaults_a = EntityApi_GetClassDefaults;
+
+	/*
+	Combat
+	*/
+	eng.SetEntityDamageHandlers_a = Combat_SetEntityDamageHandlers;
+	eng.DamageEntity_a = Combat_DamageEntity;
+	eng.TraceBullet_a = Combat_TraceBullet;
+	eng.GetView_a = Combat_GetView;
+	eng.GetInputButtons_a = GameInput_GetButtons;
+	eng.TakeWeaponSelect_a = GameInput_TakeWeaponSelect;
+	eng.PollModelEvents_a = Studio_PollEventsForGame;
+	eng.SetModelInstanceViewModel_a = Studio_SetInstanceViewModelForGame;
+	eng.AddDecal_a = Combat_AddDecal;
+	eng.AddMuzzleFlash_a = Combat_AddMuzzleFlash;
+	eng.DrawText_a = HudText_Add;
 }

@@ -272,3 +272,12 @@ bool StudioSkinnedPositionsGS(
 // Expands a mesh's strip/fan commands into a plain triangle list (3 vertices per triangle),
 // keeping a consistent winding for strips.
 void StudioMeshToTrianglesGS(const StudioMeshGS& mesh, std::vector<StudioTriVertexGS>& outTriangles);
+
+// The events of a sequence passed while its playback went from previousFrame to currentFrame:
+// those at a frame after previousFrame and up to currentFrame. previousFrame below 0 means the
+// sequence has just started, so an event at frame 0 counts. For a looping sequence that wrapped
+// (currentFrame below previousFrame) it is the rest of the sequence after previousFrame and then
+// the start up to currentFrame, so an event at frame 0 fires on every lap. Events come out in the
+// order they are passed.
+void StudioEventsBetweenGS(const StudioSequenceGS& sequence, float previousFrame, float currentFrame,
+	std::vector<const StudioEventGS*>& outEvents);

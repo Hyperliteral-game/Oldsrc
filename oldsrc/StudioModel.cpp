@@ -163,6 +163,9 @@ namespace
 		bool restart = true;
 		double startTime = 0.0;
 		float frame = 0.0f; // of the last frame drawn
+		// Where the sequence was when its events were last polled; below 0 right after it
+		// (re)started, so an event on its first frame is passed
+		float eventFrame = -1.0f;
 		bool warned = false; // about a sequence that cannot be shown
 	};
 
@@ -195,7 +198,13 @@ namespace
 	std::vector<Instance> g_instances;
 	std::vector<GameModel> g_gameModels;
 	std::vector<StudioMatrix3x4> g_bones; // reused for every instance
+	std::vector<StudioMatrix3x4> g_worldBones; // reused by the hit box and attachment queries
+	std::vector<const StudioEventGS*> g_passedEvents;
 	InstanceConstants g_instanceConstants;
+	// The camera the view models were last held at, so a query between two frames agrees with
+	// what was drawn
+	float g_viewEye[3] = {};
+	float g_viewAngles[3] = {};
 
 	const char* OwnerName(StudioOwner owner)
 	{
@@ -739,6 +748,20 @@ namespace
 		}
 	}
 
+	// A view model hangs at the eye: its origin is the camera's plus the offset along the view axes,
+	// its angles the camera's (the model's pitch is the other way round, see PlaceBones)
+	void HoldViewModel(Instance& instance, const float eye[3], const float angles[3])
+	{
+		float forward[3], right[3], up[3];
+		Camera_AngleVectors(angles, forward, right, up);
+		const float* offset = instance.params.viewOffset;
+		for (int i = 0; i < 3; ++i)
+			instance.params.origin[i] = eye[i] + forward[i] * offset[0] + right[i] * offset[1] + up[i] * offset[2];
+		instance.params.angles[0] = -angles[0];
+		instance.params.angles[1] = angles[1];
+		instance.params.angles[2] = angles[2];
+	}
+
 	// Bones for the instance's sequence at its current frame. A sequence that cannot be played
 	// (its group file is missing) falls back to sequence 0, with one warning.
 	bool SetupInstanceBones(Instance& instance, double time)
@@ -1055,8 +1078,12 @@ bool Studio_HasVisibleInstances()
 	return std::any_of(g_instances.begin(), g_instances.end(), [](const Instance& instance) { return instance.used && instance.visible; });
 }
 
+// Studio_DrawViewModels runs Studio_Draw over the view models instead of the world's instances
+static bool g_drawingViewModels = false;
+
 void Studio_Draw(const StudioView& view, StudioPass pass, double time)
 {
+	const bool viewModels = g_drawingViewModels;
 	if (!g_app || !g_app->context || !g_vertexShader || !Studio_HasVisibleInstances())
 	{
 		return;
@@ -1096,8 +1123,12 @@ void Studio_Draw(const StudioView& view, StudioPass pass, double time)
 
 	for (Instance& instance : g_instances)
 	{
-		if (instance.used && instance.visible && instance.model->vertexBuffer)
+		if (instance.used && instance.visible && instance.model->vertexBuffer && instance.params.viewModel == viewModels)
 		{
+			if (viewModels)
+			{
+				HoldViewModel(instance, view.eye, view.angles);
+			}
 			DrawInstance(instance, view, pass, time, styleValues);
 		}
 	}
@@ -1108,6 +1139,35 @@ void Studio_Draw(const StudioView& view, StudioPass pass, double time)
 	ID3D11Buffer* nullBuffers[4] = {};
 	ctx->VSSetConstantBuffers(0, 4, nullBuffers);
 	ctx->PSSetConstantBuffers(0, 4, nullBuffers);
+}
+
+void Studio_DrawViewModels(const StudioView& view, StudioPass pass, double time)
+{
+	if (!Studio_HasViewModels())
+	{
+		return;
+	}
+	memcpy(g_viewEye, view.eye, sizeof(g_viewEye));
+	memcpy(g_viewAngles, view.angles, sizeof(g_viewAngles));
+	g_drawingViewModels = true;
+	Studio_Draw(view, pass, time);
+	g_drawingViewModels = false;
+}
+
+bool Studio_HasViewModels()
+{
+	return std::any_of(g_instances.begin(), g_instances.end(),
+		[](const Instance& instance) { return instance.used && instance.visible && instance.params.viewModel; });
+}
+
+float Studio_GetViewModelFov()
+{
+	for (const Instance& instance : g_instances)
+	{
+		if (instance.used && instance.visible && instance.params.viewModel)
+			return instance.params.viewFov;
+	}
+	return 0.0f;
 }
 
 void Studio_RegisterCommands(Console& console)
@@ -1307,6 +1367,7 @@ void Studio_SetInstanceSequenceForGame(ModelInstanceHandle instance, i32 sequenc
 	found->params.frameIsCycle = false;
 	found->params.framerate = std::isfinite(framerate) ? framerate : 1.0f;
 	found->restart = true;
+	found->eventFrame = -1.0f;
 	found->warned = false;
 }
 
@@ -1372,6 +1433,7 @@ void Studio_UpdateMapInstance(u32 handle, const StudioSpawnParams& params, bool 
 		found->params.frameIsCycle = false;
 		found->params.framerate = params.framerate;
 		found->restart = true;
+		found->eventFrame = -1.0f;
 		found->warned = false;
 	}
 	else if (params.framerate != found->params.framerate && std::isfinite(params.framerate))
@@ -1404,4 +1466,107 @@ void Studio_FreeMapInstance(u32 handle)
 		FreeInstance(*found);
 		PurgeCache();
 	}
+}
+
+StudioTraceResult Studio_TraceHitboxes(u32 handle, const float start[3], const float end[3], HitboxHit& out)
+{
+	Instance* found = LookupInstance(handle);
+	if (!found || found->model->studio.hitboxes.empty())
+	{
+		return StudioTraceResult::NoHitboxes;
+	}
+	// Posed at the frame it is at now, the clock the main loop draws with
+	if (!SetupInstanceBones(*found, glfwGetTime()))
+	{
+		return StudioTraceResult::NoHitboxes;
+	}
+	if (found->params.viewModel)
+	{
+		HoldViewModel(*found, g_viewEye, g_viewAngles);
+	}
+	Hitbox_PlaceBones(g_bones, found->params.origin, found->params.angles, found->params.scale, g_worldBones);
+	return Hitbox_Trace(found->model->studio, g_worldBones, start, end, out) ? StudioTraceResult::Hit : StudioTraceResult::Miss;
+}
+
+bool Studio_GetAttachmentPosition(u32 handle, int attachment, float outPosition[3])
+{
+	Instance* found = LookupInstance(handle);
+	if (!found || attachment < 0 || static_cast<size_t>(attachment) >= found->model->studio.attachments.size())
+	{
+		return false;
+	}
+	const StudioAttachmentGS& point = found->model->studio.attachments[static_cast<size_t>(attachment)];
+	if (point.bone < 0 || !SetupInstanceBones(*found, glfwGetTime()) || static_cast<size_t>(point.bone) >= g_bones.size())
+	{
+		return false;
+	}
+	if (found->params.viewModel)
+	{
+		HoldViewModel(*found, g_viewEye, g_viewAngles);
+	}
+	Hitbox_PlaceBones(g_bones, found->params.origin, found->params.angles, found->params.scale, g_worldBones);
+	const StudioMatrix3x4& bone = g_worldBones[static_cast<size_t>(point.bone)];
+	for (int row = 0; row < 3; ++row)
+	{
+		outPosition[row] = bone.m[row][0] * point.origin[0] + bone.m[row][1] * point.origin[1] + bone.m[row][2] * point.origin[2] + bone.m[row][3];
+	}
+	return true;
+}
+
+u32 Studio_PollEvents(u32 handle, ModelEvent* outEvents, u32 maxEvents)
+{
+	Instance* found = LookupInstance(handle);
+	if (!found || !outEvents || maxEvents == 0)
+	{
+		return 0;
+	}
+	const std::vector<StudioSequenceGS>& sequences = found->model->studio.sequences;
+	const int sequence = found->params.sequence;
+	if (sequence < 0 || static_cast<size_t>(sequence) >= sequences.size())
+	{
+		return 0;
+	}
+	const StudioSequenceGS& playing = sequences[static_cast<size_t>(sequence)];
+	// Same clock as GetInstanceFrame and the draw, so an event comes with the frame that shows it
+	const float frame = EstimateFrame(*found, playing, glfwGetTime());
+	StudioEventsBetweenGS(playing, found->eventFrame, frame, g_passedEvents);
+	found->eventFrame = frame;
+	u32 count = 0;
+	for (const StudioEventGS* event : g_passedEvents)
+	{
+		if (count >= maxEvents)
+			break;
+		ModelEvent& out = outEvents[count++];
+		out.event = event->event;
+		out.type = event->type;
+		memset(out.options, 0, sizeof(out.options));
+		snprintf(out.options, sizeof(out.options), "%s", event->options.c_str());
+	}
+	return count;
+}
+
+u32 Studio_PollEventsForGame(ModelInstanceHandle instance, ModelEvent* outEvents, u32 maxEvents)
+{
+	return LookupGameInstance(instance) ? Studio_PollEvents(instance, outEvents, maxEvents) : 0;
+}
+
+void Studio_SetInstanceViewModelForGame(ModelInstanceHandle instance, bool enabled, f32 fov, const f32* offset3)
+{
+	Instance* found = LookupGameInstance(instance);
+	if (!found)
+	{
+		return;
+	}
+	found->params.viewModel = enabled;
+	found->params.viewFov = (std::isfinite(fov) && fov >= 10.0f && fov <= 170.0f) ? fov : 75.0f;
+	for (int i = 0; i < 3; ++i)
+	{
+		found->params.viewOffset[i] = (offset3 && std::isfinite(offset3[i])) ? offset3[i] : 0.0f;
+	}
+}
+
+bool Studio_IsViewModel(u32 handle)
+{
+	const Instance* found = LookupInstance(handle);
+	return found && found->params.viewModel;
 }

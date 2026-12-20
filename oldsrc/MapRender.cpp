@@ -2,6 +2,7 @@
 #include "AppContext.h"
 #include "Camera.h"
 #include "Cvar.h"
+#include "Effects.h"
 #include "FileSystem.h"
 #include "Log.h"
 #include "Map.h"
@@ -347,7 +348,7 @@ namespace
 	// x/y/z of D3D's left-handed view space; that swap of handedness is what keeps the image from
 	// being mirrored. The fov cvar is the horizontal angle on a 4:3 screen, as GoldSrc defines
 	// it; wider screens keep that vertical angle and see more to the sides.
-	void BuildViewProjection(const CameraState& camera, float aspect, float out[16])
+	void BuildViewProjection(const CameraState& camera, float aspect, float out[16], float fovDegrees = 0.0f)
 	{
 		float forward[3], right[3], up[3];
 		Camera_AngleVectors(camera.angles, forward, right, up);
@@ -360,7 +361,8 @@ namespace
 			-Dot(right, eye), -Dot(up, eye), -Dot(forward, eye), 1.0f,
 		};
 
-		const float fov = std::clamp(g_fov ? g_fov->floatValue : 90.0f, 10.0f, 170.0f);
+		// A view model passes its own field of view, so the gun keeps its shape when the player zooms the world's
+		const float fov = fovDegrees > 0.0f ? std::clamp(fovDegrees, 10.0f, 170.0f) : std::clamp(g_fov ? g_fov->floatValue : 90.0f, 10.0f, 170.0f);
 		const float tanHalfX43 = std::tan(fov * 0.5f * 3.14159265f / 180.0f);
 		const float tanHalfY = tanHalfX43 * 0.75f;
 		const float tanHalfX = tanHalfY * aspect;
@@ -1526,6 +1528,7 @@ namespace
 		memcpy(view.eye, camera.origin, sizeof(view.eye));
 		float forward[3], up[3];
 		Camera_AngleVectors(camera.angles, forward, view.right, up);
+		memcpy(view.angles, camera.angles, sizeof(view.angles));
 		view.gammaConstants = g_gammaConstantBuffer;
 		view.lightmapOnly = g_lightmapOnly && g_lightmapOnly->intValue != 0;
 		return view;
@@ -1787,6 +1790,228 @@ namespace
 		}
 	}
 
+	// Decals and muzzle flashes (Effects.h): pictures made in code, quads built every frame
+	struct EffectTexture
+	{
+		ID3D11Texture2D* texture = nullptr;
+		ID3D11ShaderResourceView* srv = nullptr;
+	};
+	EffectTexture g_decalTextures[kDecalKindCount];
+	EffectTexture g_flashTexture;
+	ID3D11Buffer* g_effectVertexBuffer = nullptr;
+	// One quad per decal, and the flashes
+	constexpr UINT kEffectVertexCapacity = static_cast<UINT>((kMaxDecals + 32) * 6);
+
+	void ReleaseEffectResources()
+	{
+		for (EffectTexture& texture : g_decalTextures)
+		{
+			SafeRelease(texture.srv);
+			SafeRelease(texture.texture);
+		}
+		SafeRelease(g_flashTexture.srv);
+		SafeRelease(g_flashTexture.texture);
+		SafeRelease(g_effectVertexBuffer);
+	}
+
+	bool EnsureEffectResources()
+	{
+		if (g_effectVertexBuffer && g_flashTexture.srv)
+			return true;
+		ID3D11Device* device = g_app->device;
+		std::vector<uint8_t> pixels;
+		bool ok = true;
+		if (!g_effectVertexBuffer)
+		{
+			D3D11_BUFFER_DESC desc = {};
+			desc.ByteWidth = sizeof(WorldVertex) * kEffectVertexCapacity;
+			desc.Usage = D3D11_USAGE_DYNAMIC;
+			desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+			desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+			ok = SUCCEEDED(device->CreateBuffer(&desc, nullptr, &g_effectVertexBuffer));
+		}
+		for (int kind = 0; kind < kDecalKindCount && ok; ++kind)
+		{
+			if (g_decalTextures[kind].srv)
+				continue;
+			Effects_MakeDecalTexture(kind, pixels);
+			ok = CreateTexture2DFromRGBA8(device, kEffectTextureSize, kEffectTextureSize, pixels.data(),
+				&g_decalTextures[kind].texture, &g_decalTextures[kind].srv);
+		}
+		if (ok && !g_flashTexture.srv)
+		{
+			Effects_MakeFlashTexture(pixels);
+			ok = CreateTexture2DFromRGBA8(device, kEffectTextureSize, kEffectTextureSize, pixels.data(),
+				&g_flashTexture.texture, &g_flashTexture.srv);
+		}
+		if (!ok)
+		{
+			Log_Write(LogLevel::Error, "MapRender: could not create the decal and muzzle flash resources");
+			ReleaseEffectResources();
+		}
+		return ok;
+	}
+
+	void AppendQuad(std::vector<WorldVertex>& out, const float c0[3], const float c1[3], const float c2[3], const float c3[3])
+	{
+		auto corner = [](const float p[3], float u, float v)
+			{
+				WorldVertex vertex = {};
+				memcpy(vertex.pos, p, sizeof(vertex.pos));
+				vertex.uv[0] = u;
+				vertex.uv[1] = v;
+				memset(vertex.styles, MAP_LIGHTSTYLE_UNUSED, sizeof(vertex.styles));
+				return vertex;
+			};
+		out.push_back(corner(c0, 0.0f, 0.0f));
+		out.push_back(corner(c1, 1.0f, 0.0f));
+		out.push_back(corner(c2, 1.0f, 1.0f));
+		out.push_back(corner(c0, 0.0f, 0.0f));
+		out.push_back(corner(c2, 1.0f, 1.0f));
+		out.push_back(corner(c3, 0.0f, 1.0f));
+	}
+
+	// Uploads the quads and draws them as one batch with the given picture
+	void DrawEffectBatch(const std::vector<WorldVertex>& quads, ID3D11ShaderResourceView* picture, ID3D11BlendState* blend,
+		ID3D11DepthStencilState* depth, const float tint[4])
+	{
+		if (quads.empty() || quads.size() > kEffectVertexCapacity)
+			return;
+		ID3D11DeviceContext* ctx = g_app->context;
+		D3D11_MAPPED_SUBRESOURCE mapped = {};
+		if (FAILED(ctx->Map(g_effectVertexBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+			return;
+		memcpy(mapped.pData, quads.data(), quads.size() * sizeof(WorldVertex));
+		ctx->Unmap(g_effectVertexBuffer, 0);
+		const UINT stride = sizeof(WorldVertex);
+		const UINT offset = 0;
+		ctx->IASetVertexBuffers(0, 1, &g_effectVertexBuffer, &stride, &offset);
+		float identity[16];
+		IdentityMatrix(identity);
+		SetDrawConstants(identity, tint, 0.0f, 1.0f);
+		const float blendFactor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		ctx->OMSetBlendState(blend, blendFactor, 0xFFFFFFFFu);
+		ctx->OMSetDepthStencilState(depth, 0);
+		ID3D11ShaderResourceView* views[2] = { picture, g_lightmapSrv };
+		ctx->PSSetShaderResources(0, 2, views);
+		ctx->Draw(static_cast<UINT>(quads.size()), 0);
+		++g_stats.drawCalls;
+	}
+
+	// Bullet holes and marks on the surfaces hit, after the opaque world so models and
+	// translucent brushes draw over them
+	void DrawDecals()
+	{
+		const std::vector<EffectDecal>& decals = Effects_GetDecals();
+		if (decals.empty() || !EnsureEffectResources())
+			return;
+		ID3D11DeviceContext* ctx = g_app->context;
+		BindWorldPipeline();
+		ctx->RSSetState(g_spriteRasterizerState);
+		ID3D11SamplerState* samplers[2] = { g_skySampler, g_lightmapSampler };
+		ctx->PSSetSamplers(0, 2, samplers);
+		static std::vector<WorldVertex> quads;
+		const float tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		for (int kind = 0; kind < kDecalKindCount; ++kind)
+		{
+			quads.clear();
+			for (const EffectDecal& decal : decals)
+			{
+				if (decal.kind != kind)
+					continue;
+				const float reach = decal.size;
+				const float mins[3] = { decal.position[0] - reach, decal.position[1] - reach, decal.position[2] - reach };
+				const float maxs[3] = { decal.position[0] + reach, decal.position[1] + reach, decal.position[2] + reach };
+				if (!BoxInFrustum(mins, maxs))
+					continue;
+				float corners[4][3];
+				Effects_DecalQuad(decal, corners);
+				AppendQuad(quads, corners[0], corners[1], corners[2], corners[3]);
+			}
+			DrawEffectBatch(quads, g_decalTextures[kind].srv, g_blendAlpha, g_depthTestOnly, tint);
+		}
+	}
+
+	// Muzzle flashes: camera-facing additive quads at an attachment of a model instance. The ones
+	// on the view model are drawn in its pass (viewModelFlashes true), the others in the world's.
+	void DrawFlashes(const CameraState& camera, bool viewModelFlashes)
+	{
+		const std::vector<EffectFlash>& flashes = Effects_GetFlashes();
+		if (flashes.empty() || !EnsureEffectResources())
+			return;
+		float forward[3], right[3], up[3];
+		Camera_AngleVectors(camera.angles, forward, right, up);
+		static std::vector<WorldVertex> quads;
+		quads.clear();
+		float peak = 0.0f;
+		for (const EffectFlash& flash : flashes)
+		{
+			if (Studio_IsViewModel(flash.instance) != viewModelFlashes)
+				continue;
+			float position[3];
+			if (!Studio_GetAttachmentPosition(flash.instance, flash.attachment, position))
+				continue;
+			// Fades and shrinks a little as it ends; turned by its own roll so shots differ
+			const float age = Effects_FlashAge(flash);
+			peak = (std::max)(peak, 1.0f - age);
+			const float half = flash.size * 0.5f * (1.0f - age * 0.35f);
+			const float angle = flash.roll * 3.14159265f / 180.0f;
+			const float c = std::cos(angle) * half, s = std::sin(angle) * half;
+			float axisX[3], axisY[3];
+			for (int i = 0; i < 3; ++i)
+			{
+				axisX[i] = right[i] * c + up[i] * s;
+				axisY[i] = -right[i] * s + up[i] * c;
+			}
+			float p[4][3];
+			for (int i = 0; i < 3; ++i)
+			{
+				p[0][i] = position[i] - axisX[i] + axisY[i];
+				p[1][i] = position[i] + axisX[i] + axisY[i];
+				p[2][i] = position[i] + axisX[i] - axisY[i];
+				p[3][i] = position[i] - axisX[i] - axisY[i];
+			}
+			AppendQuad(quads, p[0], p[1], p[2], p[3]);
+		}
+		if (quads.empty())
+			return;
+		BindWorldPipeline();
+		g_app->context->RSSetState(g_spriteRasterizerState);
+		ID3D11SamplerState* samplers[2] = { g_skySampler, g_lightmapSampler };
+		g_app->context->PSSetSamplers(0, 2, samplers);
+		// One brightness for the batch (the newest flash's): flashes are short and rarely overlap
+		const float tint[4] = { 1.0f, 1.0f, 1.0f, peak };
+		DrawEffectBatch(quads, g_flashTexture.srv, g_blendAdditive, viewModelFlashes ? g_depthOff : g_depthTestOnly, tint);
+	}
+
+	// The view model and the flashes on it: the depth buffer is cleared so the gun never sinks
+	// into a wall, and it is projected with its own field of view
+	void DrawViewModelPass(const CameraState& camera, float aspect, double time, bool worldReady)
+	{
+		const bool models = Studio_HasViewModels();
+		if (!models && Effects_GetFlashes().empty())
+			return;
+		ID3D11DeviceContext* ctx = g_app->context;
+		ctx->ClearDepthStencilView(g_depthView, D3D11_CLEAR_DEPTH, 1.0f, 0);
+		float fov = Studio_GetViewModelFov();
+		if (fov <= 0.0f)
+			fov = 75.0f;
+		FrameConstants frame = {};
+		BuildViewProjection(camera, aspect, frame.viewProjection, fov);
+		Map_GetLightStyleValues(time, frame.styleValues);
+		if (models)
+		{
+			const StudioView view = MakeStudioView(camera, frame.viewProjection);
+			Studio_DrawViewModels(view, StudioPass::Opaque, time);
+			Studio_DrawViewModels(view, StudioPass::Additive, time);
+		}
+		if (worldReady)
+		{
+			ctx->UpdateSubresource(g_frameConstantBuffer, 0, nullptr, &frame, 0, 0);
+			DrawFlashes(camera, true);
+		}
+	}
+
 	void ReleaseMapResources()
 	{
 		ReleaseWorldSprites();
@@ -1968,6 +2193,7 @@ bool MapRender_Init(AppContext& app)
 void MapRender_Shutdown()
 {
 	ReleaseMapResources();
+	ReleaseEffectResources();
 	SafeRelease(g_depthView);
 	SafeRelease(g_depthTexture);
 	g_depthWidth = g_depthHeight = 0;
@@ -2154,6 +2380,7 @@ void MapRender_Draw(const CameraState& camera, double time)
 			EntityMatrix(entity, matrix);
 			IssueDraw(g_drawItems[i], matrix, &entity);
 		}
+		DrawDecals();
 	}
 	// Studio models after the opaque brushes and before the translucent ones, which do not
 	// write depth and have to blend over the models behind them
@@ -2178,7 +2405,9 @@ void MapRender_Draw(const CameraState& camera, double time)
 	if (worldReady)
 	{
 		DrawSprites(camera);
+		DrawFlashes(camera, false);
 	}
+	DrawViewModelPass(camera, aspect, time, worldReady);
 	ResetRenderState();
 
 	if (g_speeds && g_speeds->intValue != 0)

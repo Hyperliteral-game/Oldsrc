@@ -555,6 +555,25 @@ void Console::RunStartupConfigs()
 			existing->second = command;
 		}
 	}
+
+	// The weapon keys: fire on the left mouse button, secondary fire on the right, reload on R,
+	// weapon slots on the number keys. Each default only goes in when nothing is bound to its
+	// command yet and its key is free, so a player's own choices stay.
+	static const char* const kWeaponDefaults[][2] =
+	{
+		{ "mouse1", "+attack" }, { "mouse2", "+attack2" }, { "r", "+reload" },
+		{ "1", "slot1" }, { "2", "slot2" }, { "3", "slot3" }, { "4", "slot4" }, { "5", "slot5" }, { "q", "lastinv" },
+	};
+	for (const auto& [keyName, command] : kWeaponDefaults)
+	{
+		const std::string wanted = command;
+		const bool bound = std::any_of(m_binds.begin(), m_binds.end(), [&wanted](const auto& bind) { return bind.second == wanted; });
+		const int key = KeyNames_FromName(keyName);
+		if (!bound && key >= 0 && m_binds.find(key) == m_binds.end())
+		{
+			m_binds[key] = command;
+		}
+	}
 }
 
 bool Console::WriteConfig()
