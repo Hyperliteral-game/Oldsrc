@@ -2,12 +2,16 @@
 
 #include "Ai.h"
 #include "AiBrain.h"
+#include "AiCover.h"
+#include "AiFollow.h"
 #include "AiMover.h"
 #include "AiNav.h"
 #include "AiPerception.h"
 #include "AiRelations.h"
 #include "AiSequences.h"
+#include "AiSpeech.h"
 #include "AiWorld.h"
+#include "WeaponLogic.h"
 
 // What every monster of a class shares. A later step reads these from config files; for now the
 // classes are described in code (Ai.cpp).
@@ -17,6 +21,7 @@ enum class AttackKind
 	None,
 	Melee,   // hurts the enemy when it is still within range at the moment of the blow
 	Hitscan, // a shot that must reach the enemy
+	Leap,    // a jump at the enemy that hurts it if the jump reaches it
 };
 
 struct MonsterAttack
@@ -28,6 +33,8 @@ struct MonsterAttack
 	float delay = 0.35f;     // from the start of the animation to the blow
 	float knockback = 100.0f;
 	float spread = 0.0f;     // hitscan: half the width of the cone, as a tangent
+	float leapSpeed = 380.0f; // leap: horizontal speed of the jump
+	float recovery = 0.6f;    // leap: stands still this long after landing
 };
 
 struct MonsterDef
@@ -43,10 +50,21 @@ struct MonsterDef
 	float turnSpeed = 240.0f;
 	float flinchDamage = 12.0f;     // a hit of at least this much makes it flinch
 	float flinchInterval = 2.0f;    // and not again for this long
+	float flinchChance = 0.35f;     // chance that a smaller hit flinches too
 	float corpseSeconds = 30.0f;    // how long a corpse stays; 0 = until the map ends
 	SenseConfig sense;
 	BrainConfig brain;
 	MonsterAttack attack;
+
+	// People: what only the guards and the scientists do
+	bool armed = false;             // holds a pistol and shoots by the weapon rules (attack.kind is Hitscan)
+	int holsteredBody = -1;         // the model's "body" while the weapon is put away (-1: leave the body alone)
+	int drawnBody = -1;             // ... and while it is in the hand
+	bool canBeUsed = false;         // the use key (or a use from a script) makes it follow, or wait
+	bool screamsWhenHurt = false;   // uses the scream lines, not the pain ones, when hit
+	bool hostileKey = false;        // a map key "hostile" 1 puts it in hostileClass
+	char hostileClass[kRelationNameLength] = {};
+	const SpeechTable* speech = nullptr;
 };
 
 constexpr int kMaxMonsters = 64;
@@ -75,6 +93,7 @@ struct MonsterInstance
 	double nextRepath = 0.0;
 	float pathGoal[3] = {};
 	bool hasPathGoal = false;
+	char relationClass[kRelationNameLength] = {}; // its own class: the definition's, or the hostile one
 	bool damaged = false;       // hurt since the last decision
 	bool scripted = false;
 	bool dead = false;
@@ -87,6 +106,24 @@ struct MonsterInstance
 	double nextAttack = 0.0;
 	double hitTime = 0.0;       // when the blow of the attack in progress lands
 	bool hitPending = false;
+
+	// People
+	FollowState follow;
+	float leaderDistance = 0.0f;
+	WeaponState weapon;
+	int bodyCount = 0;          // submodel combinations of the model, to know whether the body can change
+	bool weaponShown = false;
+	double lastCombatTime = -1.0e9;
+	float coverSpot[3] = {};
+	bool hasCoverSpot = false;
+	double nextCoverSearch = 0.0;
+	double coverUnavailableUntil = 0.0;
+	SpeechGate speech;
+	double nextIdleRemark = 0.0;
+
+	// Leaping (the headcrab)
+	LeapState leap;
+	bool leapHit = false;       // the jump in progress has hurt its target already
 
 	double deathEnd = 0.0;      // the death sequence is over
 	double corpseFadeStart = 0.0;
@@ -115,6 +152,9 @@ MonsterInstance* Monster_Find(EntityHandle handle);
 bool Monster_SetScripted(EntityHandle handle, bool scripted);
 // The relation class of an entity: "player" for the player, the monster's own, "" for others
 const char* Monster_ClassOf(EntityHandle handle);
+// The player pressed the use key: the person in front of them (inside kUseReach and the view cone)
+// that answers to it is used (follows, or waits). Returns whether anyone was.
+bool Monster_PlayerUse();
 
 // Adds the senses and the path of every monster to the debug drawing (Ai_Render decides what)
 void Monster_DebugDraw(bool senses, bool paths);

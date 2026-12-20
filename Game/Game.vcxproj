@@ -136,6 +136,9 @@
     <ClCompile Include="WeaponLogic.cpp" />
     <ClCompile Include="Ai.cpp" />
     <ClCompile Include="AiBrain.cpp" />
+    <ClCompile Include="AiCover.cpp" />
+    <ClCompile Include="AiFollow.cpp" />
+    <ClCompile Include="AiSpeech.cpp" />
     <ClCompile Include="AiMath.cpp" />
     <ClCompile Include="AiMover.cpp" />
     <ClCompile Include="AiNav.cpp" />
@@ -143,6 +146,7 @@
     <ClCompile Include="AiRelations.cpp" />
     <ClCompile Include="AiSequences.cpp" />
     <ClCompile Include="Monster.cpp" />
+    <ClCompile Include="MonsterClasses.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\shared\api.h" />
@@ -150,6 +154,9 @@
     <ClInclude Include="WeaponLogic.h" />
     <ClInclude Include="Ai.h" />
     <ClInclude Include="AiBrain.h" />
+    <ClInclude Include="AiCover.h" />
+    <ClInclude Include="AiFollow.h" />
+    <ClInclude Include="AiSpeech.h" />
     <ClInclude Include="AiMover.h" />
     <ClInclude Include="AiNav.h" />
     <ClInclude Include="AiPerception.h" />
@@ -157,6 +164,7 @@
     <ClInclude Include="AiSequences.h" />
     <ClInclude Include="AiWorld.h" />
     <ClInclude Include="Monster.h" />
+    <ClInclude Include="MonsterClasses.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

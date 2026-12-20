@@ -4,7 +4,7 @@
 
 namespace
 {
-	constexpr int kIntentCount = 7;
+	constexpr int kIntentCount = kBrainIntentCount;
 
 	void SetMood(BrainState& state, Mood mood, double now, BrainDecision& decision)
 	{
@@ -91,7 +91,7 @@ void Brain_ClearInvestigation(BrainState& state)
 	state.investigating = false;
 }
 
-void Brain_Scores(const BrainState& state, const BrainConfig& config, const BrainInputs& in, float outScores[7])
+void Brain_Scores(const BrainState& state, const BrainConfig& config, const BrainInputs& in, float outScores[kBrainIntentCount])
 {
 	for (int i = 0; i < kIntentCount; ++i)
 		outScores[i] = 0.0f;
@@ -108,6 +108,11 @@ void Brain_Scores(const BrainState& state, const BrainConfig& config, const Brai
 
 	if (config.fleeBelowHealth > 0.0f && in.healthFraction < config.fleeBelowHealth && knowsEnemy)
 		outScores[static_cast<int>(Intent::Flee)] = 1.5f;
+	else if (config.fleeOnSight && knowsEnemy)
+		outScores[static_cast<int>(Intent::Flee)] = 1.4f;
+	// Hurt badly but armed: hide instead of running, and only when a hiding place exists
+	else if (config.coverBelowHealth > 0.0f && in.healthFraction < config.coverBelowHealth && knowsEnemy && in.coverAvailable)
+		outScores[static_cast<int>(Intent::Cover)] = 1.2f;
 	if (combat && in.enemyVisible && in.enemyInAttackRange)
 		outScores[static_cast<int>(Intent::Attack)] = 0.7f + 0.3f * config.aggression;
 	if (combat && knowsEnemy)
@@ -120,6 +125,14 @@ void Brain_Scores(const BrainState& state, const BrainConfig& config, const Brai
 			chase = (0.3f + 0.4f * config.aggression) * (0.4f + 0.6f * fresh);
 		}
 		outScores[static_cast<int>(Intent::Chase)] = chase;
+	}
+	if (in.followActive)
+	{
+		// Hysteresis: it starts walking only once the leader is clearly away, and keeps walking until
+		// it has caught up, so standing at the edge of the distance does not make it twitch
+		const float limit = state.intent == Intent::Follow ? config.followNear : config.followFar;
+		if (in.leaderDistance > limit)
+			outScores[static_cast<int>(Intent::Follow)] = 0.5f;
 	}
 	if (state.investigating && !in.investigateReached && in.now - state.investigateSince < config.investigateSeconds && !(combat && knowsEnemy))
 		outScores[static_cast<int>(Intent::Investigate)] = 0.45f;
@@ -188,6 +201,8 @@ const char* Brain_IntentName(Intent intent)
 	case Intent::Attack: return "attack";
 	case Intent::Flee: return "flee";
 	case Intent::Script: return "script";
+	case Intent::Follow: return "follow";
+	case Intent::Cover: return "cover";
 	}
 	return "?";
 }

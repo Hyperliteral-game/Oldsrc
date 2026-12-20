@@ -15,6 +15,8 @@ namespace
 	const PatternList kWalk = { { "walk", nullptr } };
 	const PatternList kRun = { { "run", "sprint", nullptr } };
 	const PatternList kAttack = { { "attack", "shoot", "fire", "swing", "bite", "claw", "melee", nullptr } };
+	const PatternList kReload = { { "reload", nullptr } };
+	const PatternList kLeap = { { "leap", "jump", nullptr } };
 	const PatternList kFlinch = { { "flinch", "pain", "hurt", nullptr } };
 	const PatternList kDieAny = { { "die_simple", "diesimple", "die", "death", "dead", nullptr } };
 
@@ -124,6 +126,14 @@ int Sequences_Pick(const SequenceTable& table, Activity activity, int hitGroup, 
 		return PickFrom(table, kAttack, random, false);
 	case Activity::Flinch:
 		return PickFrom(table, kFlinch, random, false);
+	case Activity::Reload:
+		return PickFrom(table, kReload, random, false);
+	case Activity::Leap:
+	{
+		// A model without a jump animation still attacks with its ordinary one
+		const int leap = PickFrom(table, kLeap, random, false);
+		return leap >= 0 ? leap : PickFrom(table, kAttack, random, false);
+	}
 	case Activity::Die:
 	{
 		if (hitGroup > 0 && hitGroup < 8)

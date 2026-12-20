@@ -230,3 +230,75 @@ MoveResult Mover_Step(MoverState& state, const MoverConfig& config, const AiWorl
 	SettleOnGround(state, config, world, dt);
 	return result;
 }
+
+bool Leap_Velocity(const float from[3], const float to[3], float horizontalSpeed, float gravity, float outVelocity[3])
+{
+	const float dx = to[0] - from[0];
+	const float dy = to[1] - from[1];
+	const float distance = std::sqrt(dx * dx + dy * dy);
+	if (distance < 1e-3f || !(horizontalSpeed > 0.0f))
+		return false;
+	// A very short hop would need an absurd climb to arrive at the target's height in no time
+	const float time = std::max(distance / horizontalSpeed, 0.2f);
+	outVelocity[0] = dx / time;
+	outVelocity[1] = dy / time;
+	outVelocity[2] = (to[2] - from[2] + 0.5f * gravity * time * time) / time;
+	return true;
+}
+
+void Leap_Start(LeapState& leap, MoverState& state, const float velocity[3])
+{
+	leap.active = true;
+	leap.airTime = 0.0f;
+	leap.hitWall = false;
+	AiMath::Copy(leap.velocity, velocity);
+	state.onGround = false;
+	state.fallSpeed = 0.0f;
+	Mover_ClearPath(state);
+	state.yaw = std::atan2(velocity[1], velocity[0]) * 180.0f / AiMath::kPi;
+}
+
+bool Leap_Step(LeapState& leap, MoverState& state, const MoverConfig& config, const AiWorld& world, float dt)
+{
+	if (!leap.active)
+		return false;
+	if (!world.traceBox || !(dt > 0.0f))
+	{
+		leap.active = false;
+		return false;
+	}
+	leap.airTime += dt;
+	const float target[3] = { state.position[0] + leap.velocity[0] * dt, state.position[1] + leap.velocity[1] * dt, state.position[2] + leap.velocity[2] * dt };
+	AiTrace trace;
+	Box(world, config, state.position, target, trace);
+	if (trace.allSolid || trace.startSolid)
+	{
+		leap.active = false;
+		return false;
+	}
+	AiMath::Copy(state.position, trace.endPos);
+	leap.velocity[2] -= config.gravity * dt;
+	if (trace.fraction < 1.0f)
+	{
+		if (trace.normal[2] >= config.minFloorNormalZ)
+		{
+			// Landed on a floor
+			leap.active = false;
+			state.onGround = true;
+			state.fallSpeed = 0.0f;
+			return false;
+		}
+		// A wall or a ceiling: the sideways speed is gone, it drops from here
+		leap.velocity[0] = 0.0f;
+		leap.velocity[1] = 0.0f;
+		if (trace.normal[2] < -0.5f && leap.velocity[2] > 0.0f)
+			leap.velocity[2] = 0.0f;
+		leap.hitWall = true;
+	}
+	if (leap.airTime >= kLeapMaxAirSeconds)
+	{
+		leap.active = false;
+		return false;
+	}
+	return true;
+}

@@ -63,3 +63,27 @@ MoveResult Mover_Step(MoverState& state, const MoverConfig& config, const AiWorl
 	const MoverNeighbour* neighbours, int neighbourCount, float faceYaw);
 // Turns to face yaw without moving, at the configured turn speed. Returns whether it faces it.
 bool Mover_Turn(MoverState& state, const MoverConfig& config, float dt, float yaw);
+
+// ---- Leaping ----
+//
+// A jump at a target: the box is thrown along an arc and falls under gravity until it lands on a
+// floor. Nothing steers it in the air. It ends when the box stands on something flat, when it
+// starts inside solid, or when it has been in the air for too long.
+
+struct LeapState
+{
+	bool active = false;
+	float velocity[3] = {};
+	float airTime = 0.0f;
+	bool hitWall = false; // it ran into a wall on the way (the horizontal speed was lost)
+};
+
+constexpr float kLeapMaxAirSeconds = 2.0f;
+
+// The launch velocity that carries the box from "from" to "to" in a straight line seen from above at
+// horizontalSpeed units per second, under gravity. False when the target is at the same spot.
+bool Leap_Velocity(const float from[3], const float to[3], float horizontalSpeed, float gravity, float outVelocity[3]);
+// Starts a leap with the given launch velocity
+void Leap_Start(LeapState& leap, MoverState& state, const float velocity[3]);
+// One step of dt seconds. Returns true while it is still in the air; false once it landed (state.onGround is then true).
+bool Leap_Step(LeapState& leap, MoverState& state, const MoverConfig& config, const AiWorld& world, float dt);

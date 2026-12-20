@@ -25,12 +25,21 @@ enum class Intent
 	Attack,      // the enemy is in reach
 	Flee,        // get away from the enemy
 	Script,      // a scripted sequence decides
+	Follow,      // keep up with the person this monster was told to follow
+	Cover,       // go to a place the enemy cannot see and wait there (low health)
 };
+
+// How many intents there are, for the arrays of scores
+constexpr int kBrainIntentCount = 9;
 
 struct BrainConfig
 {
 	float aggression = 0.6f;       // 0..1: how much it prefers fighting to everything else
 	float fleeBelowHealth = 0.0f;  // runs away below this fraction of its health; 0 never flees
+	bool fleeOnSight = false;      // runs from any enemy it knows of, whatever its health (the unarmed)
+	float coverBelowHealth = 0.0f; // goes to cover below this fraction of its health; 0 never does
+	float followNear = 100.0f;     // a follower stops walking when this close to the leader ...
+	float followFar = 170.0f;      // ... and starts again when further than this
 	float attackRange = 64.0f;     // distance it can attack from
 	float combatSeconds = 8.0f;    // stays in combat this long after last seeing or being hit
 	float alertSeconds = 6.0f;     // stays alert this long after the last sign of trouble
@@ -53,6 +62,9 @@ struct BrainInputs
 	float memoryAge = 0.0f;        // seconds since it was seen
 	bool heardSound = false;       // a noise worth checking was heard since the last decision
 	bool investigateReached = false; // it is at the place the noise came from
+	bool followActive = false;     // it was told to follow someone who is still around
+	float leaderDistance = 0.0f;   // how far away that someone is
+	bool coverAvailable = true;    // the last search for cover found a place (false: it found none)
 };
 
 struct BrainState
@@ -82,7 +94,7 @@ void Brain_NoteSound(BrainState& state, const float position[3], double now);
 // Drops the noise (arrived, or the monster saw an enemy instead)
 void Brain_ClearInvestigation(BrainState& state);
 // The score each intent has for these inputs, for tests and debugging. Index with the Intent value.
-void Brain_Scores(const BrainState& state, const BrainConfig& config, const BrainInputs& inputs, float outScores[7]);
+void Brain_Scores(const BrainState& state, const BrainConfig& config, const BrainInputs& inputs, float outScores[kBrainIntentCount]);
 // One decision
 BrainDecision Brain_Think(BrainState& state, const BrainConfig& config, const BrainInputs& inputs);
 

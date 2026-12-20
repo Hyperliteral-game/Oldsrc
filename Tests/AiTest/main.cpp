@@ -9,12 +9,17 @@
 // Exit code 0 = every check passed.
 
 #include "../../Game/AiBrain.h"
+#include "../../Game/AiCover.h"
+#include "../../Game/AiFollow.h"
 #include "../../Game/AiMover.h"
 #include "../../Game/AiNav.h"
 #include "../../Game/AiPerception.h"
 #include "../../Game/AiRelations.h"
 #include "../../Game/AiSequences.h"
+#include "../../Game/AiSpeech.h"
 #include "../../Game/AiWorld.h"
+#include "../../Game/MonsterClasses.h"
+#include "../../Game/WeaponLogic.h"
 
 #include "BspGS.h"
 #include "Collision.h"
@@ -528,19 +533,19 @@ namespace
 		near.enemyVisible = true;
 		near.enemyInAttackRange = true;
 		near.hasMemory = true;
-		float scores[7];
+		float scores[kBrainIntentCount];
 		Brain_Scores(scoring, config, near, scores);
 		CHECK(scores[static_cast<int>(Intent::Attack)] > scores[static_cast<int>(Intent::Chase)]);
 		BrainConfig timid = config;
 		timid.aggression = 0.0f;
-		float timidScores[7];
+		float timidScores[kBrainIntentCount];
 		Brain_Scores(scoring, timid, near, timidScores);
 		CHECK(timidScores[static_cast<int>(Intent::Attack)] < scores[static_cast<int>(Intent::Attack)]);
 		// A trail going cold scores less than a fresh one, and a forgotten one nothing
 		BrainInputs trail = At(1.0);
 		trail.hasMemory = true;
 		trail.memoryAge = 1.0f;
-		float fresh[7], cold[7], gone[7];
+		float fresh[kBrainIntentCount], cold[kBrainIntentCount], gone[kBrainIntentCount];
 		Brain_Scores(scoring, config, trail, fresh);
 		trail.memoryAge = 12.0f;
 		Brain_Scores(scoring, config, trail, cold);
@@ -1411,6 +1416,499 @@ namespace
 		}
 		CHECK(found > 40 && failed == 0);
 	}
+
+	// ---- People and creatures: the headcrab, the zombie, the guard and the scientist ----
+
+	void TestSequencesPeople()
+	{
+		SequenceTable guard;
+		guard.Add("idle1", 13, 8.0f, true);
+		guard.Add("walk", 9, 10.0f, true);
+		guard.Add("shoot_gun", 8, 14.0f, false);
+		guard.Add("reload", 20, 10.0f, false);
+		unsigned random = 3;
+		CHECK(Sequences_Pick(guard, Activity::Reload, 0, random) == 3);
+		CHECK(Sequences_Pick(guard, Activity::Attack, 0, random) == 2); // "shoot", not "reload"
+		CHECK(Sequences_Pick(guard, Activity::Leap, 0, random) == 2);   // no jump animation: the attack one
+		SequenceTable crab;
+		crab.Add("idle", 10, 8.0f, true);
+		crab.Add("attack", 8, 14.0f, false);
+		crab.Add("jump_attack", 12, 14.0f, false);
+		CHECK(Sequences_Pick(crab, Activity::Leap, 0, random) == 2);
+		CHECK(Sequences_Pick(crab, Activity::Reload, 0, random) == -1); // nothing to reload
+		SequenceTable none;
+		CHECK(Sequences_Pick(none, Activity::Leap, 0, random) == -1);
+	}
+
+	BrainInputs Seen(double now, float health)
+	{
+		BrainInputs in = At(now);
+		in.enemyVisible = true;
+		in.enemyInAttackRange = true;
+		in.hasMemory = true;
+		in.healthFraction = health;
+		return in;
+	}
+
+	// Runs the brain until the mood has settled and returns the intent
+	Intent Settle(BrainState& state, const BrainConfig& config, BrainInputs in)
+	{
+		Intent last = Intent::None;
+		for (int i = 0; i < 10; ++i)
+		{
+			in.now += kBrainTickSeconds;
+			last = Brain_Think(state, config, in).intent;
+		}
+		return last;
+	}
+
+	void TestBrainPeople()
+	{
+		MonsterClassSet set;
+		MonsterClasses_Fill(set);
+
+		// The guard hides when badly hurt, but only if there is somewhere to hide
+		const BrainConfig& guard = set.guard.brain;
+		BrainState healthy;
+		CHECK(Settle(healthy, guard, Seen(1.0, 1.0f)) == Intent::Attack);
+		BrainState hurt;
+		CHECK(Settle(hurt, guard, Seen(1.0, 0.2f)) == Intent::Cover);
+		BrainState noCover;
+		BrainInputs refused = Seen(1.0, 0.2f);
+		refused.coverAvailable = false;
+		CHECK(Settle(noCover, guard, refused) == Intent::Attack); // nowhere to hide: it fights
+		BrainState unseen;
+		BrainInputs nobody = At(1.0);
+		nobody.healthFraction = 0.2f;
+		CHECK(Settle(unseen, guard, nobody) == Intent::Stand);    // hurt but no enemy: no reason to hide
+		BrainState bordering;
+		CHECK(Settle(bordering, guard, Seen(1.0, 0.31f)) == Intent::Attack);
+		// A guard never runs away
+		float scores[kBrainIntentCount];
+		Brain_Scores(hurt, guard, Seen(5.0, 0.01f), scores);
+		CHECK(scores[static_cast<int>(Intent::Flee)] == 0.0f);
+
+		// The scientist runs from any enemy it knows of, at full health, and forgets it in time
+		const BrainConfig& scientist = set.scientist.brain;
+		BrainState scared;
+		CHECK(Settle(scared, scientist, Seen(1.0, 1.0f)) == Intent::Flee);
+		BrainInputs trail = At(3.0);
+		trail.hasMemory = true;
+		trail.memoryAge = 3.0f;
+		CHECK(Brain_Think(scared, scientist, trail).intent == Intent::Flee); // out of sight but remembered
+		trail.now = 9.0;
+		trail.memoryAge = scientist.forgetSeconds + 1.0f;
+		CHECK(Settle(scared, scientist, trail) == Intent::Stand);
+		// Unarmed: it never attacks, even with the enemy next to it
+		BrainState cornered;
+		Brain_Scores(cornered, scientist, Seen(1.0, 1.0f), scores);
+		cornered.mood = Mood::Combat;
+		Brain_Scores(cornered, scientist, Seen(1.0, 1.0f), scores);
+		CHECK(scores[static_cast<int>(Intent::Flee)] > scores[static_cast<int>(Intent::Chase)]);
+
+		// Following: starts when the leader is clearly away, keeps going until it has caught up
+		BrainState follower;
+		BrainInputs near = At(1.0);
+		near.followActive = true;
+		near.leaderDistance = 150.0f;
+		CHECK(Brain_Think(follower, guard, near).intent == Intent::Stand);
+		near.now = 1.1;
+		near.leaderDistance = 200.0f;
+		CHECK(Brain_Think(follower, guard, near).intent == Intent::Follow);
+		near.now = 1.2;
+		near.leaderDistance = 130.0f; // between the two limits: still walking
+		CHECK(Brain_Think(follower, guard, near).intent == Intent::Follow);
+		near.now = 1.3;
+		near.leaderDistance = 90.0f;
+		CHECK(Brain_Think(follower, guard, near).intent == Intent::Stand);
+		near.now = 1.4;
+		near.leaderDistance = 130.0f; // and does not start again from here
+		CHECK(Brain_Think(follower, guard, near).intent == Intent::Stand);
+		// Told to wait: it stays however far the leader is
+		near.now = 1.5;
+		near.followActive = false;
+		near.leaderDistance = 900.0f;
+		CHECK(Brain_Think(follower, guard, near).intent == Intent::Stand);
+		// A fight comes first, and so does running away
+		BrainState busy;
+		BrainInputs fight = Seen(1.0, 1.0f);
+		fight.followActive = true;
+		fight.leaderDistance = 500.0f;
+		CHECK(Settle(busy, guard, fight) == Intent::Attack);
+		BrainState frightened;
+		CHECK(Settle(frightened, scientist, fight) == Intent::Flee);
+
+		// The headcrab and the zombie attack in reach and chase beyond it
+		BrainState crab;
+		CHECK(Settle(crab, set.headcrab.brain, Seen(1.0, 1.0f)) == Intent::Attack);
+		BrainInputs far = Seen(1.0, 1.0f);
+		far.enemyInAttackRange = false;
+		BrainState crabFar;
+		CHECK(Settle(crabFar, set.headcrab.brain, far) == Intent::Chase);
+		BrainState zombie;
+		CHECK(Settle(zombie, set.zombie.brain, Seen(1.0, 0.1f)) == Intent::Attack); // it does not flee when nearly dead
+		BrainState zombieFar;
+		CHECK(Settle(zombieFar, set.zombie.brain, far) == Intent::Chase);
+	}
+
+	void TestClassNumbers()
+	{
+		MonsterClassSet set;
+		MonsterClasses_Fill(set);
+		CHECK(std::strcmp(set.headcrab.classname, "monster_headcrab") == 0 && std::strcmp(set.zombie.classname, "monster_zombie") == 0);
+		CHECK(std::strcmp(set.guard.classname, "monster_barney") == 0 && std::strcmp(set.scientist.classname, "monster_scientist") == 0);
+		// The headcrab leaps and dies at a touch; the zombie claws, is slow and tough
+		CHECK(set.headcrab.attack.kind == AttackKind::Leap && set.headcrab.attack.damage > 0.0f && set.headcrab.health <= 12.0f);
+		CHECK(set.zombie.attack.kind == AttackKind::Melee && set.zombie.attack.range >= 48.0f && set.zombie.attack.damage >= 15.0f);
+		CHECK(set.zombie.health >= 100.0f && set.zombie.runSpeed < set.guard.walkSpeed);
+		// The guard shoots; the scientist has nothing to shoot with
+		CHECK(set.guard.armed && set.guard.attack.kind == AttackKind::Hitscan && set.guard.canBeUsed && set.guard.hostileKey);
+		CHECK(!set.scientist.armed && set.scientist.attack.kind == AttackKind::None && set.scientist.canBeUsed && set.scientist.screamsWhenHurt);
+		CHECK(!set.zombie.canBeUsed && !set.headcrab.canBeUsed);
+		CHECK(set.guard.speech == &set.guardSpeech && set.scientist.speech == &set.scientistSpeech);
+		// Every class is a different relation class, and the model and the box are left to the class defaults
+		CHECK(std::strcmp(set.guard.relationClass, "guard") == 0 && std::strcmp(set.guard.hostileClass, "guard_hostile") == 0);
+		CHECK(set.headcrab.model[0] == '\0' && set.zombie.model[0] == '\0' && set.guard.model[0] == '\0' && set.scientist.model[0] == '\0');
+	}
+
+	void TestRelationsPeople()
+	{
+		RelationTable table;
+		Relations_SetDefaults(table);
+		const Relation enemy = Relation::Enemy, ally = Relation::Ally;
+		// The friendly guard
+		CHECK(table.Get("guard", "headcrab") == enemy && table.Get("guard", "zombie") == enemy);
+		CHECK(table.Get("guard", "player") == ally && table.Get("guard", "scientist") == ally && table.Get("guard", "guard") == ally);
+		// Attacked by the player, it holds a grudge against that player only
+		GrudgeList grudges;
+		const unsigned player = 1, otherPlayer = 2;
+		CHECK(Relation_Effective(table, "guard", "player", grudges, player) == ally);
+		CHECK(Relation_Attacked(table, "guard", "player", player, grudges));
+		CHECK(Relation_Effective(table, "guard", "player", grudges, player) == enemy);
+		CHECK(Relation_Effective(table, "guard", "player", grudges, otherPlayer) == ally);
+		CHECK(!Relation_Attacked(table, "guard", "player", player, grudges)); // the grudge is not added twice
+		// A scientist hitting a guard changes nothing: that rule does not turn hostile
+		GrudgeList calm;
+		CHECK(!Relation_Attacked(table, "guard", "scientist", 7, calm));
+		CHECK(Relation_Effective(table, "guard", "scientist", calm, 7) == ally);
+		// A guard the map made hostile
+		CHECK(table.Get("guard_hostile", "player") == enemy && table.Get("guard_hostile", "scientist") == enemy);
+		CHECK(table.Get("guard_hostile", "guard") == enemy && table.Get("guard", "guard_hostile") == enemy);
+		CHECK(table.Get("guard_hostile", "headcrab") == enemy && table.Get("guard_hostile", "guard_hostile") == ally);
+		CHECK(table.Get("scientist", "guard_hostile") == enemy);
+		// The creatures
+		CHECK(table.Get("headcrab", "player") == enemy && table.Get("headcrab", "guard") == enemy && table.Get("headcrab", "scientist") == enemy);
+		CHECK(table.Get("zombie", "player") == enemy && table.Get("zombie", "guard_hostile") == enemy);
+		CHECK(table.Get("headcrab", "zombie") == ally && table.Get("zombie", "headcrab") == ally);
+		// The scientist forgives nothing once hit by the player
+		CHECK(table.Get("scientist", "player") == ally && table.TurnsHostile("scientist", "player"));
+		CHECK(table.Get("scientist", "zombie") == enemy && table.Get("scientist", "headcrab") == enemy);
+	}
+
+	void TestSpeech()
+	{
+		MonsterClassSet set;
+		MonsterClasses_Fill(set);
+		// Every situation a class speaks in has lines, and each line names a sound
+		const Speech guardLines[] = { Speech::Follow, Speech::Wait, Speech::Alert, Speech::Attack, Speech::Cover, Speech::Reload, Speech::Hurt, Speech::Death };
+		for (Speech s : guardLines)
+			CHECK(set.guardSpeech.lines[static_cast<int>(s)][0] != nullptr);
+		const Speech scientistLines[] = { Speech::Follow, Speech::Wait, Speech::Alert, Speech::Scream, Speech::Hurt, Speech::Death };
+		for (Speech s : scientistLines)
+			CHECK(set.scientistSpeech.lines[static_cast<int>(s)][0] != nullptr);
+		CHECK(set.scientistSpeech.lines[static_cast<int>(Speech::Attack)][0] == nullptr); // nothing to say about shooting
+
+		SpeechTable table;
+		table.lines[static_cast<int>(Speech::Hurt)][0] = "a.wav";
+		table.lines[static_cast<int>(Speech::Hurt)][1] = "b.wav";
+		table.lines[static_cast<int>(Speech::Hurt)][2] = "c.wav";
+		table.cooldown[static_cast<int>(Speech::Hurt)] = 1.0f;
+		table.lines[static_cast<int>(Speech::Follow)][0] = "ok.wav";
+		table.cooldown[static_cast<int>(Speech::Follow)] = 2.0f;
+		table.lines[static_cast<int>(Speech::Death)][0] = "die.wav";
+		SpeechGate gate;
+		const char* first = Speech_Choose(table, gate, Speech::Hurt, 0.0);
+		CHECK(first != nullptr);
+		CHECK(Speech_Choose(table, gate, Speech::Hurt, 0.5) == nullptr);   // too soon after any line
+		CHECK(Speech_Choose(table, gate, Speech::Follow, 0.5) == nullptr); // a different situation, but the gap applies
+		const char* second = Speech_Choose(table, gate, Speech::Hurt, 1.3);
+		CHECK(second != nullptr && std::strcmp(first, second) != 0);       // not the same line twice running
+		const char* ok = Speech_Choose(table, gate, Speech::Follow, 2.6);
+		CHECK(ok != nullptr && std::strcmp(ok, "ok.wav") == 0);
+		CHECK(Speech_Choose(table, gate, Speech::Follow, 3.9) == nullptr); // its own cooldown (2 s) is still running
+		CHECK(Speech_Choose(table, gate, Speech::Follow, 4.7) != nullptr);
+		CHECK(Speech_Choose(table, gate, Speech::Alert, 99.0) == nullptr); // no lines for it
+		// A dying monster always cries out
+		Speech_Choose(table, gate, Speech::Hurt, 100.0);
+		const char* last = Speech_Choose(table, gate, Speech::Death, 100.01);
+		CHECK(last != nullptr && std::strcmp(last, "die.wav") == 0);
+		// Whatever the order of calls, a line is always one of the table's
+		SpeechGate noisy;
+		noisy.random = 99;
+		bool known = true;
+		int spoken = 0;
+		for (int i = 0; i < 3000; ++i)
+		{
+			const Speech situation = static_cast<Speech>((i * 7) % static_cast<int>(Speech::Count));
+			const char* line = Speech_Choose(table, noisy, situation, i * 0.4);
+			if (!line)
+				continue;
+			++spoken;
+			known = known && (std::strcmp(line, "a.wav") == 0 || std::strcmp(line, "b.wav") == 0 || std::strcmp(line, "c.wav") == 0 ||
+				std::strcmp(line, "ok.wav") == 0 || std::strcmp(line, "die.wav") == 0);
+		}
+		CHECK(known && spoken > 100);
+		CHECK(Speech_Choose(table, noisy, Speech::Count, 1.0) == nullptr);
+	}
+
+	void TestFollow()
+	{
+		FollowState state;
+		CHECK(!state.active);
+		CHECK(Follow_Use(state, 5) && state.active && state.leader == 5);   // used: it comes along
+		CHECK(!Follow_Use(state, 5) && !state.active);                      // used again by the same one: it waits
+		CHECK(Follow_Use(state, 5));
+		CHECK(Follow_Use(state, 9) && state.leader == 9);                   // someone else takes over
+		CHECK(Follow_Use(state, 0) && state.leader == 9);                   // nobody: nothing changes
+		Follow_Drop(state);
+		CHECK(!state.active && state.leader == 0);
+
+		// Who the use key reaches
+		BoxWorld boxes;
+		AddRoom(boxes);
+		AiWorld world = MakeWorld(boxes);
+		const float eye[3] = { 0.0f, 0.0f, 64.0f };
+		const float forward[3] = { 1.0f, 0.0f, 0.0f };
+		UseCandidate list[5];
+		list[0] = { 1, { 60.0f, 0.0f, 54.0f }, true };   // straight ahead
+		list[1] = { 2, { 60.0f, 8.0f, 54.0f }, true };   // ahead, a little off the middle
+		list[2] = { 3, { 60.0f, 60.0f, 54.0f }, true };  // well to the side (45 degrees)
+		list[3] = { 4, { 200.0f, 0.0f, 54.0f }, true };  // too far
+		list[4] = { 5, { 40.0f, 0.0f, 54.0f }, false };  // does not answer to the use key (a creature)
+		const int picked = Follow_PickUseTarget(world, eye, forward, list, 5);
+		CHECK(picked >= 0 && list[picked].id == 1);
+		CHECK(Follow_PickUseTarget(world, eye, forward, list + 2, 3) == -1);
+		CHECK(Follow_PickUseTarget(world, eye, forward, list, 0) == -1);
+		const float behind[3] = { -1.0f, 0.0f, 0.0f };
+		CHECK(Follow_PickUseTarget(world, eye, behind, list, 5) == -1); // looking away from all of them
+		// A wall between hides the one behind it
+		BoxWorld walled;
+		AddRoom(walled);
+		walled.Add(25, -100, 0, 35, 100, 128);
+		AiWorld wallWorld = MakeWorld(walled);
+		CHECK(Follow_PickUseTarget(wallWorld, eye, forward, list, 2) == -1);
+	}
+
+	void TestLeap()
+	{
+		BoxWorld boxes;
+		AddRoom(boxes);
+		const AiWorld world = MakeWorld(boxes);
+		MoverConfig config;
+		config.mins[0] = config.mins[1] = -12.0f;
+		config.maxs[0] = config.maxs[1] = 12.0f;
+		config.maxs[2] = 24.0f;
+		const float dt = 1.0f / 60.0f;
+
+		const float target[3] = { 0.0f, 0.0f, 24.0f };
+		MoverState state;
+		state.position[0] = -250.0f;
+		state.position[1] = 20.0f;
+		float velocity[3];
+		CHECK(Leap_Velocity(state.position, target, 380.0f, config.gravity, velocity));
+		CHECK(velocity[2] > 0.0f && velocity[0] > 0.0f);
+		LeapState leap;
+		Leap_Start(leap, state, velocity);
+		CHECK(leap.active && !state.onGround);
+		float closest = 1.0e9f;
+		int ticks = 0;
+		while (Leap_Step(leap, state, config, world, dt) && ticks < 300)
+		{
+			++ticks;
+			const float here[3] = { state.position[0], state.position[1], state.position[2] };
+			closest = std::min(closest, AiMath::Distance(here, target));
+		}
+		CHECK(!leap.active && state.onGround && ticks < 120 && ticks > 20); // about 0.7 s in the air
+		CHECK(closest < 12.0f);                                              // it passes through the point it was thrown at
+		CHECK(!leap.hitWall);
+		CHECK(std::fabs(state.position[2]) < 0.5f); // and lands on the floor
+
+		// A wall in the way stops it short
+		BoxWorld walled;
+		AddRoom(walled);
+		walled.Add(-120, -200, 0, -100, 200, 100);
+		AiWorld wallWorld = MakeWorld(walled);
+		MoverState blocked;
+		blocked.position[0] = -250.0f;
+		blocked.position[1] = 20.0f;
+		float v2[3];
+		Leap_Velocity(blocked.position, target, 380.0f, config.gravity, v2);
+		LeapState l2;
+		Leap_Start(l2, blocked, v2);
+		int guard = 0;
+		while (Leap_Step(l2, blocked, config, wallWorld, dt) && guard++ < 300) {}
+		CHECK(l2.hitWall && !l2.active && blocked.position[0] < -120.0f + 1.0f && blocked.onGround);
+
+		// Nothing to jump at, or nothing to jump with
+		const float same[3] = { -250.0f, 20.0f, 0.0f };
+		CHECK(!Leap_Velocity(same, same, 380.0f, config.gravity, velocity));
+		CHECK(!Leap_Velocity(same, target, 0.0f, config.gravity, velocity));
+		// Not started: nothing moves
+		LeapState idle;
+		MoverState parked;
+		CHECK(!Leap_Step(idle, parked, config, world, dt));
+
+		// Random jumps always end, on the floor or after the time limit, and never leave the room
+		unsigned seed = 424242;
+		auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return static_cast<float>((seed >> 8) & 0xFFFF) / 65536.0f; };
+		bool bounded = true, ended = true;
+		for (int i = 0; i < 300; ++i)
+		{
+			MoverState s;
+			s.position[0] = -350.0f + next() * 700.0f;
+			s.position[1] = -150.0f + next() * 300.0f;
+			const float aim[3] = { -350.0f + next() * 700.0f, -150.0f + next() * 300.0f, next() * 60.0f };
+			float vel[3];
+			if (!Leap_Velocity(s.position, aim, 150.0f + next() * 400.0f, config.gravity, vel))
+				continue;
+			LeapState l;
+			Leap_Start(l, s, vel);
+			int n = 0;
+			while (Leap_Step(l, s, config, world, dt) && n < 400)
+				++n;
+			ended = ended && !l.active && n < 400;
+			bounded = bounded && s.position[0] > -400.0f && s.position[0] < 400.0f && s.position[1] > -200.0f && s.position[1] < 200.0f &&
+				s.position[2] > -1.0f && s.position[2] < 129.0f;
+		}
+		CHECK(ended && bounded);
+	}
+
+	void TestCover()
+	{
+		// An open room with a pillar: the enemy stands west of it, in the open
+		BoxWorld boxes;
+		AddRoom(boxes);
+		boxes.Add(-100, -60, 0, -60, 60, 128);
+		const AiWorld world = MakeWorld(boxes);
+		CoverQuery request;
+		request.position[0] = -200.0f;
+		request.position[1] = 150.0f;
+		request.enemyFeet[0] = -300.0f;
+		request.enemyFeet[1] = 0.0f;
+		request.maxDistance = 400.0f;
+
+		const float enemyEye[3] = { request.enemyFeet[0], request.enemyFeet[1], request.enemyFeet[2] + request.enemyEyeHeight };
+		const float here[3] = { request.position[0], request.position[1], 48.0f };
+		CHECK(Perception_LineClear(world, enemyEye, here)); // it is in plain view
+		const CoverResult near = Cover_Find(world, nullptr, nullptr, request);
+		CHECK(near.found && near.hidden && near.path.count == 1);
+		const float spotEye[3] = { near.spot[0], near.spot[1], near.spot[2] + request.spotEyeHeight };
+		CHECK(!Perception_LineClear(world, enemyEye, spotEye));               // the enemy cannot see it
+		CHECK(AiMath::Distance2D(near.spot, request.position) >= request.minDistance - 1.0f);
+		CHECK(AiMath::Distance2D(near.spot, request.position) <= request.maxDistance + 1.0f);
+		CHECK(near.spot[0] > -60.0f);                                         // behind the pillar, east of it
+
+		request.preference = CoverPreference::Far;
+		const CoverResult far = Cover_Find(world, nullptr, nullptr, request);
+		CHECK(far.found && far.hidden);
+		CHECK(AiMath::Distance2D(far.spot, request.enemyFeet) >= AiMath::Distance2D(near.spot, request.enemyFeet) - 1.0f);
+
+		// With the walking graph the way there is a real path that ends at the spot
+		NavGrid grid;
+		CHECK(Nav_Build(grid, world, kBoundsMin, kBoundsMax, NavConfig()));
+		NavQuery query;
+		request.preference = CoverPreference::Near;
+		const CoverResult routed = Cover_Find(world, &grid, &query, request);
+		CHECK(routed.found && routed.hidden && routed.path.count >= 1);
+		CHECK(AiMath::Distance2D(routed.path.points[routed.path.count - 1], routed.spot) < 20.0f);
+
+		// An open room has nowhere to hide: nothing, unless an open spot away from the enemy will do
+		BoxWorld open;
+		AddRoom(open);
+		const AiWorld openWorld = MakeWorld(open);
+		CHECK(!Cover_Find(openWorld, nullptr, nullptr, request).found);
+		request.allowOpenSpot = true;
+		const CoverResult away = Cover_Find(openWorld, nullptr, nullptr, request);
+		CHECK(away.found && !away.hidden);
+		CHECK(AiMath::Distance2D(away.spot, request.enemyFeet) > AiMath::Distance2D(request.position, request.enemyFeet) + 64.0f);
+		// No world to trace, no answer
+		AiWorld none;
+		CHECK(!Cover_Find(none, nullptr, nullptr, request).found);
+
+		// Random positions: a spot found is always inside the room, on the floor, and hidden when it says so
+		unsigned seed = 77;
+		auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return static_cast<float>((seed >> 8) & 0xFFFF) / 65536.0f; };
+		bool sane = true;
+		int found = 0;
+		for (int i = 0; i < 80; ++i)
+		{
+			CoverQuery q;
+			q.position[0] = -350.0f + next() * 700.0f;
+			q.position[1] = -150.0f + next() * 300.0f;
+			q.enemyFeet[0] = -350.0f + next() * 700.0f;
+			q.enemyFeet[1] = -150.0f + next() * 300.0f;
+			q.allowOpenSpot = i % 2 == 0;
+			q.preference = i % 3 == 0 ? CoverPreference::Far : CoverPreference::Near;
+			const CoverResult r = Cover_Find(world, &grid, &query, q);
+			if (!r.found)
+				continue;
+			++found;
+			const float eye[3] = { q.enemyFeet[0], q.enemyFeet[1], q.enemyEyeHeight };
+			const float spot[3] = { r.spot[0], r.spot[1], r.spot[2] + q.spotEyeHeight };
+			sane = sane && r.spot[0] > -400.0f && r.spot[0] < 400.0f && r.spot[1] > -200.0f && r.spot[1] < 200.0f && std::fabs(r.spot[2]) < 1.0f;
+			sane = sane && (r.hidden == !Perception_LineClear(world, eye, spot));
+		}
+		CHECK(sane && found > 20);
+	}
+
+	void TestGuardWeapon()
+	{
+		// The guard shoots by the same rules as the player's pistol: a clip of rounds, a click and a reload when empty
+		const PistolSettings& pistol = MonsterClasses_GuardPistol();
+		CHECK(pistol.config.clipSize == 17 && pistol.damage > 0.0f);
+		CHECK(pistol.hitGroupMultiplier[1] > pistol.hitGroupMultiplier[2]); // a head is worth more than a chest
+		WeaponState weapon;
+		weapon.clip = pistol.config.clipSize;
+		weapon.reserve = pistol.config.reserveMax;
+		double now = 0.0;
+		WeaponButtons fire;
+		fire.attack = true;
+		CHECK((Weapon_Update(weapon, pistol.config, now, fire) & WEAPON_EVENT_PRIMARY) == 0); // holstered: nothing happens
+		CHECK(Weapon_Draw(weapon, pistol.config, now) & WEAPON_EVENT_DRAW_STARTED);
+		int shots = 0, reloads = 0;
+		bool drewBeforeFiring = true;
+		for (int i = 0; i < 60 * 12; ++i)
+		{
+			now = i / 60.0;
+			WeaponButtons buttons;
+			buttons.attack = true;
+			buttons.reload = weapon.clip == 0;
+			const unsigned events = Weapon_Update(weapon, pistol.config, now, buttons);
+			if (events & WEAPON_EVENT_PRIMARY)
+			{
+				++shots;
+				drewBeforeFiring = drewBeforeFiring && now >= pistol.config.drawTime;
+			}
+			if (events & WEAPON_EVENT_RELOAD_STARTED)
+				++reloads;
+			if (shots == 17)
+				break;
+		}
+		CHECK(shots == 17 && drewBeforeFiring && weapon.clip == 0);
+		bool reloaded = false;
+		for (int i = 0; i < 60 * 3 && !reloaded; ++i)
+		{
+			now += 1.0 / 60.0;
+			WeaponButtons buttons;
+			buttons.reload = true;
+			const unsigned events = Weapon_Update(weapon, pistol.config, now, buttons);
+			if (events & WEAPON_EVENT_RELOAD_STARTED)
+				++reloads;
+			reloaded = (events & WEAPON_EVENT_RELOAD_DONE) != 0;
+		}
+		CHECK(reloaded && reloads >= 1 && weapon.clip == 17);
+	}
+
 }
 
 int main(int argc, char** argv)
@@ -1424,6 +1922,7 @@ int main(int argc, char** argv)
 	TestBrainChoices();
 	TestBrainSpecialMoods();
 	TestSequences();
+	TestSequencesPeople();
 	TestNavBuild();
 	TestNavPaths();
 	TestNavSteps();
@@ -1432,6 +1931,14 @@ int main(int argc, char** argv)
 	TestMoverAvoidance();
 	TestWalkAroundWall();
 	TestNavFuzz();
+	TestBrainPeople();
+	TestClassNumbers();
+	TestRelationsPeople();
+	TestSpeech();
+	TestFollow();
+	TestLeap();
+	TestCover();
+	TestGuardWeapon();
 	if (argc > 1)
 		TestAiMap(argv[1]);
 	if (argc > 2)

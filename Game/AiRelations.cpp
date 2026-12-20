@@ -147,6 +147,16 @@ void Relations_SetDefaults(RelationTable& table)
 	table.Set("guard", "headcrab", Relation::Enemy);
 	table.Set("scientist", "zombie", Relation::Enemy);
 	table.Set("scientist", "headcrab", Relation::Enemy);
+	// A guard the map marks hostile (the "hostile" key): it fights the player, the scientists and the
+	// guards that stay friendly, and has the creatures as enemies like every guard
+	table.Set("guard_hostile", "guard_hostile", Relation::Ally);
+	table.Set("guard_hostile", "player", Relation::Enemy);
+	table.Set("guard_hostile", "scientist", Relation::Enemy);
+	table.Set("guard_hostile", "guard", Relation::Enemy);
+	table.Set("guard_hostile", "zombie", Relation::Enemy);
+	table.Set("guard_hostile", "headcrab", Relation::Enemy);
+	table.Set("guard", "guard_hostile", Relation::Enemy);
+	table.Set("scientist", "guard_hostile", Relation::Enemy);
 	// The test creature of the AI play test: hostile to the player on sight
 	table.Set("aitest", "player", Relation::Enemy);
 	table.Set("aitest", "aitest", Relation::Ally);

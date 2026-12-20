@@ -95,23 +95,34 @@
     <ClCompile Include="main.cpp" />
     <!-- The code under test, from the sources that ship -->
     <ClCompile Include="..\..\Game\AiBrain.cpp" />
+    <ClCompile Include="..\..\Game\AiCover.cpp" />
+    <ClCompile Include="..\..\Game\AiFollow.cpp" />
+    <ClCompile Include="..\..\Game\AiSpeech.cpp" />
     <ClCompile Include="..\..\Game\AiMath.cpp" />
     <ClCompile Include="..\..\Game\AiMover.cpp" />
     <ClCompile Include="..\..\Game\AiNav.cpp" />
     <ClCompile Include="..\..\Game\AiPerception.cpp" />
     <ClCompile Include="..\..\Game\AiRelations.cpp" />
     <ClCompile Include="..\..\Game\AiSequences.cpp" />
+    <ClCompile Include="..\..\Game\MonsterClasses.cpp" />
+    <ClCompile Include="..\..\Game\WeaponLogic.cpp" />
     <!-- The map the walking graph is also tried on -->
     <ClCompile Include="..\..\oldsrc\BspGS.cpp" />
     <ClCompile Include="..\..\oldsrc\Collision.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\Game\AiBrain.h" />
+    <ClInclude Include="..\..\Game\AiCover.h" />
+    <ClInclude Include="..\..\Game\AiFollow.h" />
+    <ClInclude Include="..\..\Game\AiSpeech.h" />
     <ClInclude Include="..\..\Game\AiMover.h" />
     <ClInclude Include="..\..\Game\AiNav.h" />
     <ClInclude Include="..\..\Game\AiPerception.h" />
     <ClInclude Include="..\..\Game\AiRelations.h" />
     <ClInclude Include="..\..\Game\AiSequences.h" />
+    <ClInclude Include="..\..\Game\Monster.h" />
+    <ClInclude Include="..\..\Game\MonsterClasses.h" />
+    <ClInclude Include="..\..\Game\WeaponLogic.h" />
     <ClInclude Include="..\..\Game\AiWorld.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

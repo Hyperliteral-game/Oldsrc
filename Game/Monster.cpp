@@ -1,4 +1,5 @@
 #include "Monster.h"
+#include "MonsterClasses.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +16,6 @@ namespace
 {
 	constexpr double kThinkInterval = 1.0 / 60.0; // the engine's fixed tick
 	constexpr float kPlayerFeetBelowOrigin = 36.0f; // the player's origin is the middle of its box
-	constexpr float kFlinchChance = 0.35f;        // a smaller hit than flinchDamage still sometimes flinches
 	constexpr float kFadeSeconds = 1.5f;
 	constexpr float kFacingToleranceDegrees = 25.0f;
 	constexpr float kPathRefreshDistance = 48.0f;  // the goal moved this far: find a new path
@@ -25,6 +25,13 @@ namespace
 	constexpr float kArriveInvestigate = 48.0f;
 	constexpr float kGoalDropDistance = 256.0f; // how far below a goal the floor is looked for
 	constexpr unsigned kEntityIndexMask = 8191; // an entity handle's slot number, for the log
+	constexpr double kHolsterDelaySeconds = 5.0;   // a shooter puts the weapon away this long after the fight
+	constexpr float kLeapHitReach = 40.0f;         // a leap hurts what it passes this close (horizontally)
+	constexpr float kLeapTargetHeight = 24.0f;     // the leap aims this far above the target's feet
+	constexpr double kCoverSearchInterval = 1.0;
+	constexpr double kCoverRetrySeconds = 3.0;     // no hiding place found: fight on for this long before looking again
+	constexpr float kRunAfterLeaderDistance = 260.0f;
+	constexpr int kMaxSounds = 128;
 
 	MonsterDef g_defs[16];
 	int g_defCount = 0;
@@ -36,6 +43,7 @@ namespace
 		char path[96] = {};
 		ModelHandle handle = INVALID_HANDLE;
 		SequenceTable table;
+		int bodyCount = 1;
 	};
 	ModelEntry g_models[16];
 	int g_modelCount = 0;
@@ -137,6 +145,7 @@ namespace
 		ModelInfo info = {};
 		if (api->GetModelInfo_a(model, &info))
 		{
+			entry.bodyCount = static_cast<int>(info.bodyCount);
 			for (u32 i = 0; i < info.sequenceCount; ++i)
 			{
 				ModelSequenceInfo sequence = {};
@@ -145,6 +154,62 @@ namespace
 			}
 		}
 		return &entry.table;
+	}
+
+	int ModelBodyCount(const char* path)
+	{
+		for (int i = 0; i < g_modelCount; ++i)
+		{
+			if (_stricmp(g_models[i].path, path) == 0)
+				return g_models[i].bodyCount;
+		}
+		return 1;
+	}
+
+	// ---- Sounds ----
+
+	struct SoundEntry
+	{
+		char name[64] = {};
+		SoundHandle handle = INVALID_HANDLE;
+	};
+	SoundEntry g_sounds[kMaxSounds];
+	int g_soundCount = 0;
+
+	// A sound by name, loaded the first time it is wanted. A name the game's data does not have is
+	// remembered as missing (INVALID_HANDLE), so it is neither looked for again nor played.
+	SoundHandle FindSound(const char* name)
+	{
+		for (int i = 0; i < g_soundCount; ++i)
+		{
+			if (_stricmp(g_sounds[i].name, name) == 0)
+				return g_sounds[i].handle;
+		}
+		if (g_soundCount >= kMaxSounds)
+			return INVALID_HANDLE;
+		SoundEntry& entry = g_sounds[g_soundCount++];
+		strncpy_s(entry.name, name, _TRUNCATE);
+		entry.handle = api->PrecacheSound_a(name);
+		return entry.handle;
+	}
+
+	void PlaySoundAt(const char* name, const float at[3])
+	{
+		const SoundHandle sound = FindSound(name);
+		if (sound != INVALID_HANDLE)
+			api->EmitSound_a(sound, ToVec(at), 1.0f, ATTN_NORM, SOUND_NONE);
+	}
+
+	// A line of speech for the situation, if the class has one and it is time to speak
+	void Say(MonsterInstance& m, Speech situation, double now)
+	{
+		if (!m.def->speech)
+			return;
+		const char* name = Speech_Choose(*m.def->speech, m.speech, situation, now);
+		if (!name)
+			return;
+		const float mouth[3] = { m.mover.position[0], m.mover.position[1], m.mover.position[2] + m.def->sense.eyeHeight };
+		PlaySoundAt(name, mouth);
 	}
 
 	// ---- Animation ----
@@ -206,7 +271,7 @@ namespace
 			const Candidate& c = g_candidates[i];
 			if (c.handle == m.handle)
 				continue;
-			if (Relation_Effective(Ai_Relations(), def.relationClass, c.relationClass, m.grudges, c.handle) != Relation::Enemy)
+			if (Relation_Effective(Ai_Relations(), m.relationClass, c.relationClass, m.grudges, c.handle) != Relation::Enemy)
 				continue;
 			const float distance = AiMath::Distance(eye, c.center);
 			if (distance > def.sense.viewRange)
@@ -246,7 +311,7 @@ namespace
 					return;
 				const char* sourceClass = Monster_ClassOf(event.source);
 				// Only noises made by something it is against are worth a look
-				if (Relation_Effective(Ai_Relations(), def.relationClass, sourceClass, m.grudges, event.source) != Relation::Enemy)
+				if (Relation_Effective(Ai_Relations(), m.relationClass, sourceClass, m.grudges, event.source) != Relation::Enemy)
 					return;
 				const float distance = AiMath::Distance(eye, event.origin);
 				if (distance > Perception_HearingRange(def.sense, event, true))
@@ -363,6 +428,40 @@ namespace
 		api->Print_a(text, SYS_OK);
 	}
 
+	// Where the leader stands (its feet); false when there is none to follow any more
+	bool LeaderFeet(MonsterInstance& m, float out[3])
+	{
+		if (!m.follow.active)
+			return false;
+		const bool isPlayer = m.follow.leader == Ai_PlayerHandle();
+		if (!api->IsEntityValid_a(m.follow.leader) || (isPlayer && Ai_PlayerDead()) || !GetOrigin(m.follow.leader, out))
+		{
+			Follow_Drop(m.follow);
+			return false;
+		}
+		if (isPlayer)
+			out[2] -= kPlayerFeetBelowOrigin;
+		return true;
+	}
+
+	// A place to hide at or run to, with the way there, set as the monster's path. False when none was found.
+	bool FindRefuge(MonsterInstance& m, CoverPreference preference, bool allowOpenSpot)
+	{
+		CoverQuery request;
+		AiMath::Copy(request.position, m.mover.position);
+		AiMath::Copy(request.enemyFeet, m.enemyVisible || !m.memory.valid ? m.enemyFeet : m.memory.position);
+		request.preference = preference;
+		request.allowOpenSpot = allowOpenSpot;
+		const CoverResult result = Cover_Find(Ai_World(), Ai_Nav(), &Ai_NavQuery(), request);
+		if (!result.found)
+			return false;
+		Mover_SetPath(m.mover, result.path);
+		AiMath::Copy(m.coverSpot, result.spot);
+		m.hasCoverSpot = true;
+		m.hasPathGoal = false;
+		return true;
+	}
+
 	void BrainTick(MonsterInstance& m, double now)
 	{
 		const MonsterDef& def = *m.def;
@@ -390,10 +489,23 @@ namespace
 		}
 		if (m.brain.investigating)
 			in.investigateReached = AiMath::Distance2D(m.mover.position, m.brain.investigatePosition) < kArriveInvestigate;
+		float leaderFeet[3] = {};
+		in.followActive = LeaderFeet(m, leaderFeet);
+		if (in.followActive)
+			in.leaderDistance = m.leaderDistance = AiMath::Distance2D(m.mover.position, leaderFeet);
+		in.coverAvailable = now >= m.coverUnavailableUntil;
 		m.damaged = false;
 
 		const BrainDecision decision = Brain_Think(m.brain, def.brain, in);
 		LogDecision(m, decision);
+		// What it says when the situation changes
+		if (decision.moodChanged && decision.mood == Mood::Combat && m.enemyVisible)
+			Say(m, Speech::Alert, now);
+		if (decision.intentChanged && decision.intent == Intent::Cover)
+			Say(m, Speech::Cover, now);
+
+		if (decision.intent != Intent::Flee && decision.intent != Intent::Cover)
+			m.hasCoverSpot = false;
 
 		switch (decision.intent)
 		{
@@ -403,10 +515,28 @@ namespace
 		case Intent::Investigate:
 			RequestPath(m, m.brain.investigatePosition, now);
 			break;
+		case Intent::Follow:
+			RequestPath(m, leaderFeet, now);
+			break;
+		case Intent::Cover:
+			// At the hiding place it waits; it looks for another when the enemy has found it there
+			if (!Mover_HasTarget(m.mover) && (m.enemyVisible || !m.hasCoverSpot) && now >= m.nextCoverSearch)
+			{
+				m.nextCoverSearch = now + kCoverSearchInterval;
+				if (!FindRefuge(m, CoverPreference::Near, false))
+					m.coverUnavailableUntil = now + kCoverRetrySeconds; // none: the brain goes on fighting meanwhile
+			}
+			break;
 		case Intent::Flee:
 		{
+			if (Mover_HasTarget(m.mover) || (m.hasCoverSpot && !m.enemyVisible) || now < m.nextCoverSearch)
+				break;
+			m.nextCoverSearch = now + kCoverSearchInterval;
+			// A safe spot out of the enemy's sight; failing that, straight away from it
+			if (FindRefuge(m, CoverPreference::Far, true))
+				break;
 			float goal[3];
-			if (!Mover_HasTarget(m.mover) && FleeGoal(m, goal))
+			if (FleeGoal(m, goal))
 			{
 				NavPath path;
 				AiMath::Copy(path.points[0], goal);
@@ -433,6 +563,81 @@ namespace
 
 	// ---- Attacking ----
 
+	// Hurts the enemy of a monster that is still in reach of it: the same call for a claw, a bite and a shot
+	void DamageTarget(MonsterInstance& m, EntityHandle target, const float direction[3], const float point[3], DamageKind kind, int hitGroup, float amount, float knockback)
+	{
+		DamageInfo info = {};
+		info.attacker = m.handle;
+		info.inflictor = m.handle;
+		info.amount = amount;
+		info.kind = kind;
+		info.direction = ToVec(direction);
+		info.point = ToVec(point);
+		info.hitGroup = hitGroup;
+		info.knockback = knockback;
+		api->DamageEntity_a(target, &info);
+	}
+
+	const PistolSettings& GuardPistol()
+	{
+		return MonsterClasses_GuardPistol();
+	}
+
+	// One round from the weapon at the enemy. It hurts whoever it hits that the shooter is against, and
+	// never a friend that stands in the way.
+	void FireWeaponShot(MonsterInstance& m, double now)
+	{
+		const MonsterDef& def = *m.def;
+		const PistolSettings& pistol = GuardPistol();
+		const float from[3] = { m.mover.position[0], m.mover.position[1], m.mover.position[2] + def.sense.eyeHeight };
+		float center[3] = { m.enemyFeet[0], m.enemyFeet[1], m.enemyFeet[2] + 36.0f };
+		if (m.enemy != INVALID_HANDLE && api->IsEntityValid_a(m.enemy))
+		{
+			float feet[3];
+			if (GetOrigin(m.enemy, feet))
+			{
+				if (m.enemy == Ai_PlayerHandle())
+					feet[2] -= kPlayerFeetBelowOrigin;
+				center[0] = feet[0];
+				center[1] = feet[1];
+				center[2] = feet[2] + 36.0f;
+			}
+		}
+		float aim[3] = { center[0] - from[0], center[1] - from[1], center[2] - from[2] };
+		const float length = AiMath::Length(aim);
+		if (length < 1e-3f)
+			return;
+		const float spread = def.attack.spread > 0.0f ? def.attack.spread : pistol.spread;
+		for (float& v : aim)
+			v = v / length + (RandomUnit(m.random) * 2.0f - 1.0f) * spread;
+		const float aimLength = AiMath::Length(aim);
+		for (float& v : aim)
+			v /= aimLength;
+		const float end[3] = { from[0] + aim[0] * pistol.range, from[1] + aim[1] * pistol.range, from[2] + aim[2] * pistol.range };
+
+		Ai_EmitSound(SoundKind::Gunshot, ToVec(from), kGunshotRadius, m.handle);
+		PlaySoundAt("weapons/pl_gun3.wav", from);
+		BulletTraceInfo hit = {};
+		if (!api->TraceBullet_a(ToVec(from), ToVec(end), m.handle, &hit) || hit.trace.fraction >= 1.0f || hit.trace.hitEntity == INVALID_HANDLE)
+			return;
+		const float point[3] = { hit.trace.endPos.x, hit.trace.endPos.y, hit.trace.endPos.z };
+		if (hit.trace.hitEntity == api->GetEntityByIndex_a(0))
+		{
+			api->AddDecal_a(DECAL_BULLET_HOLE, hit.trace.endPos, hit.trace.planeNormal, 4.0f);
+			return;
+		}
+		const EntityHandle target = hit.trace.hitEntity;
+		const bool against = target == m.enemy ||
+			Relation_Effective(Ai_Relations(), m.relationClass, Monster_ClassOf(target), m.grudges, target) == Relation::Enemy;
+		if (!against)
+			return;
+		const int group = hit.hitGroup >= 0 && hit.hitGroup < 8 ? hit.hitGroup : 0;
+		DamageTarget(m, target, aim, point, DAMAGEKIND_BULLET, hit.hitGroup, pistol.damage * pistol.hitGroupMultiplier[group], pistol.knockback);
+		(void)now;
+	}
+
+	// The moment of the blow of an attack that was started: a claw hits if the enemy is still in reach, a
+	// shot has to reach it, a leap takes off
 	void ApplyAttack(MonsterInstance& m, double now)
 	{
 		const MonsterDef& def = *m.def;
@@ -445,6 +650,18 @@ namespace
 		const bool enemyIsPlayer = m.enemy == Ai_PlayerHandle();
 		if (enemyIsPlayer)
 			feet[2] -= kPlayerFeetBelowOrigin;
+		if (def.attack.kind == AttackKind::Leap)
+		{
+			// Jump at where the enemy stands now; the arc cannot follow it if it moves
+			const float aim[3] = { feet[0], feet[1], feet[2] + kLeapTargetHeight };
+			float velocity[3];
+			if (Leap_Velocity(m.mover.position, aim, def.attack.leapSpeed, m.moverConfig.gravity, velocity))
+			{
+				Leap_Start(m.leap, m.mover, velocity);
+				m.leapHit = false;
+			}
+			return;
+		}
 		const float center[3] = { feet[0], feet[1], feet[2] + 36.0f };
 		const float from[3] = { m.mover.position[0], m.mover.position[1], m.mover.position[2] + def.sense.eyeHeight };
 		float toward[3] = { center[0] - from[0], center[1] - from[1], center[2] - from[2] };
@@ -454,20 +671,11 @@ namespace
 		for (float& v : toward)
 			v /= length;
 
-		DamageInfo info = {};
-		info.attacker = m.handle;
-		info.inflictor = m.handle;
-		info.amount = def.attack.damage;
-		info.direction = ToVec(toward);
-		info.knockback = def.attack.knockback;
 		if (def.attack.kind == AttackKind::Melee)
 		{
 			if (AiMath::Distance2D(m.mover.position, feet) > def.attack.range + 24.0f || std::fabs(m.mover.position[2] - feet[2]) > 72.0f)
 				return; // it moved out of reach during the swing
-			info.kind = DAMAGEKIND_MELEE;
-			info.point = ToVec(center);
-			info.hitGroup = HITGROUP_CHEST;
-			api->DamageEntity_a(m.enemy, &info);
+			DamageTarget(m, m.enemy, toward, center, DAMAGEKIND_MELEE, HITGROUP_CHEST, def.attack.damage, def.attack.knockback);
 		}
 		else if (def.attack.kind == AttackKind::Hitscan)
 		{
@@ -481,10 +689,8 @@ namespace
 			Ai_EmitSound(SoundKind::Combat, ToVec(from), kCombatRadius, m.handle);
 			if (!api->TraceBullet_a(ToVec(from), ToVec(end), m.handle, &hit) || hit.trace.fraction >= 1.0f || hit.trace.hitEntity != m.enemy)
 				return;
-			info.kind = DAMAGEKIND_BULLET;
-			info.point = hit.trace.endPos;
-			info.hitGroup = hit.hitGroup;
-			api->DamageEntity_a(m.enemy, &info);
+			const float point[3] = { hit.trace.endPos.x, hit.trace.endPos.y, hit.trace.endPos.z };
+			DamageTarget(m, m.enemy, toward, point, DAMAGEKIND_BULLET, hit.hitGroup, def.attack.damage, def.attack.knockback);
 		}
 		(void)now;
 	}
@@ -492,7 +698,7 @@ namespace
 	void StartAttack(MonsterInstance& m, double now)
 	{
 		const MonsterDef& def = *m.def;
-		const float length = PlayActivity(m, Activity::Attack);
+		const float length = PlayActivity(m, def.attack.kind == AttackKind::Leap ? Activity::Leap : Activity::Attack);
 		m.nextAttack = now + def.attack.interval;
 		m.hitTime = now + def.attack.delay;
 		m.hitPending = true;
@@ -503,7 +709,116 @@ namespace
 			Ai_EmitSound(SoundKind::Combat, ToVec(m.mover.position), kCombatRadius * 0.5f, m.handle);
 	}
 
+	// ---- Leaping ----
+
+	// One tick of a jump in the air. Nothing steers it; it hurts the enemy the first time it comes close enough
+	// and the monster rests for a moment when it lands.
+	void StepLeap(MonsterInstance& m, double now, float dt)
+	{
+		const MonsterDef& def = *m.def;
+		const bool inAir = Leap_Step(m.leap, m.mover, m.moverConfig, Ai_World(), dt);
+		if (!m.leapHit && m.enemy != INVALID_HANDLE && api->IsEntityValid_a(m.enemy))
+		{
+			float feet[3];
+			if (GetOrigin(m.enemy, feet))
+			{
+				if (m.enemy == Ai_PlayerHandle())
+					feet[2] -= kPlayerFeetBelowOrigin;
+				const float height = m.mover.position[2] - feet[2];
+				if (AiMath::Distance2D(m.mover.position, feet) <= kLeapHitReach && height >= -24.0f && height <= 60.0f)
+				{
+					m.leapHit = true;
+					const float point[3] = { feet[0], feet[1], feet[2] + 36.0f };
+					float direction[3] = { feet[0] - m.mover.position[0], feet[1] - m.mover.position[1], 0.0f };
+					const float length = AiMath::Length2D(direction);
+					if (length > 1e-3f)
+					{
+						direction[0] /= length;
+						direction[1] /= length;
+					}
+					DamageTarget(m, m.enemy, direction, point, DAMAGEKIND_MELEE, HITGROUP_HEAD, def.attack.damage, def.attack.knockback);
+				}
+			}
+		}
+		if (!inAir)
+		{
+			m.busyUntil = now + def.attack.recovery;
+			m.activityValid = false;
+		}
+	}
+
+	// ---- The weapon of a guard ----
+
+	// The model's body shows the weapon in the hand or away, when the model has bodies for both
+	void ShowWeapon(MonsterInstance& m, bool shown)
+	{
+		if (m.weaponShown == shown)
+			return;
+		m.weaponShown = shown;
+		const int body = shown ? m.def->drawnBody : m.def->holsteredBody;
+		if (body >= 0 && body < m.bodyCount)
+			SetKeyNumber(m.handle, "body", static_cast<float>(body));
+	}
+
+	// Draws, holsters, shoots and reloads by the weapon rules (WeaponLogic.h). wantFire says it is time for a
+	// shot: the enemy is in sight, in range and in front of it.
+	void UpdateWeapon(MonsterInstance& m, double now, bool wantFire)
+	{
+		const MonsterDef& def = *m.def;
+		const PistolSettings& pistol = GuardPistol();
+		const bool fighting = m.brain.mood == Mood::Combat || (m.brain.mood == Mood::Alert && m.enemyVisible);
+		if (fighting)
+			m.lastCombatTime = now;
+		unsigned events = WEAPON_EVENT_NONE;
+		if (fighting && !Weapon_IsInHand(m.weapon))
+			events |= Weapon_Draw(m.weapon, pistol.config, now);
+		else if (!fighting && now - m.lastCombatTime > kHolsterDelaySeconds && m.weapon.phase == WeaponPhase::Ready)
+			events |= Weapon_Holster(m.weapon, pistol.config, now);
+
+		WeaponButtons buttons;
+		buttons.attack = wantFire;
+		// Loads an empty weapon at once, and tops it up when nobody is in sight
+		buttons.reload = m.weapon.clip == 0 || (!m.enemyVisible && m.weapon.clip < pistol.config.clipSize);
+		events |= Weapon_Update(m.weapon, pistol.config, now, buttons);
+		// A guard does not run out of rounds
+		if (m.weapon.reserve < pistol.config.clipSize)
+			m.weapon.reserve = pistol.config.reserveMax;
+		ShowWeapon(m, m.weapon.phase != WeaponPhase::Holstered);
+
+		if (events & WEAPON_EVENT_PRIMARY)
+		{
+			FireWeaponShot(m, now);
+			const float length = PlayActivity(m, Activity::Attack);
+			m.nextAttack = now + def.attack.interval;
+			m.busyUntil = now + std::min(length, 0.3f);
+			Say(m, Speech::Attack, now);
+		}
+		if (events & WEAPON_EVENT_RELOAD_STARTED)
+		{
+			PlayActivity(m, Activity::Reload);
+			m.busyUntil = now + pistol.config.reloadTime;
+			Mover_ClearPath(m.mover);
+			m.hasPathGoal = false;
+			const float at[3] = { m.mover.position[0], m.mover.position[1], m.mover.position[2] + def.sense.eyeHeight };
+			PlaySoundAt("weapons/clip_out.wav", at);
+			Say(m, Speech::Reload, now);
+		}
+		if (events & WEAPON_EVENT_RELOAD_DONE)
+		{
+			const float at[3] = { m.mover.position[0], m.mover.position[1], m.mover.position[2] + def.sense.eyeHeight };
+			PlaySoundAt("weapons/clip_in.wav", at);
+		}
+	}
+
 	// ---- Walking ----
+
+	void WriteBack(MonsterInstance& m, const float before[3], float yawBefore)
+	{
+		if (m.mover.position[0] != before[0] || m.mover.position[1] != before[1] || m.mover.position[2] != before[2])
+			api->SetEntityOrigin_a(m.handle, ToVec(m.mover.position));
+		if (m.mover.yaw != yawBefore)
+			api->SetEntityAngles_a(m.handle, { 0.0f, m.mover.yaw, 0.0f });
+	}
 
 	void Locomote(MonsterInstance& m, double now, float dt)
 	{
@@ -512,18 +827,28 @@ namespace
 		if (m.hitPending && now >= m.hitTime)
 			ApplyAttack(m, now);
 
+		const float before[3] = { m.mover.position[0], m.mover.position[1], m.mover.position[2] };
+		const float yawBefore = m.mover.yaw;
+		if (m.leap.active)
+		{
+			StepLeap(m, now, dt);
+			WriteBack(m, before, yawBefore);
+			return;
+		}
+
 		float speed = 0.0f;
 		bool running = false;
 		float faceYaw = std::nanf("");
 		const Intent intent = m.brain.intent;
 		if (!busy && !m.scripted)
 		{
-			if (intent == Intent::Chase || intent == Intent::Flee)
+			if (intent == Intent::Chase || intent == Intent::Flee || intent == Intent::Cover ||
+				(intent == Intent::Follow && m.leaderDistance > kRunAfterLeaderDistance))
 			{
 				speed = def.runSpeed;
 				running = true;
 			}
-			else if (intent == Intent::Investigate)
+			else if (intent == Intent::Investigate || intent == Intent::Follow)
 				speed = def.walkSpeed;
 		}
 		// Face the enemy while fighting or while it is in sight and the monster is deciding
@@ -542,8 +867,6 @@ namespace
 			++neighbourCount;
 		}
 
-		const float before[3] = { m.mover.position[0], m.mover.position[1], m.mover.position[2] };
-		const float yawBefore = m.mover.yaw;
 		MoveResult result = Mover_Step(m.mover, m.moverConfig, Ai_World(), dt, speed, neighbours, neighbourCount, faceYaw);
 		if (result.moved)
 			m.lastMovedTime = now;
@@ -566,11 +889,17 @@ namespace
 		if (result.arrived)
 			m.hasPathGoal = false;
 
-		if (!m.scripted && !busy)
+		const bool facing = m.enemyVisible && std::fabs(AiMath::NormalizeAngle(AiMath::YawTo(m.mover.position, m.enemyFeet) - m.mover.yaw)) <= kFacingToleranceDegrees;
+		if (!m.scripted && def.armed)
+		{
+			UpdateWeapon(m, now, !busy && intent == Intent::Attack && facing && now >= m.nextAttack);
+			if (now >= m.busyUntil)
+				UpdateLoopingAnimation(m, now, running);
+		}
+		else if (!m.scripted && !busy)
 		{
 			// Attack when it has the enemy in reach and faces it
-			if (intent == Intent::Attack && def.attack.kind != AttackKind::None && m.enemyVisible && now >= m.nextAttack &&
-				std::fabs(AiMath::NormalizeAngle(AiMath::YawTo(m.mover.position, m.enemyFeet) - m.mover.yaw)) <= kFacingToleranceDegrees)
+			if (intent == Intent::Attack && def.attack.kind != AttackKind::None && facing && now >= m.nextAttack)
 				StartAttack(m, now);
 			else
 				UpdateLoopingAnimation(m, now, running);
@@ -580,10 +909,7 @@ namespace
 			m.activityValid = false; // a script has the animation: choose again once it lets go
 		}
 
-		if (m.mover.position[0] != before[0] || m.mover.position[1] != before[1] || m.mover.position[2] != before[2])
-			api->SetEntityOrigin_a(m.handle, ToVec(m.mover.position));
-		if (m.mover.yaw != yawBefore)
-			api->SetEntityAngles_a(m.handle, { 0.0f, m.mover.yaw, 0.0f });
+		WriteBack(m, before, yawBefore);
 	}
 
 	// ---- Corpses ----
@@ -679,7 +1005,7 @@ namespace
 		// Whoever hurt it is remembered where it stood, and held against it if the table says so
 		if (info->attacker != INVALID_HANDLE && info->attacker != self && api->IsEntityValid_a(info->attacker))
 		{
-			Relation_Attacked(Ai_Relations(), def.relationClass, Monster_ClassOf(info->attacker), info->attacker, m->grudges);
+			Relation_Attacked(Ai_Relations(), m->relationClass, Monster_ClassOf(info->attacker), info->attacker, m->grudges);
 			float feet[3];
 			if (GetOrigin(info->attacker, feet))
 			{
@@ -694,8 +1020,10 @@ namespace
 
 		// A big hit, or sometimes a small one, interrupts it for the length of a flinch
 		const bool alive = KeyFloat(self, "health", 0.0f) > 0.0f;
+		if (alive)
+			Say(*m, def.screamsWhenHurt ? Speech::Scream : Speech::Hurt, now);
 		if (alive && now >= m->nextFlinch && !m->scripted &&
-			(applied >= def.flinchDamage || RandomUnit(m->random) < kFlinchChance))
+			(applied >= def.flinchDamage || RandomUnit(m->random) < def.flinchChance))
 		{
 			const float length = PlayActivity(*m, Activity::Flinch);
 			if (length > 0.0f)
@@ -718,7 +1046,10 @@ namespace
 		const MonsterDef& def = *m->def;
 		m->dead = true;
 		m->hitPending = false;
+		m->leap.active = false;
+		Follow_Drop(m->follow);
 		Mover_ClearPath(m->mover);
+		Say(*m, Speech::Death, now);
 		BrainInputs in;
 		in.now = now;
 		in.dead = true;
@@ -738,7 +1069,65 @@ namespace
 		}
 	}
 
+	// ---- Being used ----
+
+	// The use key, or a script, used a person: it follows the one who used it, or stops and waits where it
+	// is when that one is already the leader. Only someone it counts as a friend can lead it.
+	void MonsterUse(EntityHandle self, EntityHandle activator, EntityHandle, i32 useType, f32)
+	{
+		MonsterInstance* m = Monster_Find(self);
+		if (!m || m->dead || m->scripted || !m->def->canBeUsed)
+			return;
+		const EntityHandle user = activator != INVALID_HANDLE && api->IsEntityValid_a(activator) ? activator : Ai_PlayerHandle();
+		if (user == INVALID_HANDLE)
+			return;
+		if (Relation_Effective(Ai_Relations(), m->relationClass, Monster_ClassOf(user), m->grudges, user) != Relation::Ally)
+			return;
+		const double now = api->GetEntityTime_a();
+		const bool wasFollowing = m->follow.active;
+		if (useType == USE_ON)
+		{
+			m->follow.active = true;
+			m->follow.leader = user;
+		}
+		else if (useType == USE_OFF)
+			Follow_Drop(m->follow);
+		else
+			Follow_Use(m->follow, user);
+		if (m->follow.active == wasFollowing)
+			return;
+		if (!m->follow.active)
+		{
+			Mover_ClearPath(m->mover);
+			m->hasPathGoal = false;
+		}
+		Say(*m, m->follow.active ? Speech::Follow : Speech::Wait, now);
+	}
+
 	// ---- Spawning ----
+
+	// What the class defaults say about the body and skin that the engine only applies to its own
+	// classes: a random head for a body of -1 (the scientist's four), and Luther's darker hands
+	void ApplyBodyDefaults(EntityHandle self)
+	{
+		char classname[48] = {};
+		api->GetEntityKeyValue_a(self, "classname", classname, sizeof(classname));
+		EntityClassDefaults defaults = {};
+		if (!api->GetEntityClassDefaults_a(classname, &defaults))
+			return;
+		unsigned seed = static_cast<unsigned>(self * 2654435761u) | 1u;
+		int body = static_cast<int>(KeyFloat(self, "body", 0.0f));
+		if (defaults.body >= 0)
+			body = defaults.body;
+		else if (body == -1)
+			body = defaults.randomBodies > 0 ? static_cast<int>(NextRandom(seed) % static_cast<unsigned>(defaults.randomBodies)) : 0;
+		SetKeyNumber(self, "body", static_cast<float>(body));
+		if (defaults.flags & ENTITY_DEFAULTS_SCIENTIST_SKIN)
+		{
+			constexpr int kLutherHead = 2;
+			SetKeyNumber(self, "skin", body == kLutherHead ? 1.0f : 0.0f);
+		}
+	}
 
 	void MonsterSpawn(EntityHandle self)
 	{
@@ -755,6 +1144,9 @@ namespace
 		m->used = true;
 		m->handle = self;
 		m->def = def;
+		strncpy_s(m->relationClass, def->relationClass, _TRUNCATE);
+		if (def->hostileKey && def->hostileClass[0] != '\0' && KeyFloat(self, "hostile", 0.0f) != 0.0f)
+			strncpy_s(m->relationClass, def->hostileClass, _TRUNCATE);
 		m->random = static_cast<unsigned>(self * 2654435761u) | 1u;
 
 		char model[sizeof(def->model)] = {};
@@ -763,6 +1155,8 @@ namespace
 			strncpy_s(model, def->model, _TRUNCATE);
 		api->SetEntityModel_a(self, model);
 		m->sequences = LoadSequences(model);
+		m->bodyCount = ModelBodyCount(model);
+		ApplyBodyDefaults(self);
 
 		api->SetEntityKeyValue_a(self, "solid", "3"); // SOLID_SLIDEBOX
 		api->SetEntityKeyValue_a(self, "movetype", "4"); // MOVETYPE_STEP: it moves itself
@@ -777,6 +1171,18 @@ namespace
 		SetKeyNumber(self, "health", def->health);
 		api->SetEntityKeyValue_a(self, "framerate", "1");
 		api->SetEntityDamageHandlers_a(self, OnDamaged, OnKilled);
+		if (def->canBeUsed)
+			api->SetEntityUse_a(self, MonsterUse);
+		if (def->armed)
+		{
+			// Starts with the weapon away and a full clip
+			const PistolSettings& pistol = GuardPistol();
+			m->weapon.phase = WeaponPhase::Holstered;
+			m->weapon.clip = pistol.config.clipSize;
+			m->weapon.reserve = pistol.config.reserveMax;
+			if (def->holsteredBody >= 0 && def->holsteredBody < m->bodyCount)
+				SetKeyNumber(self, "body", static_cast<float>(def->holsteredBody));
+		}
 
 		Vec3f origin = {}, angles = {};
 		api->GetEntityOrigin_a(self, &origin);
@@ -857,7 +1263,7 @@ void Monster_BeginTick(double)
 		if (!m.used || m.dead || g_candidateCount > kMaxMonsters)
 			continue;
 		const float center[3] = { m.mover.position[0], m.mover.position[1], m.mover.position[2] + (m.def->mins[2] + m.def->maxs[2]) * 0.5f };
-		SetCandidate(g_candidates[g_candidateCount++], m.handle, m.mover.position, center, m.def->relationClass, &m);
+		SetCandidate(g_candidates[g_candidateCount++], m.handle, m.mover.position, center, m.relationClass, &m);
 	}
 }
 
@@ -907,7 +1313,39 @@ const char* Monster_ClassOf(EntityHandle handle)
 	if (handle == Ai_PlayerHandle())
 		return "player";
 	const MonsterInstance* m = Monster_Find(handle);
-	return m ? m->def->relationClass : "";
+	return m ? m->relationClass : "";
+}
+
+bool Monster_PlayerUse()
+{
+	const EntityHandle player = Ai_PlayerHandle();
+	ViewInfo view = {};
+	if (player == INVALID_HANDLE || Ai_PlayerDead() || !api->GetView_a(&view))
+		return false;
+	UseCandidate candidates[kMaxMonsters];
+	int count = 0;
+	for (const MonsterInstance& m : g_monsters)
+	{
+		if (!m.used || m.dead || !m.def->canBeUsed || count >= kMaxMonsters)
+			continue;
+		// A hostile or hurt-and-angry person does not come along
+		if (Relation_Effective(Ai_Relations(), m.relationClass, "player", m.grudges, player) != Relation::Ally)
+			continue;
+		UseCandidate& c = candidates[count++];
+		c.id = m.handle;
+		c.center[0] = m.mover.position[0];
+		c.center[1] = m.mover.position[1];
+		// The upper body: a player looks at a person's chest or face, not at the middle of their box
+		c.center[2] = m.mover.position[2] + m.def->mins[2] + (m.def->maxs[2] - m.def->mins[2]) * 0.75f;
+		c.usable = true;
+	}
+	const float eye[3] = { view.eye.x, view.eye.y, view.eye.z };
+	const float forward[3] = { view.forward.x, view.forward.y, view.forward.z };
+	const int picked = Follow_PickUseTarget(Ai_World(), eye, forward, candidates, count);
+	if (picked < 0)
+		return false;
+	api->UseEntity_a(candidates[picked].id, player, player, USE_TOGGLE, 0.0f);
+	return true;
 }
 
 void Monster_DebugDraw(bool senses, bool paths)

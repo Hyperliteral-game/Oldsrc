@@ -13,6 +13,8 @@ enum class Activity
 	Attack,
 	Flinch,
 	Die,
+	Reload, // a shooter loading its weapon
+	Leap,   // a jump at the enemy; falls back to the attack animations
 };
 
 constexpr int kMaxSequences = 64;

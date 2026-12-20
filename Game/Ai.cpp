@@ -1,5 +1,6 @@
 #include "Ai.h"
 #include "Monster.h"
+#include "MonsterClasses.h"
 
 #include <algorithm>
 #include <cmath>
@@ -31,6 +32,7 @@ namespace
 	double g_now = 0.0;
 	double g_nextFootstep = 0.0;
 	bool g_ready = false;
+	bool g_useWasDown = false;
 
 	// ---- The engine's traces, as the AI code sees them ----
 
@@ -285,6 +287,12 @@ void Ai_Update(float)
 		}
 	}
 
+	// The use key, once per press
+	const bool useDown = (api->GetInputButtons_a() & INPUT_USE) != 0;
+	if (useDown && !g_useWasDown)
+		Monster_PlayerUse();
+	g_useWasDown = useDown;
+
 	Monster_Purge();
 	Monster_BeginTick(g_now);
 }
@@ -304,22 +312,40 @@ void Ai_Render()
 
 // ---- The classes of this game ----
 
+namespace
+{
+	MonsterClassSet g_classes; // the speech tables of the classes live in it, so it stays where it is
+
+	// The model and the box a class gets from the engine's class defaults (the same table the map's
+	// entities use), so the game's monsters and the engine's idle ones are the same size and look
+	void TakeClassDefaults(MonsterDef& def)
+	{
+		EntityClassDefaults defaults = {};
+		if (!api->GetEntityClassDefaults_a(def.classname, &defaults))
+			return;
+		if (def.model[0] == '\0')
+			strncpy_s(def.model, defaults.model, _TRUNCATE);
+		if (defaults.flags & ENTITY_DEFAULTS_SIZE)
+		{
+			def.mins[0] = defaults.mins.x;
+			def.mins[1] = defaults.mins.y;
+			def.mins[2] = defaults.mins.z;
+			def.maxs[0] = defaults.maxs.x;
+			def.maxs[1] = defaults.maxs.y;
+			def.maxs[2] = defaults.maxs.z;
+		}
+	}
+
+	bool RegisterWithDefaults(MonsterDef& def)
+	{
+		TakeClassDefaults(def);
+		return Monster_Register(def);
+	}
+}
+
 bool Ai_RegisterMonsterClasses()
 {
-	// A creature made for testing the AI: it hunts the player on sight and by ear, and hits at close range
-	MonsterDef test;
-	strncpy_s(test.classname, "monster_aitest", _TRUNCATE);
-	strncpy_s(test.relationClass, "aitest", _TRUNCATE);
-	strncpy_s(test.model, "models/oldsrc_npc.mdl", _TRUNCATE);
-	test.health = 60.0f;
-	test.walkSpeed = 90.0f;
-	test.runSpeed = 200.0f;
-	test.brain.attackRange = 56.0f;
-	test.brain.fleeBelowHealth = 0.0f;
-	test.attack.kind = AttackKind::Melee;
-	test.attack.damage = 6.0f;
-	test.attack.range = 56.0f;
-	test.attack.interval = 1.0f;
-	test.attack.delay = 0.35f;
-	return Monster_Register(test);
+	MonsterClasses_Fill(g_classes);
+	return Monster_Register(g_classes.aitest) && RegisterWithDefaults(g_classes.headcrab) && RegisterWithDefaults(g_classes.zombie) &&
+		RegisterWithDefaults(g_classes.guard) && RegisterWithDefaults(g_classes.scientist);
 }
