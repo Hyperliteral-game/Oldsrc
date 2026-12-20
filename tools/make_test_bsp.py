@@ -148,6 +148,15 @@ CLASS_DEFAULT_ENTITIES = (
     '{\n"classname" "trigger_once"\n"origin" "-360 0 64"\n"mins" "-16 -128 -64"\n"maxs" "16 128 64"\n"target" "sci_script"\n}\n'
 )
 
+# Combat: a game.dll target with a hit box per hit group (models/oldsrc_target.mdl), the pistol
+# and a clip of rounds lying on the floor near the player start. They come last, after the
+# level change entities, so the indexes of everything before them stay where they were.
+COMBAT_ENTITIES = (
+    '{\n"classname" "game_target"\n"targetname" "target"\n"origin" "-250 60 0"\n"angles" "0 180 0"\n}\n'
+    '{\n"classname" "weapon_9mmhandgun"\n"origin" "-300 -60 24"\n}\n'
+    '{\n"classname" "ammo_9mmclip"\n"origin" "-290 -90 24"\n}\n'
+)
+
 # Level change between the map and a second one (--second-map). The second map is the same room
 # with other entities (the first wall a func_wall in +0lava, no fence, door or trigger_once), and
 # its info_landmark stands SECOND_MAP_SHIFT units further west than the first map's, so the east
@@ -623,6 +632,7 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_door", second_map
     )
     if second_map:
         entities += changelevel_entities(FIRST_LANDMARK, FIRST_LANDMARK[0], second_map, "arrived")
+    entities += COMBAT_ENTITIES
     if first_map:
         entities = second_map_entities(first_map)
 
@@ -1205,6 +1215,7 @@ def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall
     sky_paths = write_sky(out_dir)
     make_test_mdl.write_show_model(out_dir)
     make_test_mdl.write_class_default_models(out_dir)
+    make_test_mdl.write_combat_models(out_dir)
     # The entity definitions the map was made with: the engine loads every .fgd in the game folder
     shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oldsrc_test.fgd"),
                     os.path.join(out_dir, "oldsrc_test.fgd"))

@@ -575,8 +575,10 @@ CROWBAR_TEXTURES = [solid_texture("crowbar.bmp", 16, 16, (200, 30, 30), (120, 20
 CROWBAR_SEQUENCES = [("idle", 10.0, True, 0, 0, 1, {})]
 
 
-def build_single_file_model(name, bones, pieces, body_parts, textures, sequences, bbox):
-    """A model with everything in one file: textures, one skin family, every sequence in group 0."""
+def build_single_file_model(name, bones, pieces, body_parts, textures, sequences, bbox, groups=None, attachments=None):
+    """A model with everything in one file: textures, one skin family, every sequence in group 0.
+    groups: the hit group of each piece's hit box (default 0). attachments: (name, bone, origin)
+    per attachment. A sequence may carry an 8th element, its events: (frame, event, type, options)."""
     blob = Blob(b"\0" * 244)
     counts = {}
     num_bones = len(bones)
@@ -584,18 +586,28 @@ def build_single_file_model(name, bones, pieces, body_parts, textures, sequences
         struct.pack("<32sii6i6f6f", fixed(n, 32), parent, 0, *ctl, *val, *scale)
         for n, parent, ctl, val, scale in bones))
     counts.update(numbones=num_bones, boneindex=bone_off)
-    hb_off = blob.add(b"".join(struct.pack("<ii3f3f", bone, 0, *lo, *hi) for _, _, bone, lo, hi, _ in pieces))
+    groups = groups or [0] * len(pieces)
+    hb_off = blob.add(b"".join(struct.pack("<ii3f3f", bone, group, *lo, *hi)
+                               for (_, _, bone, lo, hi, _), group in zip(pieces, groups)))
     counts.update(numhitboxes=len(pieces), hitboxindex=hb_off)
     grp_off = blob.add(struct.pack("<32s64sii", fixed("default", 32), fixed("", 64), 0, 0))
     counts.update(numseqgroups=1, seqgroupindex=grp_off)
 
     descs = b""
-    for label, fps, looping, activity, weight, frames, channels in sequences:
+    for sequence in sequences:
+        label, fps, looping, activity, weight, frames, channels = sequence[:7]
+        events = sequence[7] if len(sequence) > 7 else []
         anim = blob.add(anim_block({bone: {ch: [(values, len(values))] for ch, values in chans.items()}
                                     for bone, chans in channels.items()}, num_bones))
-        descs += seqdesc(label, fps, 1 if looping else 0, activity, 0, 0, frames, (0, 0, 0), anim, 0, weight)
+        event_off = blob.add(b"".join(struct.pack("<iii64s", frame, event, kind, fixed(options, 64))
+                                      for frame, event, kind, options in events)) if events else 0
+        descs += seqdesc(label, fps, 1 if looping else 0, activity, len(events), event_off, frames, (0, 0, 0), anim, 0, weight)
     seq_off = blob.add(descs)
     counts.update(numseq=len(sequences), seqindex=seq_off)
+    if attachments:
+        attach_off = blob.add(b"".join(struct.pack("<32sii3f9f", fixed(attach_name, 32), 0, attach_bone, *origin, *([0.0] * 9))
+                                       for attach_name, attach_bone, origin in attachments))
+        counts.update(numattachments=len(attachments), attachmentindex=attach_off)
 
     part_models = []
     for part, (part_name, sub_names) in enumerate(body_parts):
@@ -642,6 +654,100 @@ def build_single_file_model(name, bones, pieces, body_parts, textures, sequences
     return bytes(blob.data)
 
 
+# Combat test models. Hit group numbers are the engine's HitGroup values.
+GROUP_HEAD, GROUP_CHEST, GROUP_STOMACH, GROUP_LEFT_ARM, GROUP_RIGHT_ARM, GROUP_LEFT_LEG, GROUP_RIGHT_LEG = range(1, 8)
+EVENT_MUZZLE_FLASH = 5001
+EVENT_SOUND = 5004
+
+# A figure of boxes, one hit box and one colour per hit group, standing on the origin and 72 tall.
+# Its second sequence tips it over onto its back, so a trace after death meets the fallen pose.
+TARGET_BONES = [("body", -1, [-1] * 6, [0, 0, 0, 0, 0, 0], [1, 1, 1] + [ACTOR_ROT_SCALE] * 3)]
+TARGET_PIECES = [
+    (0, 0, 0, (-5, -5, 60), (5, 5, 72), 0),     # head
+    (0, 0, 0, (-7, -10, 42), (7, 10, 60), 1),   # chest
+    (0, 0, 0, (-6, -8, 30), (6, 8, 42), 2),     # stomach
+    (0, 0, 0, (-4, 10, 36), (4, 16, 60), 3),    # left arm
+    (0, 0, 0, (-4, -16, 36), (4, -10, 60), 4),  # right arm
+    (0, 0, 0, (-5, 1, 0), (5, 9, 30), 5),       # left leg
+    (0, 0, 0, (-5, -9, 0), (5, -1, 30), 6),     # right leg
+]
+TARGET_TEXTURES = [
+    solid_texture("head.bmp", 16, 16, (235, 200, 160), (200, 160, 120)),
+    solid_texture("chest.bmp", 16, 16, (200, 60, 60), (150, 40, 40)),
+    solid_texture("stomach.bmp", 16, 16, (60, 160, 70), (40, 120, 50)),
+    solid_texture("leftarm.bmp", 16, 16, (60, 90, 200), (40, 60, 150)),
+    solid_texture("rightarm.bmp", 16, 16, (220, 200, 60), (170, 150, 40)),
+    solid_texture("leftleg.bmp", 16, 16, (180, 80, 200), (130, 50, 150)),
+    solid_texture("rightleg.bmp", 16, 16, (60, 190, 190), (40, 140, 140)),
+]
+TARGET_GROUPS = [GROUP_HEAD, GROUP_CHEST, GROUP_STOMACH, GROUP_LEFT_ARM, GROUP_RIGHT_ARM, GROUP_LEFT_LEG, GROUP_RIGHT_LEG]
+# Tips over backwards: pitch the body 90 degrees about Y (channel 4) in 12 frames
+TARGET_SEQUENCES = [
+    ("idle", 10.0, True, 0, 0, 1, {}),
+    ("death", 12.0, False, 0, 0, 12, {0: {4: [int(round(k / 11.0 * (math.pi / 2) / ACTOR_ROT_SCALE)) for k in range(12)]}}),
+]
+
+# First person models: the gun (or bar) points along +X from the player's hand. They sit at
+# the lower right of the view, and every sequence is short so the tests run quickly.
+def view_model_sequences(attack_events, reload_events):
+    def lerp_run(frames, start, end):
+        return [int(round(start + (end - start) * k / (frames - 1))) for k in range(frames)]
+    # Channel 2 is the Z position, channel 0 X, channel 4 pitch-ish rotation
+    return [
+        ("idle", 10.0, True, 0, 0, 1, {}),
+        ("draw", 16.0, False, 0, 0, 8, {0: {2: lerp_run(8, -14, 0)}}),
+        ("holster", 16.0, False, 0, 0, 6, {0: {2: lerp_run(6, 0, -14)}}),
+        ("attack", 20.0, False, 0, 0, 6, {0: {0: [0, -3, -4, -2, -1, 0], 4: [0, -250, -300, -150, -50, 0]}}, attack_events),
+        ("attack2", 24.0, False, 0, 0, 5, {0: {0: [0, -3, -3, -1, 0], 4: [0, -200, -250, -100, 0]}}, attack_events),
+        ("reload", 8.0, False, 0, 0, 12, {0: {2: [0, -2, -5, -8, -8, -8, -8, -8, -6, -3, -1, 0]}}, reload_events),
+    ]
+
+
+CROWBAR_VIEW_BONES = [("bar", -1, [-1] * 6, [0, 0, 0, 0, 0, 0], [1, 1, 1] + [ACTOR_ROT_SCALE] * 3)]
+CROWBAR_VIEW_PIECES = [
+    (0, 0, 0, (0, -0.8, -0.8), (20, 0.8, 0.8), 0),
+    (0, 0, 0, (20, -0.8, -0.8), (23, 0.8, 3), 0),  # the hook
+]
+PISTOL_VIEW_BONES = [("gun", -1, [-1] * 6, [0, 0, 0, 0, 0, 0], [1, 1, 1] + [ACTOR_ROT_SCALE] * 3)]
+PISTOL_VIEW_PIECES = [
+    (0, 0, 0, (0, -0.9, -0.2), (11, 0.9, 1.8), 0),   # slide
+    (0, 0, 0, (0, -0.9, -4.5), (4, 0.9, -0.2), 1),   # grip
+    (0, 0, 0, (11, -0.35, 0.2), (13, 0.35, 1.0), 0),  # barrel
+]
+PISTOL_VIEW_TEXTURES = [
+    solid_texture("slide.bmp", 16, 16, (60, 60, 70), (35, 35, 45)),
+    solid_texture("grip.bmp", 16, 16, (110, 80, 50), (80, 55, 30)),
+]
+WORLD_PISTOL_PIECES = [
+    (0, 0, 0, (-6, -1, 2), (6, 1, 5), 0),
+    (0, 0, 0, (-6, -1, 0), (-2, 1, 2), 1),
+]
+WORLD_CLIP_PIECES = [(0, 0, 0, (-3, -2, 0), (3, 2, 8), 0)]
+WORLD_CLIP_TEXTURES = [solid_texture("clip.bmp", 16, 16, (200, 170, 50), (150, 120, 30))]
+
+
+def build_combat_models():
+    """{file name: bytes}: the hit group target, the two view models and the pistol's world models."""
+    pistol_attack = [(0, EVENT_MUZZLE_FLASH, 0, "0"), (0, EVENT_SOUND, 0, "weapons/pl_gun3.wav")]
+    pistol_reload = [(4, EVENT_SOUND, 0, "weapons/clip_out.wav"), (8, EVENT_SOUND, 0, "weapons/clip_in.wav")]
+    crowbar_attack = [(1, EVENT_SOUND, 0, "weapons/cbar_swing.wav")]
+    return {
+        "oldsrc_target.mdl": build_single_file_model("oldsrc_target.mdl", TARGET_BONES, TARGET_PIECES, [("body", ["body"])],
+                                                     TARGET_TEXTURES, TARGET_SEQUENCES, ((-16, -16, 0), (16, 16, 72)),
+                                                     groups=TARGET_GROUPS),
+        "v_crowbar.mdl": build_single_file_model("v_crowbar.mdl", CROWBAR_VIEW_BONES, CROWBAR_VIEW_PIECES, [("body", ["bar"])],
+                                                 CROWBAR_TEXTURES, view_model_sequences(crowbar_attack, []),
+                                                 ((0, -2, -2), (24, 2, 4))),
+        "v_9mmhandgun.mdl": build_single_file_model("v_9mmhandgun.mdl", PISTOL_VIEW_BONES, PISTOL_VIEW_PIECES, [("body", ["gun"])],
+                                                    PISTOL_VIEW_TEXTURES, view_model_sequences(pistol_attack, pistol_reload),
+                                                    ((0, -2, -5), (14, 2, 3)), attachments=[("muzzle", 0, (13.0, 0.0, 0.6))]),
+        "w_9mmhandgun.mdl": build_single_file_model("w_9mmhandgun.mdl", PISTOL_VIEW_BONES, WORLD_PISTOL_PIECES, [("body", ["gun"])],
+                                                    PISTOL_VIEW_TEXTURES, [("idle", 10.0, True, 0, 0, 1, {})], ((-6, -1, 0), (6, 1, 5))),
+        "w_9mmclip.mdl": build_single_file_model("w_9mmclip.mdl", PISTOL_VIEW_BONES, WORLD_CLIP_PIECES, [("body", ["clip"])],
+                                                 WORLD_CLIP_TEXTURES, [("idle", 10.0, True, 0, 0, 1, {})], ((-3, -2, 0), (3, 2, 8))),
+    }
+
+
 def build_class_default_models():
     """{file name: bytes} for the models the test map's monster_scientist and weapon_crowbar get
     from the class defaults."""
@@ -671,6 +777,11 @@ def write_class_default_models(out_dir):
     write_files(os.path.join(out_dir, "models"), build_class_default_models())
 
 
+def write_combat_models(out_dir):
+    """Writes the combat test models (target, view models, pistol world models) into <out_dir>/models."""
+    write_files(os.path.join(out_dir, "models"), build_combat_models())
+
+
 def main():
     out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 
@@ -681,6 +792,7 @@ def main():
     write_files(out_dir, files)
     write_show_model(out_dir)
     write_class_default_models(out_dir)
+    write_combat_models(out_dir)
 
 
 if __name__ == "__main__":
