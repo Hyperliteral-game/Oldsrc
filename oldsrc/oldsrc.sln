@@ -25,6 +25,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "CombatTest", "..\Tests\Comb
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "WeaponTest", "..\Tests\WeaponTest\WeaponTest.vcxproj", "{5D1B8E37-4A62-47C9-9E05-B8A3F2D61C74}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ConfigTest", "..\Tests\ConfigTest\ConfigTest.vcxproj", "{C7E41A52-8B3D-4F06-9A1E-52D7B09E3F18}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "AiTest", "..\Tests\AiTest\AiTest.vcxproj", "{7A3C5E19-8D24-4F6B-9B10-2E4D8C6A1F73}"
 EndProject
 Global
@@ -109,6 +111,12 @@ Global
 		{5D1B8E37-4A62-47C9-9E05-B8A3F2D61C74}.Release|x64.ActiveCfg = Release|x64
 		{5D1B8E37-4A62-47C9-9E05-B8A3F2D61C74}.Release|x64.Build.0 = Release|x64
 		{5D1B8E37-4A62-47C9-9E05-B8A3F2D61C74}.Release|x86.ActiveCfg = Release|x64
+		{C7E41A52-8B3D-4F06-9A1E-52D7B09E3F18}.Debug|x64.ActiveCfg = Debug|x64
+		{C7E41A52-8B3D-4F06-9A1E-52D7B09E3F18}.Debug|x64.Build.0 = Debug|x64
+		{C7E41A52-8B3D-4F06-9A1E-52D7B09E3F18}.Debug|x86.ActiveCfg = Debug|x64
+		{C7E41A52-8B3D-4F06-9A1E-52D7B09E3F18}.Release|x64.ActiveCfg = Release|x64
+		{C7E41A52-8B3D-4F06-9A1E-52D7B09E3F18}.Release|x64.Build.0 = Release|x64
+		{C7E41A52-8B3D-4F06-9A1E-52D7B09E3F18}.Release|x86.ActiveCfg = Release|x64
 		{7A3C5E19-8D24-4F6B-9B10-2E4D8C6A1F73}.Debug|x64.ActiveCfg = Debug|x64
 		{7A3C5E19-8D24-4F6B-9B10-2E4D8C6A1F73}.Debug|x64.Build.0 = Debug|x64
 		{7A3C5E19-8D24-4F6B-9B10-2E4D8C6A1F73}.Debug|x86.ActiveCfg = Debug|x64
