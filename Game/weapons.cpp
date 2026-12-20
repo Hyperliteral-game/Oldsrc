@@ -1,4 +1,5 @@
 #include "weapons.h"
+#include "Ai.h"
 #include "WeaponLogic.h"
 
 #include <algorithm>
@@ -26,6 +27,7 @@ namespace
 	constexpr float kBulletDecalSize = 3.5f;
 	constexpr float kMeleeDecalSize = 7.0f;
 	constexpr float kPlayerStartHealth = 100.0f;
+	constexpr float kCrowbarSwingNoise = 240.0f; // how far a swing is heard by monsters
 
 	struct WeaponInfo
 	{
@@ -184,6 +186,8 @@ namespace
 		ViewInfo view = {};
 		if (!api->GetView_a(&view))
 			return;
+		// A shot carries far: monsters that are against the player hear it
+		Ai_EmitSound(SoundKind::Gunshot, view.eye, 0.0f, g_playerHandle);
 		const float spread = secondary ? g_pistol.secondarySpread : g_pistol.spread;
 		const Vec3f direction = Normalized(Add(view.forward, Add(Scale(view.right, RandomSigned() * spread), Scale(view.up, RandomSigned() * spread))));
 		BulletTraceInfo hit = {};
@@ -200,6 +204,7 @@ namespace
 		ViewInfo view = {};
 		if (!api->GetView_a(&view))
 			return;
+		Ai_EmitSound(SoundKind::Combat, view.eye, kCrowbarSwingNoise, g_playerHandle);
 		BulletTraceInfo hit = {};
 		const Vec3f end = Add(view.eye, Scale(view.forward, g_crowbar.range));
 		if (!api->TraceBullet_a(view.eye, end, g_playerHandle, &hit) || hit.trace.fraction >= 1.0f)
