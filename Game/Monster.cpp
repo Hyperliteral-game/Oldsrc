@@ -563,6 +563,18 @@ namespace
 
 	// ---- Attacking ----
 
+	// The middle of an enemy's body given where its feet are: halfway up the box of a monster (a headcrab is
+	// shot at 12 units, a guard at 36), 36 up for the player
+	void BodyCenter(EntityHandle handle, const float feet[3], float out[3])
+	{
+		float height = 36.0f;
+		if (const MonsterInstance* other = Monster_Find(handle))
+			height = (other->def->mins[2] + other->def->maxs[2]) * 0.5f;
+		out[0] = feet[0];
+		out[1] = feet[1];
+		out[2] = feet[2] + height;
+	}
+
 	// Hurts the enemy of a monster that is still in reach of it: the same call for a claw, a bite and a shot
 	void DamageTarget(MonsterInstance& m, EntityHandle target, const float direction[3], const float point[3], DamageKind kind, int hitGroup, float amount, float knockback)
 	{
@@ -575,7 +587,14 @@ namespace
 		info.point = ToVec(point);
 		info.hitGroup = hitGroup;
 		info.knockback = knockback;
-		api->DamageEntity_a(target, &info);
+		const float applied = api->DamageEntity_a(target, &info);
+		if (Ai_DebugLog())
+		{
+			char text[160];
+			std::snprintf(text, sizeof(text), "AI %s (entity %u) hurt entity %u for %g (%s)", m.def->classname, m.handle & kEntityIndexMask, target & kEntityIndexMask,
+				applied, kind == DAMAGEKIND_BULLET ? "shot" : "blow");
+			api->Print_a(text, SYS_OK);
+		}
 	}
 
 	const PistolSettings& GuardPistol()
@@ -590,7 +609,8 @@ namespace
 		const MonsterDef& def = *m.def;
 		const PistolSettings& pistol = GuardPistol();
 		const float from[3] = { m.mover.position[0], m.mover.position[1], m.mover.position[2] + def.sense.eyeHeight };
-		float center[3] = { m.enemyFeet[0], m.enemyFeet[1], m.enemyFeet[2] + 36.0f };
+		float center[3];
+		BodyCenter(m.enemy, m.enemyFeet, center);
 		if (m.enemy != INVALID_HANDLE && api->IsEntityValid_a(m.enemy))
 		{
 			float feet[3];
@@ -598,9 +618,7 @@ namespace
 			{
 				if (m.enemy == Ai_PlayerHandle())
 					feet[2] -= kPlayerFeetBelowOrigin;
-				center[0] = feet[0];
-				center[1] = feet[1];
-				center[2] = feet[2] + 36.0f;
+				BodyCenter(m.enemy, feet, center);
 			}
 		}
 		float aim[3] = { center[0] - from[0], center[1] - from[1], center[2] - from[2] };
@@ -662,7 +680,8 @@ namespace
 			}
 			return;
 		}
-		const float center[3] = { feet[0], feet[1], feet[2] + 36.0f };
+		float center[3];
+		BodyCenter(m.enemy, feet, center);
 		const float from[3] = { m.mover.position[0], m.mover.position[1], m.mover.position[2] + def.sense.eyeHeight };
 		float toward[3] = { center[0] - from[0], center[1] - from[1], center[2] - from[2] };
 		const float length = AiMath::Length(toward);
@@ -1102,6 +1121,13 @@ namespace
 			m->hasPathGoal = false;
 		}
 		Say(*m, m->follow.active ? Speech::Follow : Speech::Wait, now);
+		if (Ai_DebugLog())
+		{
+			char text[160];
+			std::snprintf(text, sizeof(text), "AI %s (entity %u): %s", m->def->classname, self & kEntityIndexMask,
+				m->follow.active ? "follows whoever used it" : "waits where it is");
+			api->Print_a(text, SYS_OK);
+		}
 	}
 
 	// ---- Spawning ----
