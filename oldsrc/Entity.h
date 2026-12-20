@@ -350,3 +350,10 @@ void Entity_GameUnloading();
 // After a (re)loaded game.dll initialised: entities of its classes are spawned again from their
 // keys, and what their spawn functions made last time is removed (spawning them makes it again)
 void Entity_GameLoaded();
+
+// ---- Scripted sequences ----
+
+// How scripts drive the monsters of game.dll (EngineAPI::SetScriptActorOps_a). The table is
+// the game's own and is forgotten with the game; nullptr when it gave none.
+void Entity_SetScriptActorOps(const ScriptActorOps* ops);
+const ScriptActorOps* Entity_GetScriptActorOps();

@@ -519,6 +519,48 @@ typedef void (*DrawTextFunc_a)(f32 x, f32 y, const char* text, Color4f color, f3
 // is 0..1 and added to what is behind it. At most 256 segments a frame.
 typedef void (*DrawDebugLineFunc_a)(Vec3f from, Vec3f to, Color4f color);
 
+// Scripted sequences: the engine runs the script entities (scripted_sequence, aiscripted_sequence)
+// and asks the game's monsters to do what a script says through this table. The game fills it
+// once and hands it over with SetScriptActorOps_a; a monster the engine's class defaults animate
+// by themselves needs nothing from the game. Every function takes the monster's handle, and
+// "script" is the handle of the script entity that holds it, so one script cannot take a
+// monster another one is using.
+enum ScriptActorFlags : u32
+{
+    SCRIPT_ACTOR_OVERRIDE_AI = 1u << 0,     // take it even while it fights
+    SCRIPT_ACTOR_NO_INTERRUPTION = 1u << 1, // damage during the script does not change what it does
+};
+
+enum ScriptActorMove : i32
+{
+    SCRIPT_ACTOR_MOVE_BUSY = 0,    // still on its way
+    SCRIPT_ACTOR_MOVE_ARRIVED = 1,
+    SCRIPT_ACTOR_MOVE_FAILED = 2,  // no way there, or stuck
+};
+
+struct ScriptActorOps
+{
+    // Whether the game's own code runs this entity as a monster a script can take
+    bool (*IsActor)(EntityHandle actor);
+    // Takes it over: its own behaviour stops. False when it is dead, held by another script or (without the override flag) fighting.
+    bool (*Claim)(EntityHandle actor, EntityHandle script, u32 flags);
+    // Gives it back to its own behaviour; with leaveCorpse it stays where it is, dead and not solid
+    void (*Release)(EntityHandle actor, EntityHandle script, bool leaveCorpse);
+    bool (*IsAlive)(EntityHandle actor);
+    // Whether it was hurt since the last call (only while a script holds it)
+    bool (*TakeHurt)(EntityHandle actor);
+    // Starts walking or running to a place on the floor
+    bool (*MoveTo)(EntityHandle actor, Vec3f goal, bool run);
+    i32 (*MoveState)(EntityHandle actor); // ScriptActorMove
+    // Turns on the spot towards a yaw; true once it faces it
+    bool (*TurnTo)(EntityHandle actor, f32 yaw);
+    // Puts it there, facing yaw
+    void (*Place)(EntityHandle actor, Vec3f origin, f32 yaw);
+    // Plays the sequence of that name (any case) from its first frame. Returns the seconds one pass takes, negative when the model has none.
+    f32 (*Play)(EntityHandle actor, const char* sequence);
+};
+typedef void (*SetScriptActorOpsFunc_a)(const ScriptActorOps* ops);
+
 struct EngineAPI
 {
     PrintFunc_a Print_a;
@@ -610,6 +652,8 @@ struct EngineAPI
     AddMuzzleFlashFunc_a AddMuzzleFlash_a;
     DrawTextFunc_a DrawText_a;
     DrawDebugLineFunc_a DrawDebugLine_a;
+
+    SetScriptActorOpsFunc_a SetScriptActorOps_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
@@ -621,8 +665,8 @@ struct EngineAPI
 // (ChangeLevel_a and the optional Game_LevelChanged export); 11 adds class defaults
 // (SetEntityClassDefaults_a, GetEntityClassDefaults_a); 12 adds combat (damage, bullet traces
 // against hit boxes, model events, the view model, decals, muzzle flashes, input buttons, text);
-// 13 adds DrawDebugLine_a.
-constexpr u32 ENGINE_API_VERSION = 13;
+// 13 adds DrawDebugLine_a; 14 adds SetScriptActorOps_a (scripted sequences driving the game's monsters).
+constexpr u32 ENGINE_API_VERSION = 14;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this

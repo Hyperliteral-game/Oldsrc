@@ -70,6 +70,23 @@ struct MonsterDef
 constexpr int kMaxMonsters = 64;
 constexpr int kMaxCorpses = 12;
 
+// What a scripted sequence (run by the engine, see shared/api.h ScriptActorOps) has asked of a monster
+// it holds: where to walk, which way to face, and whether it was hurt meanwhile
+struct ScriptHold
+{
+	EntityHandle owner = INVALID_HANDLE; // the script entity; none when the monster is free
+	bool noInterruption = false;         // damage is ignored while held
+	bool hurt = false;                   // hurt since the script last asked
+	bool moving = false;
+	bool run = false;
+	bool arrived = false;
+	bool failed = false;
+	int stuckEvents = 0;
+	float goal[3] = {};
+	bool turning = false;
+	float faceYaw = 0.0f;
+};
+
 // One living (or dead) monster. The entity itself is in the engine; this is what the AI keeps.
 struct MonsterInstance
 {
@@ -97,6 +114,7 @@ struct MonsterInstance
 	bool damaged = false;       // hurt since the last decision
 	bool scripted = false;
 	bool dead = false;
+	ScriptHold script;          // what the scripted sequence holding it asks of it
 
 	Activity activity = Activity::Idle;
 	bool activityValid = false;
@@ -150,6 +168,8 @@ int Monster_Count();
 const MonsterInstance* Monster_At(int index); // 0 .. kMaxMonsters - 1, nullptr when unused
 MonsterInstance* Monster_Find(EntityHandle handle);
 bool Monster_SetScripted(EntityHandle handle, bool scripted);
+// Hands the engine the functions its scripted sequences drive the monsters with
+void Monster_RegisterScriptOps();
 // The relation class of an entity: "player" for the player, the monster's own, "" for others
 const char* Monster_ClassOf(EntityHandle handle);
 // The player pressed the use key: the person in front of them (inside kUseReach and the view cone)

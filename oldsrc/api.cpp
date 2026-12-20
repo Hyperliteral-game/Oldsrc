@@ -3,6 +3,7 @@
 #include "Cvar.h"
 #include "ChangeLevel.h"
 #include "Combat.h"
+#include "Entity.h"
 #include "EntityWorld.h"
 #include "exports_log.h"
 #include "GameInput.h"
@@ -158,4 +159,9 @@ void InitializeEngineAPI()
 	eng.AddMuzzleFlash_a = Combat_AddMuzzleFlash;
 	eng.DrawText_a = HudText_Add;
 	eng.DrawDebugLine_a = Combat_DrawDebugLine;
+
+	/*
+	Scripted sequences
+	*/
+	eng.SetScriptActorOps_a = Entity_SetScriptActorOps;
 }

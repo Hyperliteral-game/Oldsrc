@@ -32,6 +32,9 @@ namespace
 	constexpr double kCoverRetrySeconds = 3.0;     // no hiding place found: fight on for this long before looking again
 	constexpr float kRunAfterLeaderDistance = 260.0f;
 	constexpr int kMaxSounds = 128;
+	constexpr float kScriptArriveDistance = 20.0f;   // a scripted walk is over this close to the mark (horizontally)
+	constexpr int kScriptMaxStuckEvents = 3;          // blocked this many times on the way: the walk is given up
+	constexpr float kScriptFacingTolerance = 3.0f;    // degrees
 
 	MonsterDef g_defs[16];
 	int g_defCount = 0;
@@ -859,7 +862,14 @@ namespace
 		bool running = false;
 		float faceYaw = std::nanf("");
 		const Intent intent = m.brain.intent;
-		if (!busy && !m.scripted)
+		if (m.scripted && m.script.moving)
+		{
+			// A scripted walk: the script's goal replaces the brain's, with the class's own speeds and paths
+			speed = m.script.run ? def.runSpeed : def.walkSpeed;
+			running = m.script.run;
+			RequestPath(m, m.script.goal, now);
+		}
+		else if (!busy && !m.scripted)
 		{
 			if (intent == Intent::Chase || intent == Intent::Flee || intent == Intent::Cover ||
 				(intent == Intent::Follow && m.leaderDistance > kRunAfterLeaderDistance))
@@ -870,8 +880,10 @@ namespace
 			else if (intent == Intent::Investigate || intent == Intent::Follow)
 				speed = def.walkSpeed;
 		}
+		if (m.scripted && m.script.turning)
+			faceYaw = m.script.faceYaw;
 		// Face the enemy while fighting or while it is in sight and the monster is deciding
-		if (m.enemyVisible && (intent == Intent::Attack || (m.brain.mood == Mood::Alert && intent == Intent::Stand)))
+		else if (m.enemyVisible && (intent == Intent::Attack || (m.brain.mood == Mood::Alert && intent == Intent::Stand)))
 			faceYaw = AiMath::YawTo(m.mover.position, m.enemyFeet);
 
 		MoverNeighbour neighbours[8];
@@ -904,9 +916,22 @@ namespace
 			m.mover.stuck = false;
 			m.nextRepath = now;
 			m.hasPathGoal = false;
+			if (m.scripted && m.script.moving && ++m.script.stuckEvents >= kScriptMaxStuckEvents)
+			{
+				m.script.moving = false;
+				m.script.failed = true;
+			}
 		}
 		if (result.arrived)
 			m.hasPathGoal = false;
+		if (m.scripted && m.script.moving &&
+			(result.arrived || AiMath::Distance2D(m.mover.position, m.script.goal) <= kScriptArriveDistance))
+		{
+			m.script.moving = false;
+			m.script.arrived = true;
+			Mover_ClearPath(m.mover);
+			m.hasPathGoal = false;
+		}
 
 		const bool facing = m.enemyVisible && std::fabs(AiMath::NormalizeAngle(AiMath::YawTo(m.mover.position, m.enemyFeet) - m.mover.yaw)) <= kFacingToleranceDegrees;
 		if (!m.scripted && def.armed)
@@ -922,6 +947,10 @@ namespace
 				StartAttack(m, now);
 			else
 				UpdateLoopingAnimation(m, now, running);
+		}
+		else if (m.scripted && m.script.moving)
+		{
+			UpdateLoopingAnimation(m, now, m.script.run); // walks or runs as the script asked
 		}
 		else if (!busy)
 		{
@@ -1020,6 +1049,13 @@ namespace
 			return;
 		const double now = api->GetEntityTime_a();
 		const MonsterDef& def = *m->def;
+		if (m->scripted)
+		{
+			// The script hears of it; one that cannot be interrupted takes no notice at all
+			m->script.hurt = true;
+			if (m->script.noInterruption)
+				return;
+		}
 		m->damaged = true;
 		// Whoever hurt it is remembered where it stood, and held against it if the table says so
 		if (info->attacker != INVALID_HANDLE && info->attacker != self && api->IsEntityValid_a(info->attacker))
@@ -1437,4 +1473,186 @@ void Monster_DebugDraw(bool senses, bool paths)
 			}
 		}
 	}
+}
+
+// ---- Scripted sequences ----
+//
+// The engine's script entities hold a monster through these (EngineAPI::SetScriptActorOps_a). While a
+// monster is held its brain is off (the scripted mood); the script walks it, turns it and picks its
+// animation, and gives it back when it is over.
+
+namespace
+{
+	MonsterInstance* ScriptActor(EntityHandle handle)
+	{
+		MonsterInstance* m = Monster_Find(handle);
+		return m && api->IsEntityValid_a(handle) ? m : nullptr;
+	}
+
+	bool ScriptIsActor(EntityHandle handle)
+	{
+		return Monster_Find(handle) != nullptr;
+	}
+
+	bool ScriptClaim(EntityHandle handle, EntityHandle script, u32 flags)
+	{
+		MonsterInstance* m = ScriptActor(handle);
+		if (!m || m->dead || m->leap.active)
+			return false;
+		if (m->scripted)
+		{
+			// Held already: by this script that is fine, by another that still exists it is not. A
+			// script that was removed let go of nothing, so its monster is free again.
+			if (m->script.owner == script)
+				return true;
+			if (m->script.owner != INVALID_HANDLE && api->IsEntityValid_a(m->script.owner))
+				return false;
+		}
+		if (!(flags & SCRIPT_ACTOR_OVERRIDE_AI) && m->brain.mood == Mood::Combat)
+			return false;
+		m->script = ScriptHold();
+		m->script.owner = script;
+		m->script.noInterruption = (flags & SCRIPT_ACTOR_NO_INTERRUPTION) != 0;
+		m->busyUntil = 0.0;
+		m->hitPending = false;
+		return Monster_SetScripted(handle, true);
+	}
+
+	void ScriptRelease(EntityHandle handle, EntityHandle script, bool leaveCorpse)
+	{
+		MonsterInstance* m = ScriptActor(handle);
+		if (!m || m->script.owner != script)
+			return;
+		const bool hurt = m->script.hurt;
+		m->script = ScriptHold();
+		Mover_ClearPath(m->mover);
+		m->hasPathGoal = false;
+		m->scripted = false;
+		m->activityValid = false;
+		if (m->dead)
+			return;
+		if (leaveCorpse)
+		{
+			// It stays in the last pose of the action: a body that cannot be hurt or bumped into
+			m->dead = true;
+			m->corpseFadeStart = 0.0;
+			Follow_Drop(m->follow);
+			BrainInputs in;
+			in.now = api->GetEntityTime_a();
+			in.dead = true;
+			Brain_Think(m->brain, m->def->brain, in);
+			api->SetEntityKeyValue_a(handle, "solid", "0");
+			api->SetEntityKeyValue_a(handle, "takedamage", "0");
+			api->SetEntityKeyValue_a(handle, "deadflag", "1");
+			RegisterCorpse(handle);
+			return;
+		}
+		// It decides again at the next brain tick; being hurt meanwhile is not forgotten
+		m->nextBrainTick = 0.0;
+		m->damaged = hurt;
+	}
+
+	bool ScriptIsAlive(EntityHandle handle)
+	{
+		const MonsterInstance* m = ScriptActor(handle);
+		return m && !m->dead && KeyFloat(handle, "health", 0.0f) > 0.0f;
+	}
+
+	bool ScriptTakeHurt(EntityHandle handle)
+	{
+		MonsterInstance* m = ScriptActor(handle);
+		if (!m)
+			return false;
+		const bool hurt = m->script.hurt;
+		m->script.hurt = false;
+		return hurt;
+	}
+
+	bool ScriptMoveTo(EntityHandle handle, Vec3f goal, bool run)
+	{
+		MonsterInstance* m = ScriptActor(handle);
+		if (!m || !m->scripted)
+			return false;
+		m->script.moving = true;
+		m->script.run = run;
+		m->script.arrived = false;
+		m->script.failed = false;
+		m->script.turning = false;
+		m->script.stuckEvents = 0;
+		m->script.goal[0] = goal.x;
+		m->script.goal[1] = goal.y;
+		m->script.goal[2] = goal.z;
+		Mover_ClearPath(m->mover);
+		m->hasPathGoal = false;
+		m->nextRepath = 0.0;
+		return true;
+	}
+
+	i32 ScriptMoveState(EntityHandle handle)
+	{
+		const MonsterInstance* m = ScriptActor(handle);
+		if (!m || m->script.failed)
+			return SCRIPT_ACTOR_MOVE_FAILED;
+		return m->script.arrived ? SCRIPT_ACTOR_MOVE_ARRIVED : SCRIPT_ACTOR_MOVE_BUSY;
+	}
+
+	bool ScriptTurnTo(EntityHandle handle, f32 yaw)
+	{
+		MonsterInstance* m = ScriptActor(handle);
+		if (!m)
+			return true;
+		m->script.moving = false;
+		if (std::fabs(AiMath::NormalizeAngle(yaw - m->mover.yaw)) <= kScriptFacingTolerance)
+		{
+			m->script.turning = false;
+			return true;
+		}
+		m->script.turning = true;
+		m->script.faceYaw = yaw;
+		return false;
+	}
+
+	void ScriptPlace(EntityHandle handle, Vec3f origin, f32 yaw)
+	{
+		MonsterInstance* m = ScriptActor(handle);
+		if (!m)
+			return;
+		m->script.moving = false;
+		m->script.turning = false;
+		Mover_ClearPath(m->mover);
+		m->hasPathGoal = false;
+		m->mover.position[0] = origin.x;
+		m->mover.position[1] = origin.y;
+		m->mover.position[2] = origin.z;
+		m->mover.yaw = yaw;
+		m->mover.fallSpeed = 0.0f;
+		api->SetEntityOrigin_a(handle, origin);
+		api->SetEntityAngles_a(handle, { 0.0f, yaw, 0.0f });
+	}
+
+	f32 ScriptPlay(EntityHandle handle, const char* name)
+	{
+		MonsterInstance* m = ScriptActor(handle);
+		if (!m || !m->sequences)
+			return -1.0f;
+		const int index = Sequences_Find(*m->sequences, name);
+		if (index < 0)
+			return -1.0f;
+		m->script.moving = false;
+		m->script.turning = false;
+		PlaySequence(*m, index);
+		m->activityValid = false;
+		return Sequences_Duration(*m->sequences, index);
+	}
+
+	const ScriptActorOps g_scriptOps = {
+		ScriptIsActor, ScriptClaim, ScriptRelease, ScriptIsAlive, ScriptTakeHurt,
+		ScriptMoveTo, ScriptMoveState, ScriptTurnTo, ScriptPlace, ScriptPlay,
+	};
+}
+
+void Monster_RegisterScriptOps()
+{
+	if (api->SetScriptActorOps_a)
+		api->SetScriptActorOps_a(&g_scriptOps);
 }

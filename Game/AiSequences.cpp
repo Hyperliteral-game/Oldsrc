@@ -93,6 +93,16 @@ bool SequenceTable::Add(const char* name, int frameCount, float framesPerSecond,
 	return true;
 }
 
+int Sequences_Find(const SequenceTable& table, const char* name)
+{
+	for (int i = 0; i < table.count; ++i)
+	{
+		if (_stricmp(table.names[i], name) == 0)
+			return i;
+	}
+	return -1;
+}
+
 bool Sequences_NameHas(const char* name, const char* pattern)
 {
 	const size_t patternLength = std::strlen(pattern);

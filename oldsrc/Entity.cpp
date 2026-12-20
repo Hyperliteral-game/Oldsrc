@@ -254,7 +254,12 @@ namespace
 		else if (is("model"))
 			Entity_SetModel(entity, value);
 		else if (is("sequence"))
+		{
 			entity.sequence = std::atoi(value);
+			// Asking for a sequence starts it from its first frame, also when it is the one already
+			// playing: a script that repeats an action needs each pass to begin again
+			++entity.sequenceStarts;
+		}
 		else if (is("frame"))
 			entity.frame = ParseFloat(value, 0.0f);
 		else if (is("framerate"))
@@ -1474,8 +1479,25 @@ void Entity_ForEachClass(const std::function<void(const std::string& name, bool 
 		visit(name, game);
 }
 
+namespace
+{
+	// What the game gave for driving its monsters from scripts; its functions go with its dll
+	const ScriptActorOps* g_scriptActorOps = nullptr;
+}
+
+void Entity_SetScriptActorOps(const ScriptActorOps* ops)
+{
+	g_scriptActorOps = ops;
+}
+
+const ScriptActorOps* Entity_GetScriptActorOps()
+{
+	return g_scriptActorOps;
+}
+
 void Entity_GameUnloading()
 {
+	g_scriptActorOps = nullptr;
 	Registry().game.clear();
 	EntityDefaults_ClearGame();
 	for (u32 i = 0; i < g_count; ++i)

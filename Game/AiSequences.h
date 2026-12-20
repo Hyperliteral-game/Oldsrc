@@ -38,5 +38,7 @@ struct SequenceTable
 int Sequences_Pick(const SequenceTable& table, Activity activity, int hitGroup, unsigned& random);
 // Seconds a sequence takes once through, at normal speed
 float Sequences_Duration(const SequenceTable& table, int index);
+// Index of the sequence called name (ignoring case), -1 when there is none
+int Sequences_Find(const SequenceTable& table, const char* name);
 // Whether name contains pattern, ignoring case
 bool Sequences_NameHas(const char* name, const char* pattern);

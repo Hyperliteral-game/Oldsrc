@@ -209,6 +209,7 @@ bool Ai_Init()
 	api->RegisterCvar_a("ai_debug_log", "0", CVAR_NONE, "Log monsters' mood and intent changes and deaths", CvarNoop, nullptr);
 	api->RegisterCvar_a("ai_nav_cell", "16", CVAR_NONE, "Distance between the walking graph's columns, used the next time it is built", CvarNoop, nullptr);
 	api->RegisterCvar_a("ai_nav_rebuild", "0", CVAR_NONE, "Set to 1 to scan the map for the walking graph again", NavRebuildChanged, nullptr);
+	Monster_RegisterScriptOps();
 	g_ready = true;
 	return true;
 }
