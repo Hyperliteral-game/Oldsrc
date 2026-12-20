@@ -35,6 +35,11 @@ namespace
 	}
 }
 
+void Weapon_ClockRestarted(WeaponState& state)
+{
+	state.phaseEnd = 0.0;
+}
+
 bool Weapon_IsInHand(const WeaponState& state)
 {
 	return state.phase == WeaponPhase::Drawing || state.phase == WeaponPhase::Ready || state.phase == WeaponPhase::Attacking

@@ -224,6 +224,33 @@ namespace
 
 	// A long random session against an independent count of what was fired: the clip never goes
 	// below 0 or above its size, and rounds are never made or lost
+	// The entity clock starts over on every map: a phase that was timed by the old clock must not wait for it
+	void TestClockRestart()
+	{
+		const PistolSettings pistol;
+		WeaponState state;
+		state.clip = pistol.config.clipSize;
+		Weapon_Draw(state, pistol.config, 500.0);
+		Weapon_ClockRestarted(state);
+		CHECK((Weapon_Update(state, pistol.config, 1.0, Buttons(false)) & WEAPON_EVENT_DRAW_DONE) != 0);
+		CHECK(state.phase == WeaponPhase::Ready);
+		// Without the restart it would still be drawing at the new map's time 1
+		WeaponState stale;
+		Weapon_Draw(stale, pistol.config, 500.0);
+		CHECK(Weapon_Update(stale, pistol.config, 1.0, Buttons(false)) == WEAPON_EVENT_NONE);
+
+		// A reload that was running ends the same way and fills the clip
+		WeaponState reloading = Ready(pistol.config);
+		reloading.clip = 0;
+		reloading.reserve = 30;
+		Weapon_Update(reloading, pistol.config, 600.0, Buttons(false, false, true));
+		CHECK(reloading.phase == WeaponPhase::Reloading);
+		Weapon_ClockRestarted(reloading);
+		const unsigned events = Weapon_Update(reloading, pistol.config, 2.0, Buttons(false));
+		CHECK((events & WEAPON_EVENT_RELOAD_DONE) != 0);
+		CHECK(reloading.clip == pistol.config.clipSize && reloading.reserve == 30 - pistol.config.clipSize);
+	}
+
 	void TestRandomSession()
 	{
 		const PistolSettings pistol;
@@ -274,6 +301,7 @@ int main()
 	TestAmmoPickup();
 	TestCrowbar();
 	TestSettings();
+	TestClockRestart();
 	TestRandomSession();
 	std::printf("%d checks, %d failures\n", g_checks, g_failures);
 	return g_failures == 0 ? 0 : 1;

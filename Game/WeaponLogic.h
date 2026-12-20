@@ -77,6 +77,9 @@ unsigned Weapon_Update(WeaponState& state, const WeaponConfig& config, double no
 int Weapon_AddReserve(WeaponState& state, const WeaponConfig& config, int amount);
 // Whether the weapon is in hand (drawing, ready, attacking or reloading)
 bool Weapon_IsInHand(const WeaponState& state);
+// The clock the weapon was timed by started over (a new map): the phase that was running ends at the
+// next update instead of waiting for the old clock's time to come round again.
+void Weapon_ClockRestarted(WeaponState& state);
 
 // The numbers of one weapon. hitGroupMultiplier is indexed by the engine's HitGroup.
 struct CrowbarSettings

@@ -58,6 +58,7 @@ namespace
 	bool g_playerDead = false;
 	EntityHandle g_playerHandle = INVALID_HANDLE;
 	bool g_haveMap = false;
+	double g_lastTime = 0.0; // the entity clock at the last update
 	unsigned g_randomState = 0x1234567u;
 
 	SoundHandle g_soundCrowbarHit = INVALID_HANDLE;
@@ -134,6 +135,16 @@ namespace
 	{
 		g_playerDead = true;
 		api->Print_a("Player died", SYS_OK);
+	}
+
+	// The entity clock starts over with every map, but a weapon's phase ends at an absolute time of the
+	// old one: a reload or a draw still running at a level change would wait for the old clock to be
+	// reached on the new map. Letting the phases that were running end now loses at most a fraction
+	// of a second of animation.
+	void RebaseTimes()
+	{
+		for (Held& held : g_held)
+			Weapon_ClockRestarted(held.state);
 	}
 
 	// The player entity is made again on a map change, and its handle with it
@@ -325,6 +336,9 @@ namespace
 			Weapons_GiveAmmo(WEAPON_PISTOL, Game_Weapons().pistol.ammoPerPickup);
 		else
 			api->Print_a("give: unknown item", SYS_WARNING);
+		// A cvar only calls back when its value changes: emptying it again lets the same item be given
+		// twice in a row (a second ammo clip, or the pistol again after the map restarted)
+		api->SetCvar_a("give", "");
 	}
 }
 
@@ -361,6 +375,7 @@ void Weapons_LevelChanged()
 {
 	g_playerHandle = INVALID_HANDLE;
 	g_playerDead = false;
+	RebaseTimes();
 }
 
 void Weapons_Reset()
@@ -427,9 +442,15 @@ void Weapons_Update(float)
 	if (g_playerHandle == INVALID_HANDLE)
 		return;
 	const double now = api->GetEntityTime_a();
+	// A map loaded with the map command starts the clock over without telling the game
+	if (now < g_lastTime)
+		RebaseTimes();
+	g_lastTime = now;
 	float health = kPlayerStartHealth;
 	ReadFloatKey(g_playerHandle, "health", health);
-	g_playerDead = g_playerDead || health <= 0.0f;
+	// From the health each tick, not remembered: sethealth brings a dead player back, and the weapon with it
+	const bool wasDead = g_playerDead;
+	g_playerDead = health <= 0.0f;
 
 	if (g_playerDead)
 	{
@@ -438,6 +459,8 @@ void Weapons_Update(float)
 			ShowViewModel(g_current, false);
 		return;
 	}
+	if (wasDead && g_current >= 0)
+		ShowViewModel(g_current, true);
 
 	if (const i32 request = api->TakeWeaponSelect_a())
 	{

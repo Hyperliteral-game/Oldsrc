@@ -76,6 +76,8 @@ The debug panel has a slider for each ([debug-panel.md](debug-panel.md)).
 - **HUD:** health at the lower left, `AMMO clip / reserve` at the lower right with the pistol in hand, and a
   crosshair, all through `DrawText_a`.
 - **`give` cvar** (cheat: needs `sv_cheats 1`): `give weapon_crowbar`, `give weapon_9mmhandgun`, `give ammo_9mmclip`.
+  The cvar sets itself back to empty after each item, because a cvar only calls back when its value changes and
+  the same item must be givable twice in a row.
 - **`game_target`:** a damageable model (`models/oldsrc_target.mdl`, health 100) with one hit box per hit group. It logs
   `Target hit: group N ...` and plays its `death` sequence when killed. It exists to test the weapons.
 
