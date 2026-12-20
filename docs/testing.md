@@ -30,6 +30,8 @@ oldsrc\x64\Debug\Tests\EntityTest.exe tools\oldsrc_test.fgd
 oldsrc\x64\Debug\Tests\MovementTest.exe tools\out\test_box.bsp
 oldsrc\x64\Debug\BspParseTest.exe tools\out\test_box.bsp tools\out\test_box.manifest.txt
 oldsrc\x64\Debug\MdlParseTest.exe tools\out
+oldsrc\x64\Debug\Tests\CombatTest.exe tools\out
+oldsrc\x64\Debug\Tests\WeaponTest.exe
 ```
 
 Every program returns exit code 0 when all its checks pass and prints `FAIL...` lines for
@@ -37,7 +39,7 @@ the checks that did not.
 
 ## Test projects
 
-All six projects are in `oldsrc/oldsrc.sln` and build with the rest of the solution. They are
+All eight projects are in `oldsrc/oldsrc.sln` and build with the rest of the solution. They are
 C++ console applications (toolset v143, `x64`).
 
 | Project | Output | Engine sources compiled in | AddressSanitizer in Debug |
@@ -48,8 +50,10 @@ C++ console applications (toolset v143, `x64`).
 | `MovementTest` | `oldsrc/x64/<Config>/Tests/MovementTest.exe` | `BspGS.cpp`, `Collision.cpp`, `PlayerMove.cpp` | no |
 | `BspParseTest` | `oldsrc/x64/<Config>/BspParseTest.exe` | `BspGS.cpp` | no |
 | `MdlParseTest` | `oldsrc/x64/<Config>/MdlParseTest.exe` | `MdlGS.cpp` | no |
+| `CombatTest` | `oldsrc/x64/<Config>/Tests/CombatTest.exe` | `Damage.cpp`, `Entity.cpp`, `EntityClasses.cpp`, `EntityDefaults.cpp`, `EntityMonsters.cpp`, `Fgd.cpp`, `MdlGS.cpp`, `StudioHitbox.cpp`, `SurfaceMaterial.cpp` | yes |
+| `WeaponTest` | `oldsrc/x64/<Config>/Tests/WeaponTest.exe` | `Game/WeaponLogic.cpp` | yes |
 
-`<Config>` is `Debug` or `Release`. The four projects that set
+`<Config>` is `Debug` or `Release`. The six projects that set
 `<OutDir>$(SolutionDir)$(Platform)\$(Configuration)\Tests\</OutDir>` stay out of the folder the
 engine runs from. `BspParseTest` and `MdlParseTest` do not set `OutDir`, so they land next to
 `Launcher.exe`.
@@ -62,6 +66,7 @@ engine runs from. `BspParseTest` and `MdlParseTest` do not set `OutDir`, so they
 | `MovementTest` | all checks passed | a check failed, or the map could not be loaded | - |
 | `BspParseTest` | all checks passed | a check failed, or the map did not parse | missing arguments, or a file could not be read |
 | `MdlParseTest` | all checks passed | at least one failed | an input file is missing |
+| `CombatTest`, `WeaponTest` | all checks passed | at least one failed | - |
 
 ### ParserFuzz
 
@@ -245,6 +250,35 @@ folder.
 
 The last line is `<n> checks, <n> failures`.
 
+### CombatTest
+
+Hit box traces, damage, model events and surface materials, from the engine's own sources
+(`CombatTest <folder with models/>`, the output of `make_test_mdl.py`).
+
+- Hit boxes of `oldsrc_target.mdl` posed standing: a ray along X at the height of each part meets the head,
+  chest, stomach, both arms and both legs (groups 1 to 7) with the expected distance, from above and behind;
+  misses (above, beside, short, going away, between the legs); a ray starting inside a box; NaN and infinite
+  rays; the hit normal and point.
+- The same model turned 180 and 90 degrees and moved, so the arms swap sides and the boxes follow the origin;
+  posed in the `death` sequence, so the head is no longer at 66 units, the fallen figure is met along X, and
+  halfway through the fall the head has left its place.
+- `Hitbox_TraceBox` (the fallback box): hit, miss, start inside, from the other side, parallel outside a slab.
+- `Damage_Apply`: partial damage, bad amounts (0, negative, NaN, infinite), death once, overkill, exact kill, an
+  entity that cannot be hurt or is removed, handlers that remove the entity, handlers dropped on reload.
+  Knockback: moves a walker, not a mover or an entity with `MOVETYPE_NONE`, goes to a hook when one is set, no
+  push for 0 knockback, bad direction or a dead entity.
+- `StudioEventsBetweenGS`: new sequence, frame 0, two events on one frame, both ends, a non-looping sequence going back,
+  a loop wrapping; the real events and the `muzzle` attachment of `v_9mmhandgun.mdl`.
+- `SurfaceMaterial_FromTextureName`: first letters, prefixes, case, water, sky, empty and null names.
+
+### WeaponTest
+
+The weapon state machine and settings, from `Game/WeaponLogic.cpp`: draw time blocks attacks, the held button fires
+the moment the draw ends, primary and secondary intervals, the primary beating the secondary, empty click, the
+reload that follows it, manual reload (full clip, partial, small reserve, reload beating attack), holster cancelling
+a reload, ammo pickup limits, the crowbar never running dry, the settings table, and a 20000 step random session
+that checks the clip and reserve limits and that rounds are neither created nor lost.
+
 ## AddressSanitizer
 
 `ParserFuzz`, `SoundTest` and `EntityTest` set `<EnableASAN>true</EnableASAN>` in `Debug|x64`
@@ -352,6 +386,19 @@ embedded textures:
   and back), `walk` (`ACT_WALK`) and `wave` (no activity, not looping, the right arm waves; the
   test map's `scripted_sequence` plays it).
 - `w_crowbar.mdl`: a red bar lying on the floor, one sequence.
+
+The combat models (see [weapons.md](weapons.md#test-assets)) are written to `models/` too:
+
+- `oldsrc_target.mdl`: a 72-unit figure of boxes with one hit box per hit group (head 1 to right leg 7),
+  `idle` and a `death` sequence that tips it over.
+- `v_crowbar.mdl`, `v_9mmhandgun.mdl`: first person models with `idle`, `draw`, `holster`, `attack`,
+  `attack2` and `reload`. The pistol has a `muzzle` attachment and events: `5001` (flash) and `5004` (sound
+  `weapons/pl_gun3.wav`) at frame 0 of the attacks, clip sounds in `reload`.
+- `w_9mmhandgun.mdl`, `w_9mmclip.mdl`: the pickups' world models.
+
+`make_test_assets.py` also writes made-up weapon, item and impact sounds under `sound/weapons`, `sound/items`
+and `sound/impact` (one per surface material). `make_test_bsp.py` adds a `game_target`, a
+`weapon_9mmhandgun` and an `ammo_9mmclip` to the end of the entity list of `test_box`.
 
 ### oldsrc_test.fgd
 

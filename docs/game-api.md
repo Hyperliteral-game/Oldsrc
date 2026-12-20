@@ -94,7 +94,7 @@ Draw calls (`DrawTexture_a`, `DrawSprite_a`) are only valid inside `Game_Render`
 ## Version and size handshake
 
 ```cpp
-constexpr u32 ENGINE_API_VERSION = 11;
+constexpr u32 ENGINE_API_VERSION = 12;
 
 struct GameInfo
 {
@@ -122,7 +122,7 @@ Rules for changing the API:
   takes the next value. (History in the header: 7 added entities on one branch and traces on
   another, 8 has both, 9 added `TraceInfo::hitEntity`, 10 added `ChangeLevel_a` and the
   optional `Game_LevelChanged` export, 11 added `SetEntityClassDefaults_a` and
-  `GetEntityClassDefaults_a`.)
+  `GetEntityClassDefaults_a`, 12 added the combat functions.)
 - `GameInfo` must never change. The engine calls `GetGameInfo` before it knows the game's
   version, so a larger `GameInfo` in a newer DLL would write past an older engine's copy. New
   data goes into `EngineAPI` or into a new export behind the version check.
@@ -453,6 +453,25 @@ Only an entity with no game or engine class is spawned by the class defaults. A 
 the same name gets the entry's `model`, `mins` and `maxs` as keys and does the rest itself.
 After a hot reload, entities that got keys from an entry or were spawned by the class
 defaults are spawned again with the new game's entries.
+
+### Combat
+
+Damage, bullet traces against hit boxes, the view model, effects and input. How they work is in
+[combat.md](combat.md); a user of them is [weapons.md](weapons.md).
+
+| Field | Signature | Description |
+|-------|-----------|-------------|
+| `SetEntityDamageHandlers_a` | `void (EntityHandle, EntityDamagedFunc_a, EntityKilledFunc_a)` | Makes the entity damageable and sets its handlers (either may be null). Handlers are dropped when `Game.dll` unloads. Entity 1 is damageable without it. |
+| `DamageEntity_a` | `f32 (EntityHandle, const DamageInfo*)` | Takes `amount` of health, pushes along `direction * knockback`, runs the handlers. Returns the damage taken, 0 for something that cannot be hurt, is dead or is given a bad amount. |
+| `TraceBullet_a` | `bool (Vec3f start, Vec3f end, EntityHandle ignore, BulletTraceInfo*)` | A ray through the map and the entities' hit boxes (boxes for entities without them). Fills the hit entity, hit box, hit group and `SurfaceMaterial`. True when something was hit. |
+| `GetView_a` | `bool (ViewInfo*)` | Eye, angles, forward/right/up, the player's velocity and ground state. False without a map. |
+| `GetInputButtons_a` | `u32 ()` | `INPUT_ATTACK`, `INPUT_ATTACK2`, `INPUT_RELOAD` bits held now. |
+| `TakeWeaponSelect_a` | `i32 ()` | The slot asked for with `slotN` (1 and up), -1 for `lastinv`, 0 for nothing. Each request is returned once. |
+| `PollModelEvents_a` | `u32 (ModelInstanceHandle, ModelEvent*, u32 max)` | Events of the instance's sequence passed since the last call. |
+| `SetModelInstanceViewModel_a` | `void (ModelInstanceHandle, bool enabled, f32 fov, const f32* offset3)` | Draws the instance as the player's view model, at the eye plus `offset3` (forward, right, up) with its own field of view, after the world with a cleared depth buffer. |
+| `AddDecal_a` | `void (i32 kind, Vec3f position, Vec3f normal, f32 size)` | A bullet hole or melee mark on a surface; `normal` must be a unit vector. |
+| `AddMuzzleFlash_a` | `void (ModelInstanceHandle, i32 attachment, f32 size, f32 seconds)` | A short additive flash at a model attachment. |
+| `DrawText_a` | `void (f32 x, f32 y, const char* text, Color4f, f32 scale)` | Text in window pixels for one frame. Call it every frame from `Game_Render`. |
 
 ## Other declarations in api.h
 

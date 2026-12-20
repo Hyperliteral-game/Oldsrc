@@ -188,7 +188,9 @@ That form is not read back by `bind`.
 | `ctrl` | `+duck` |
 | `shift` | `+speed` |
 
-- They are added only when no key is bound to any of these seven commands (the first start, or
+- The weapon binds (`mouse1` `+attack`, `mouse2` `+attack2`, `r` `+reload`, `1` to `5` `slot1` to `slot5`, `q`
+  `lastinv`) are added one by one when their command is bound nowhere and the key is free.
+- The seven above are added only when no key is bound to any of these seven commands (the first start, or
   an old `config.cfg`). A key that already has another command is left alone.
 - Older builds bound Space to `+moveup` and Ctrl to `+movedown`. If `+jump` (or `+duck`) is not
   bound anywhere and the key still has the old command, it is changed to the new one. Shift
@@ -391,6 +393,19 @@ See [rendering.md](rendering.md).
 | `changelevel` | `<map> [landmark]` | Go to `maps/<map>.bsp` at the end of the frame, keeping the player's offset from the `info_landmark` named `landmark` in both maps, its view, velocity and crouch. Without a landmark (or one missing from either map) the player starts at `info_player_start`. Needs a loaded map. |
 
 See [entities.md](entities.md#level-changes).
+
+### Combat (`oldsrc/Combat.cpp`, `oldsrc/GameInput.cpp`)
+
+| Command | Arguments | Description |
+| --- | --- | --- |
+| `+attack` / `-attack`, `+attack2` / `-attack2`, `+reload` / `-reload` | | Weapon buttons (default binds `mouse1`, `mouse2`, `r`). |
+| `slot1` ... `slot5`, `lastinv` | | Ask the game for a weapon slot, or the previous one (default binds `1` to `5`, `q`). |
+| `hurtme` | `[amount]` | Hurt the player (default 10). |
+| `sethealth` | `<amount>` | Set the player's health. |
+| `ent_damage` | `<entity index> <amount> [hit group]` | Hurt an entity. |
+
+See [combat.md](combat.md#console-commands). The demo game adds the cheat cvar `give`
+([weapons.md](weapons.md#in-the-game)).
 
 ### Studio models (`oldsrc/StudioModel.cpp`)
 

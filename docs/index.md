@@ -21,6 +21,8 @@ These pages describe the code as it is. The [README](../README.md) is the short 
 | [sound.md](sound.md) | miniaudio backend, sample cache, looping, channels, positional sound, listener, sound API. |
 | [entities.md](entities.md) | The entity struct, keys, handles, spawning, class registry, think/touch/use, target firing, built-in classes, level changes, FGD files. |
 | [movement.md](movement.md) | Player state, clip hulls, collision traces, movement steps, movement cvars, triggers, doors and movers. |
+| [combat.md](combat.md) | Damage and death, hit box traces, surface materials, model events, the view model, decals and muzzle flashes, weapon input. |
+| [weapons.md](weapons.md) | The game layer's weapon state machine, the crowbar and 9mm pistol, pickups, the temporary settings table. |
 | [game-api.md](game-api.md) | `shared/api.h`: game exports, version handshake, every EngineAPI function, hot reload, a minimal Game.dll. |
 | [testing.md](testing.md) | Console test programs, AddressSanitizer, asset generators in `tools/`, scripted engine runs. |
 
