@@ -687,6 +687,30 @@ TARGET_SEQUENCES = [
     ("death", 12.0, False, 0, 0, 12, {0: {4: [int(round(k / 11.0 * (math.pi / 2) / ACTOR_ROT_SCALE)) for k in range(12)]}}),
 ]
 
+# A creature for the AI play test: the target's boxes and hit groups in zombie colours, with the
+# animations the AI picks by name: two idles, a walk, a run, an attack, a flinch and two deaths
+# (a plain one onto its back and a head shot onto its side).
+NPC_TEXTURES = [
+    solid_texture("head.bmp", 16, 16, (120, 150, 110), (90, 120, 80)),
+    solid_texture("chest.bmp", 16, 16, (90, 120, 100), (65, 90, 70)),
+    solid_texture("stomach.bmp", 16, 16, (80, 100, 90), (55, 75, 65)),
+    solid_texture("leftarm.bmp", 16, 16, (115, 145, 105), (85, 115, 75)),
+    solid_texture("rightarm.bmp", 16, 16, (115, 145, 105), (85, 115, 75)),
+    solid_texture("leftleg.bmp", 16, 16, (60, 70, 100), (40, 50, 75)),
+    solid_texture("rightleg.bmp", 16, 16, (60, 70, 100), (40, 50, 75)),
+]
+NPC_SEQUENCES = [
+    # label, fps, looping, activity, weight, frames, {bone: {channel: raw values}}; channel 2 is the height
+    # of the body in world units, 3 to 5 turn it about X, Y and Z
+    ("idle", 8.0, True, 0, 1, 13, {0: {5: wave(13, 0.12)}}),
+    ("walk", 10.0, True, 0, 1, 9, {0: {2: [int(round(1.5 * math.sin(2 * math.pi * 2 * k / 8))) for k in range(9)], 3: wave(9, 0.1), 4: [150] * 9}}),
+    ("run", 14.0, True, 0, 1, 9, {0: {2: [int(round(2.5 * math.sin(2 * math.pi * 2 * k / 8))) for k in range(9)], 3: wave(9, 0.18), 4: [320] * 9}}),
+    ("attack", 14.0, False, 0, 1, 8, {0: {4: [0, 150, 380, 520, 380, 200, 80, 0]}}),
+    ("flinch", 12.0, False, 0, 1, 6, {0: {4: [0, -180, -300, -220, -90, 0]}}),
+    ("die_simple", 12.0, False, 0, 1, 12, {0: {4: [int(round(-k / 11.0 * (math.pi / 2) / ACTOR_ROT_SCALE)) for k in range(12)]}}),
+    ("die_headshot", 12.0, False, 0, 1, 12, {0: {3: [int(round(k / 11.0 * (math.pi / 2) / ACTOR_ROT_SCALE)) for k in range(12)]}}),
+]
+
 # First person models: the gun (or bar) points along +X from the player's hand. They sit at
 # the lower right of the view, and every sequence is short so the tests run quickly.
 def view_model_sequences(attack_events, reload_events):
@@ -735,6 +759,9 @@ def build_combat_models():
         "oldsrc_target.mdl": build_single_file_model("oldsrc_target.mdl", TARGET_BONES, TARGET_PIECES, [("body", ["body"])],
                                                      TARGET_TEXTURES, TARGET_SEQUENCES, ((-16, -16, 0), (16, 16, 72)),
                                                      groups=TARGET_GROUPS),
+        "oldsrc_npc.mdl": build_single_file_model("oldsrc_npc.mdl", TARGET_BONES, TARGET_PIECES, [("body", ["body"])],
+                                                  NPC_TEXTURES, NPC_SEQUENCES, ((-16, -16, 0), (16, 16, 72)),
+                                                  groups=TARGET_GROUPS),
         "v_crowbar.mdl": build_single_file_model("v_crowbar.mdl", CROWBAR_VIEW_BONES, CROWBAR_VIEW_PIECES, [("body", ["bar"])],
                                                  CROWBAR_TEXTURES, view_model_sequences(crowbar_attack, []),
                                                  ((0, -2, -2), (24, 2, 4))),

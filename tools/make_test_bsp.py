@@ -157,6 +157,21 @@ COMBAT_ENTITIES = (
     '{\n"classname" "ammo_9mmclip"\n"origin" "-290 -90 24"\n}\n'
 )
 
+# The AI test map (--ai-map): the box room with one full height wall across most of its width, so
+# a monster on one side has to walk through the gap at the north end to reach the player on the
+# other. The wall is a world brush added to COURSE (solid in every hull, so the walking graph and
+# the traces see it); the entities are only the player, a pistol, a light and the monster.
+AI_WALL = ("aiwall", "box", (140, -128, 0), (172, 32, 128))
+AI_MAP_ENTITIES = (
+    '{\n"classname" "worldspawn"\n"wad" "\\oldsrc\\test\\oldsrc_test.wad"\n"skyname" "' + SKY_NAME + '"\n'
+    '"message" "AI test room {test}"\n"mapversion" "220"\n}\n'
+    '{\n"classname" "info_player_start"\n"origin" "20 -70 37"\n"angle" "0"\n}\n'
+    '{\n"classname" "light"\n"origin" "0 0 100"\n"_light" "255 240 200 300"\n}\n'
+    '{\n"classname" "light"\n"origin" "300 0 100"\n"_light" "255 240 200 300"\n}\n'
+    '{\n"classname" "weapon_9mmhandgun"\n"origin" "-40 -70 24"\n}\n'
+    '{\n"classname" "monster_aitest"\n"targetname" "npc"\n"origin" "380 -70 0"\n"angles" "0 180 0"\n}\n'
+)
+
 # Level change between the map and a second one (--second-map). The second map is the same room
 # with other entities (the first wall a func_wall in +0lava, no fence, door or trigger_once), and
 # its info_landmark stands SECOND_MAP_SHIFT units further west than the first map's, so the east
@@ -439,7 +454,7 @@ def box_faces(b, mins, maxs, inward, tex_for, styles_for, x_splits=None):
     return groups
 
 
-def build(wall_keys="", wall_texture="brick", wall_class="func_door", second_map=None, first_map=None):
+def build(wall_keys="", wall_texture="brick", wall_class="func_door", second_map=None, first_map=None, ai_map=False):
     b = Builder()
 
     # World faces, slab-split so every face stays inside one leaf and under 256 texels.
@@ -486,6 +501,8 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_door", second_map
         b.leafs.append(dict(contents=CONTENTS_EMPTY, visofs=0,
                             mins=(x0, ROOM_MIN[1], ROOM_MIN[2]), maxs=(x1, ROOM_MAX[1], ROOM_MAX[2]), marks=marks))
 
+    # The AI test room has every slab see every other: a monster and the wall between it and the
+    # player have to be drawn from anywhere in it.
     # Visibility rows, run-length compressed exactly like the vis compiler does.
     visibility = bytearray()
     pvs_rows = {}
@@ -493,7 +510,7 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_door", second_map
     for i in range(NUM_SLABS):
         row = bytearray(row_size)
         for j in range(NUM_SLABS):
-            if abs(i - j) <= VIS_RANGE:
+            if abs(i - j) <= (NUM_SLABS if ai_map else VIS_RANGE):
                 row[j >> 3] |= 1 << (j & 7)
         pvs_rows[i + 1] = bytes(row)
         b.leafs[i + 1]["visofs"] = len(visibility)
@@ -635,6 +652,8 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_door", second_map
     entities += COMBAT_ENTITIES
     if first_map:
         entities = second_map_entities(first_map)
+    if ai_map:
+        entities = AI_MAP_ENTITIES
 
     return b, dict(entities=entities, visibility=bytes(visibility), models=models, pvs_rows=pvs_rows,
                    wall_leaves=wall_leaves)
@@ -1076,13 +1095,13 @@ def write_sky(out_dir):
 
 
 def write(out_dir, map_name="test_box", wall_keys="", wall_texture="brick", wall_class="func_door",
-          second_map=None, first_map=None):
+          second_map=None, first_map=None, ai_map=False):
     """first_map: this is the second map of a level change pair, leading back to first_map."""
     if wall_texture not in TEX_INDEX:
         # An extra texture slot that only stores the name: the pixels come from the WAD
         TEXTURES.append((wall_texture, 64, 64, False))
         TEX_INDEX[wall_texture] = len(TEXTURES) - 1
-    b, extra = build(wall_keys, wall_texture, wall_class, second_map, first_map)
+    b, extra = build(wall_keys, wall_texture, wall_class, second_map, first_map, ai_map)
     tex_lump, tex_offsets, tex_checksums = textures_lump()
 
     lumps = [b""] * 15
@@ -1234,6 +1253,7 @@ if __name__ == "__main__":
     parser.add_argument("--wall-angles", default=None)
     parser.add_argument("--name", default="test_box")
     parser.add_argument("--second-map", default=None)
+    parser.add_argument("--ai-map", default=None, help="also write the AI test room under this name (test_ai)")
     args = parser.parse_args()
     keys = ""
     if args.wall_rendermode is not None:
@@ -1245,3 +1265,7 @@ if __name__ == "__main__":
     write(args.output_dir, args.name, keys, args.wall_texture, args.wall_class, args.second_map)
     if args.second_map:
         write(args.output_dir, args.second_map, wall_texture="+0lava", wall_class="func_wall", first_map=args.name)
+    if args.ai_map:
+        # The wall joins the course for this map only; the manifest of the other maps stays as it was
+        COURSE.append(AI_WALL)
+        write(args.output_dir, args.ai_map, ai_map=True)

@@ -59,6 +59,11 @@
 	framerate(string) : "Animation speed" : "1"
 ]
 
+@PointClass base(Monster) size(-16 -16 0, 16 16 72) studio("models/oldsrc_npc.mdl") color(255 80 0) =
+	monster_aitest : "Creature for testing the monster AI (a game.dll class): it hears shots and footsteps, sees the player, " +
+	"walks round walls and hits at close range."
+[]
+
 @PointClass base(Targetname) size(-8 -8 -8, 8 8 8) color(255 0 0) = info_landmark :
 	"Level change reference: the player keeps its offset from the landmark of the same name " +
 	"in the next map, so the two maps should share the geometry around it" []
