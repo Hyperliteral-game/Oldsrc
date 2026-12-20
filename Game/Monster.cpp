@@ -36,7 +36,9 @@ namespace
 	constexpr int kScriptMaxStuckEvents = 3;          // blocked this many times on the way: the walk is given up
 	constexpr float kScriptFacingTolerance = 3.0f;    // degrees
 
-	MonsterDef g_defs[16];
+	// The classes, kept where the caller made them so a config reload that changes a definition in
+	// place changes every monster of the class at once
+	const MonsterDef* g_defs[16] = {};
 	int g_defCount = 0;
 	MonsterInstance g_monsters[kMaxMonsters];
 
@@ -111,8 +113,8 @@ namespace
 	{
 		for (int i = 0; i < g_defCount; ++i)
 		{
-			if (_stricmp(g_defs[i].classname, classname) == 0)
-				return &g_defs[i];
+			if (_stricmp(g_defs[i]->classname, classname) == 0)
+				return g_defs[i];
 		}
 		return nullptr;
 	}
@@ -636,7 +638,7 @@ namespace
 			v /= aimLength;
 		const float end[3] = { from[0] + aim[0] * pistol.range, from[1] + aim[1] * pistol.range, from[2] + aim[2] * pistol.range };
 
-		Ai_EmitSound(SoundKind::Gunshot, ToVec(from), kGunshotRadius, m.handle);
+		Ai_EmitSound(SoundKind::Gunshot, ToVec(from), Ai_NoiseRadius(SoundKind::Gunshot), m.handle);
 		PlaySoundAt("weapons/pl_gun3.wav", from);
 		BulletTraceInfo hit = {};
 		if (!api->TraceBullet_a(ToVec(from), ToVec(end), m.handle, &hit) || hit.trace.fraction >= 1.0f || hit.trace.hitEntity == INVALID_HANDLE)
@@ -708,7 +710,7 @@ namespace
 				v /= aimLength;
 			const float end[3] = { from[0] + aim[0] * def.attack.range, from[1] + aim[1] * def.attack.range, from[2] + aim[2] * def.attack.range };
 			BulletTraceInfo hit = {};
-			Ai_EmitSound(SoundKind::Combat, ToVec(from), kCombatRadius, m.handle);
+			Ai_EmitSound(SoundKind::Combat, ToVec(from), Ai_NoiseRadius(SoundKind::Combat), m.handle);
 			if (!api->TraceBullet_a(ToVec(from), ToVec(end), m.handle, &hit) || hit.trace.fraction >= 1.0f || hit.trace.hitEntity != m.enemy)
 				return;
 			const float point[3] = { hit.trace.endPos.x, hit.trace.endPos.y, hit.trace.endPos.z };
@@ -728,7 +730,7 @@ namespace
 		Mover_ClearPath(m.mover);
 		m.hasPathGoal = false;
 		if (def.attack.kind == AttackKind::Melee)
-			Ai_EmitSound(SoundKind::Combat, ToVec(m.mover.position), kCombatRadius * 0.5f, m.handle);
+			Ai_EmitSound(SoundKind::Combat, ToVec(m.mover.position), Ai_NoiseRadius(SoundKind::Combat) * 0.5f, m.handle);
 	}
 
 	// ---- Leaping ----
@@ -1071,7 +1073,7 @@ namespace
 				m->enemy = info->attacker;
 			}
 		}
-		Ai_EmitSound(SoundKind::Combat, ToVec(m->mover.position), kCombatRadius * 0.4f, self);
+		Ai_EmitSound(SoundKind::Combat, ToVec(m->mover.position), Ai_NoiseRadius(SoundKind::Combat) * 0.4f, self);
 
 		// A big hit, or sometimes a small one, interrupts it for the length of a flinch
 		const bool alive = KeyFloat(self, "health", 0.0f) > 0.0f;
@@ -1114,7 +1116,7 @@ namespace
 		m->corpseFadeStart = def.corpseSeconds > 0.0f ? now + length + def.corpseSeconds : 0.0;
 		// A body does not block anyone and cannot be shot at again
 		api->SetEntityKeyValue_a(self, "solid", "0");
-		Ai_EmitSound(SoundKind::Combat, ToVec(m->mover.position), kCombatRadius * 0.6f, self);
+		Ai_EmitSound(SoundKind::Combat, ToVec(m->mover.position), Ai_NoiseRadius(SoundKind::Combat) * 0.6f, self);
 		RegisterCorpse(self);
 		if (Ai_DebugLog())
 		{
@@ -1273,7 +1275,7 @@ bool Monster_Register(const MonsterDef& def)
 {
 	if (g_defCount >= static_cast<int>(sizeof(g_defs) / sizeof(g_defs[0])) || def.classname[0] == '\0')
 		return false;
-	g_defs[g_defCount++] = def;
+	g_defs[g_defCount++] = &def;
 	return api->RegisterEntityClass_a(def.classname, MonsterSpawn);
 }
 
@@ -1315,7 +1317,8 @@ void Monster_BeginTick(double)
 	g_candidateCount = 0;
 	const EntityHandle player = Ai_PlayerHandle();
 	float origin[3];
-	if (player != INVALID_HANDLE && !Ai_PlayerDead() && GetOrigin(player, origin))
+	// notarget (the debug toggle) takes the player out of every monster's sight
+	if (player != INVALID_HANDLE && !Ai_PlayerDead() && !Ai_NoTarget() && GetOrigin(player, origin))
 	{
 		const float feet[3] = { origin[0], origin[1], origin[2] - kPlayerFeetBelowOrigin };
 		SetCandidate(g_candidates[g_candidateCount++], player, feet, origin, "player", nullptr);
@@ -1327,6 +1330,53 @@ void Monster_BeginTick(double)
 		const float center[3] = { m.mover.position[0], m.mover.position[1], m.mover.position[2] + (m.def->mins[2] + m.def->maxs[2]) * 0.5f };
 		SetCandidate(g_candidates[g_candidateCount++], m.handle, m.mover.position, center, m.relationClass, &m);
 	}
+}
+
+void Monster_ConfigChanged()
+{
+	// The turn speed is copied into the mover when a monster spawns; the rest is read from the
+	// definition each time
+	for (MonsterInstance& m : g_monsters)
+	{
+		if (m.used && m.def)
+			m.moverConfig.turnSpeed = m.def->turnSpeed;
+	}
+}
+
+u32 Monster_DebugSlotCount()
+{
+	return static_cast<u32>(kMaxMonsters);
+}
+
+bool Monster_DebugInfo(u32 slot, MonsterDebugInfo* out)
+{
+	if (slot >= static_cast<u32>(kMaxMonsters) || !out)
+		return false;
+	const MonsterInstance& m = g_monsters[slot];
+	if (!m.used || !m.def || !api->IsEntityValid_a(m.handle))
+		return false;
+	*out = MonsterDebugInfo();
+	const double now = Ai_Now();
+	out->handle = m.handle;
+	out->enemy = api->IsEntityValid_a(m.enemy) ? m.enemy : INVALID_HANDLE;
+	strncpy_s(out->classname, m.def->classname, _TRUNCATE);
+	strncpy_s(out->mood, Brain_MoodName(m.brain.mood), _TRUNCATE);
+	strncpy_s(out->intent, Brain_IntentName(m.brain.intent), _TRUNCATE);
+	out->health = KeyFloat(m.handle, "health", 0.0f);
+	out->memoryAge = m.memory.valid ? static_cast<float>(Memory_Age(m.memory, now)) : -1.0f;
+	out->heardAge = m.heardTime > -1.0e8 ? static_cast<float>(now - m.heardTime) : -1.0f;
+	out->eyeHeight = m.def->sense.eyeHeight;
+	out->viewRange = m.def->sense.viewRange;
+	out->fieldOfView = m.def->sense.fieldOfView;
+	out->hearingScale = m.def->sense.hearingScale;
+	out->occludedHearing = m.def->sense.occludedHearing;
+	out->enemyVisible = m.enemyVisible ? 1u : 0u;
+	out->scripted = m.scripted ? 1u : 0u;
+	out->dead = m.dead ? 1u : 0u;
+	float enemyOrigin[3];
+	if (out->enemy != INVALID_HANDLE && GetOrigin(out->enemy, enemyOrigin))
+		out->enemyDistance = AiMath::Distance(m.mover.position, enemyOrigin);
+	return true;
 }
 
 int Monster_Count()

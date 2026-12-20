@@ -748,6 +748,15 @@ WORLD_PISTOL_PIECES = [
 ]
 WORLD_CLIP_PIECES = [(0, 0, 0, (-3, -2, 0), (3, 2, 8), 0)]
 WORLD_CLIP_TEXTURES = [solid_texture("clip.bmp", 16, 16, (200, 170, 50), (150, 120, 30))]
+# The health kit (item_healthkit): a white box with a red lid, so it reads as a kit from a distance
+WORLD_MEDKIT_PIECES = [
+    (0, 0, 0, (-7, -4, 0), (7, 4, 5), 0),
+    (0, 0, 0, (-7, -4, 5), (7, 4, 7), 1),
+]
+WORLD_MEDKIT_TEXTURES = [
+    solid_texture("kit.bmp", 16, 16, (230, 230, 230), (190, 190, 190)),
+    solid_texture("lid.bmp", 16, 16, (200, 40, 40), (150, 25, 25)),
+]
 
 
 def build_combat_models():
@@ -772,6 +781,8 @@ def build_combat_models():
                                                     PISTOL_VIEW_TEXTURES, [("idle", 10.0, True, 0, 0, 1, {})], ((-6, -1, 0), (6, 1, 5))),
         "w_9mmclip.mdl": build_single_file_model("w_9mmclip.mdl", PISTOL_VIEW_BONES, WORLD_CLIP_PIECES, [("body", ["clip"])],
                                                  WORLD_CLIP_TEXTURES, [("idle", 10.0, True, 0, 0, 1, {})], ((-3, -2, 0), (3, 2, 8))),
+        "w_medkit.mdl": build_single_file_model("w_medkit.mdl", PISTOL_VIEW_BONES, WORLD_MEDKIT_PIECES, [("body", ["kit"])],
+                                                WORLD_MEDKIT_TEXTURES, [("idle", 10.0, True, 0, 0, 1, {})], ((-7, -4, 0), (7, 4, 7))),
     }
 
 

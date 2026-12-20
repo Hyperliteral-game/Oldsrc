@@ -13,8 +13,8 @@
 #include "AiWorld.h"
 #include "WeaponLogic.h"
 
-// What every monster of a class shares. A later step reads these from config files; for now the
-// classes are described in code (Ai.cpp).
+// What every monster of a class shares. The defaults are in MonsterClasses.cpp and config/monsters.cfg
+// overrides them.
 
 enum class AttackKind
 {
@@ -156,8 +156,9 @@ struct MonsterInstance
 
 // ---- Classes ----
 
-// Remembers the class and registers it as an entity class. False when the table is full or the
-// engine refuses the class.
+// Remembers the class and registers it as an entity class. The definition is kept by address, so it
+// has to stay where it is for as long as the game runs; changing it in place (a config reload)
+// changes every monster of the class. False when the table is full or the engine refuses the class.
 bool Monster_Register(const MonsterDef& def);
 void Monster_Clear();       // every instance (a new map, or shutdown)
 void Monster_FreeModels();  // the models kept for their sequence lists
@@ -176,6 +177,12 @@ const char* Monster_ClassOf(EntityHandle handle);
 // that answers to it is used (follows, or waits). Returns whether anyone was.
 bool Monster_PlayerUse();
 
+// A definition was changed in place: what monsters copied from it when they spawned is updated
+void Monster_ConfigChanged();
+// For the debug panel: one slot per monster there can be, false for a free one
+u32 Monster_DebugSlotCount();
+bool Monster_DebugInfo(u32 slot, MonsterDebugInfo* out);
+
 // Adds the senses and the path of every monster to the debug drawing (Ai_Render decides what)
 void Monster_DebugDraw(bool senses, bool paths);
 
@@ -193,4 +200,8 @@ bool Ai_PlayerDead();
 bool Ai_ThinkEnabled();
 bool Ai_DebugLog();
 double Ai_Now();
+// The debug toggle that makes monsters ignore the player
+bool Ai_NoTarget();
+// How far a noise of this kind is heard (game.cfg [noise])
+float Ai_NoiseRadius(SoundKind kind);
 void Ai_DebugLine(Vec3f from, Vec3f to, float r, float g, float b);

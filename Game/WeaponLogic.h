@@ -4,8 +4,8 @@
 // small state machine over time. The glue in weapons.cpp feeds it the player's buttons and turns
 // the events it returns into view model animations, sounds, traces and damage.
 //
-// All the numbers of a weapon live in one settings struct per weapon below. They are a temporary
-// in-code table: a later step reads them from config files instead.
+// All the numbers of a weapon live in one settings struct per weapon below. The constructors give
+// the defaults; config/weapons.cfg overrides them (GameConfig.h).
 
 // What the weapon is doing. A weapon only attacks or reloads when Ready.
 enum class WeaponPhase

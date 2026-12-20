@@ -1,4 +1,6 @@
 #include "weapons.h"
+#include "ConfigFiles.h"
+#include "Gameplay.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -16,7 +18,7 @@ namespace
 	constexpr double kDropDelay = 0.05;     // the map is only there to trace against after every entity spawned
 
 	// What the item gives when the player touches it
-	enum class PickupKind { Crowbar, Pistol, PistolAmmo };
+	enum class PickupKind { Crowbar, Pistol, PistolAmmo, HealthKit };
 
 	PickupKind KindOf(EntityHandle self)
 	{
@@ -26,6 +28,8 @@ namespace
 			return PickupKind::Crowbar;
 		if (std::strncmp(classname, "ammo_", 5) == 0)
 			return PickupKind::PistolAmmo;
+		if (std::strcmp(classname, "item_healthkit") == 0)
+			return PickupKind::HealthKit;
 		return PickupKind::Pistol;
 	}
 
@@ -41,12 +45,14 @@ namespace
 		{
 		case PickupKind::Crowbar: taken = Weapons_Give(WEAPON_CROWBAR); break;
 		case PickupKind::Pistol: taken = Weapons_Give(WEAPON_PISTOL); break;
-		case PickupKind::PistolAmmo: taken = Weapons_GiveAmmo(WEAPON_PISTOL, 17); break;
+		case PickupKind::PistolAmmo: taken = Weapons_GiveAmmo(WEAPON_PISTOL, Game_Weapons().pistol.ammoPerPickup); break;
+		case PickupKind::HealthKit: taken = Gameplay_GiveHealth(Game_Settings().healthKitAmount); break;
 		}
-		// Ammo for a full reserve stays on the floor
+		// Ammo for a full reserve, and a health kit at full health, stay on the floor
 		if (taken)
 		{
-			api->Print_a(KindOf(self) == PickupKind::PistolAmmo ? "Picked up 9mm ammo" : "Picked up a weapon", SYS_OK);
+			const PickupKind kind = KindOf(self);
+			api->Print_a(kind == PickupKind::PistolAmmo ? "Picked up 9mm ammo" : kind == PickupKind::HealthKit ? "Picked up a health kit" : "Picked up a weapon", SYS_OK);
 			api->RemoveEntity_a(self);
 		}
 	}
@@ -112,6 +118,7 @@ bool RegisterWeaponEntities()
 	static const char* const kPickupClasses[] = { "weapon_crowbar", "weapon_9mmhandgun", "weapon_glock", "ammo_9mmclip", "ammo_glockclip" };
 	for (const char* classname : kPickupClasses)
 		ok = api->RegisterEntityClass_a(classname, PickupSpawn) && ok;
+	ok = api->RegisterEntityClass_a("item_healthkit", PickupSpawn) && ok;
 	ok = api->RegisterEntityClass_a("game_target", TargetSpawn) && ok;
 	return ok;
 }

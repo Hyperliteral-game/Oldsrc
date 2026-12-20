@@ -41,21 +41,34 @@ namespace
 	}
 }
 
+namespace
+{
+	// The guard's pistol rules live apart from the set because the monster code reads them through a
+	// function, and a config reload changes them in place
+	PistolSettings g_guardPistol;
+
+	void ResetGuardPistol()
+	{
+		g_guardPistol = PistolSettings();
+		g_guardPistol.config.drawTime = 0.3;
+		g_guardPistol.spread = 0.03f;
+	}
+}
+
 const PistolSettings& MonsterClasses_GuardPistol()
 {
-	static const PistolSettings settings = []
-		{
-			PistolSettings pistol;
-			pistol.config.drawTime = 0.3;
-			pistol.spread = 0.03f;
-			return pistol;
-		}();
-	return settings;
+	return g_guardPistol;
+}
+
+PistolSettings& MonsterClasses_GuardPistolForEdit()
+{
+	return g_guardPistol;
 }
 
 void MonsterClasses_Fill(MonsterClassSet& set)
 {
 	BuildSpeech(set);
+	ResetGuardPistol();
 
 	// A creature made for testing the AI: it hunts the player on sight and by ear, and hits at close range
 	MonsterDef& test = set.aitest;

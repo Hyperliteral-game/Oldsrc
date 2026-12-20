@@ -24,5 +24,15 @@ void Ai_EmitSound(SoundKind kind, Vec3f origin, float radius, EntityHandle sourc
 // ignores what it senses and does not move on its own. False when the entity is no monster.
 bool Ai_SetScripted(EntityHandle monster, bool scripted);
 
-// The monster classes of this game (RegisterEntityClass_a)
+// The monster classes of this game (RegisterEntityClass_a). Their numbers are the compiled-in
+// defaults with config/monsters.cfg on top (ConfigFiles.h).
 bool Ai_RegisterMonsterClasses();
+
+struct MonsterClassSet;
+class RelationTable;
+// The set the classes were registered from, and the relationship table: what the config loader
+// writes into. Ai_ClassesChanged after changing the set: model and box from the engine again, and
+// the monsters already in the map pick up what they copied.
+MonsterClassSet& Ai_ClassSet();
+RelationTable& Ai_RelationsForEdit();
+void Ai_ClassesChanged();

@@ -147,6 +147,10 @@
     <ClCompile Include="AiSequences.cpp" />
     <ClCompile Include="Monster.cpp" />
     <ClCompile Include="MonsterClasses.cpp" />
+    <ClCompile Include="Config.cpp" />
+    <ClCompile Include="GameConfig.cpp" />
+    <ClCompile Include="ConfigFiles.cpp" />
+    <ClCompile Include="Gameplay.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\shared\api.h" />
@@ -165,6 +169,10 @@
     <ClInclude Include="AiWorld.h" />
     <ClInclude Include="Monster.h" />
     <ClInclude Include="MonsterClasses.h" />
+    <ClInclude Include="Config.h" />
+    <ClInclude Include="GameConfig.h" />
+    <ClInclude Include="ConfigFiles.h" />
+    <ClInclude Include="Gameplay.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

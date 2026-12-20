@@ -1,6 +1,8 @@
 #include "Ai.h"
 #include "Monster.h"
 #include "MonsterClasses.h"
+#include "ConfigFiles.h"
+#include "Gameplay.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,9 +18,6 @@ namespace
 {
 	constexpr u32 kPlayerIndex = 1;
 	constexpr u32 kWorldIndex = 0;
-	constexpr double kFootstepInterval = 0.35;
-	constexpr float kFootstepMinSpeed = 130.0f;   // slower than this (creeping) makes no noise
-	constexpr float kFullFootstepSpeed = 320.0f;
 
 	RelationTable g_relations;
 	SoundBus g_bus;
@@ -159,6 +158,20 @@ bool Ai_PlayerDead() { return g_playerDead; }
 double Ai_Now() { return g_now; }
 bool Ai_ThinkEnabled() { return api->GetCvarInt_a("ai_think") != 0; }
 bool Ai_DebugLog() { return api->GetCvarInt_a("ai_debug_log") != 0; }
+bool Ai_NoTarget() { return Gameplay_NoTarget(); }
+
+float Ai_NoiseRadius(SoundKind kind)
+{
+	const GameSettings& settings = Game_Settings();
+	switch (kind)
+	{
+	case SoundKind::Footstep: return settings.footstepRadius;
+	case SoundKind::Gunshot: return settings.gunshotRadius;
+	case SoundKind::Combat: return settings.combatRadius;
+	case SoundKind::Explosion: return settings.explosionRadius;
+	}
+	return settings.combatRadius;
+}
 
 void Ai_DebugLine(Vec3f from, Vec3f to, float r, float g, float b)
 {
@@ -210,6 +223,8 @@ bool Ai_Init()
 	api->RegisterCvar_a("ai_nav_cell", "16", CVAR_NONE, "Distance between the walking graph's columns, used the next time it is built", CvarNoop, nullptr);
 	api->RegisterCvar_a("ai_nav_rebuild", "0", CVAR_NONE, "Set to 1 to scan the map for the walking graph again", NavRebuildChanged, nullptr);
 	Monster_RegisterScriptOps();
+	static const DebugPanelOps kPanelOps = { Monster_DebugSlotCount, Monster_DebugInfo };
+	api->SetDebugPanelOps_a(&kPanelOps);
 	g_ready = true;
 	return true;
 }
@@ -239,16 +254,11 @@ void Ai_EmitSound(SoundKind kind, Vec3f origin, float radius, EntityHandle sourc
 {
 	if (!g_ready)
 		return;
+	// notarget: the player makes no noise either
+	if (source != INVALID_HANDLE && source == g_player && Gameplay_NoTarget())
+		return;
 	if (!(radius > 0.0f))
-	{
-		switch (kind)
-		{
-		case SoundKind::Footstep: radius = kFootstepRadius; break;
-		case SoundKind::Gunshot: radius = kGunshotRadius; break;
-		case SoundKind::Combat: radius = kCombatRadius; break;
-		case SoundKind::Explosion: radius = kExplosionRadius; break;
-		}
-	}
+		radius = Ai_NoiseRadius(kind);
 	const float at[3] = { origin.x, origin.y, origin.z };
 	g_bus.Emit(kind, at, radius, api->GetEntityTime_a(), source);
 }
@@ -278,12 +288,13 @@ void Ai_Update(float)
 		if (api->GetView_a(&view) && view.onGround)
 		{
 			const float speed = std::sqrt(view.velocity.x * view.velocity.x + view.velocity.y * view.velocity.y);
-			if (speed >= kFootstepMinSpeed)
+			const GameSettings& settings = Game_Settings();
+			if (speed >= settings.footstepMinSpeed)
 			{
 				Vec3f position = {};
 				api->GetEntityOrigin_a(g_player, &position);
-				Ai_EmitSound(SoundKind::Footstep, position, kFootstepRadius * std::min(1.0f, speed / kFullFootstepSpeed), g_player);
-				g_nextFootstep = g_now + kFootstepInterval;
+				Ai_EmitSound(SoundKind::Footstep, position, settings.footstepRadius * std::min(1.0f, speed / settings.footstepFullSpeed), g_player);
+				g_nextFootstep = g_now + settings.footstepInterval;
 			}
 		}
 	}
@@ -336,17 +347,40 @@ namespace
 			def.maxs[2] = defaults.maxs.z;
 		}
 	}
+}
 
-	bool RegisterWithDefaults(MonsterDef& def)
+MonsterClassSet& Ai_ClassSet()
+{
+	static bool filled = false;
+	if (!filled)
 	{
-		TakeClassDefaults(def);
-		return Monster_Register(def);
+		MonsterClasses_Fill(g_classes);
+		filled = true;
 	}
+	return g_classes;
+}
+
+RelationTable& Ai_RelationsForEdit()
+{
+	return g_relations;
+}
+
+void Ai_ClassesChanged()
+{
+	// A reload refilled the set from the defaults: the model and the box of each class come from the
+	// engine's class defaults again
+	MonsterClassSet& set = Ai_ClassSet();
+	TakeClassDefaults(set.headcrab);
+	TakeClassDefaults(set.zombie);
+	TakeClassDefaults(set.guard);
+	TakeClassDefaults(set.scientist);
+	Monster_ConfigChanged();
 }
 
 bool Ai_RegisterMonsterClasses()
 {
-	MonsterClasses_Fill(g_classes);
-	return Monster_Register(g_classes.aitest) && RegisterWithDefaults(g_classes.headcrab) && RegisterWithDefaults(g_classes.zombie) &&
-		RegisterWithDefaults(g_classes.guard) && RegisterWithDefaults(g_classes.scientist);
+	MonsterClassSet& set = Ai_ClassSet();
+	Ai_ClassesChanged();
+	return Monster_Register(set.aitest) && Monster_Register(set.headcrab) && Monster_Register(set.zombie) &&
+		Monster_Register(set.guard) && Monster_Register(set.scientist);
 }

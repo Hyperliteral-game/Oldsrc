@@ -20,6 +20,10 @@ void Weapons_Update(float dt);
 void Weapons_Render();
 // The map changed: the weapons stay, what the view model drew and played is started again
 void Weapons_LevelChanged();
+// The map started over after a death: every weapon is gone again
+void Weapons_Reset();
+// A config reload changed the numbers: what is loaded is cut to the new sizes
+void Weapons_ConfigChanged();
 
 // Pickups. They return whether anything was taken.
 bool Weapons_Give(WeaponSlot slot);

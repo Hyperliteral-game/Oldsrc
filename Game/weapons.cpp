@@ -1,5 +1,7 @@
 #include "weapons.h"
 #include "Ai.h"
+#include "ConfigFiles.h"
+#include "Gameplay.h"
 #include "WeaponLogic.h"
 
 #include <algorithm>
@@ -26,8 +28,7 @@ namespace
 	constexpr float kMuzzleFlashSeconds = 0.06f;
 	constexpr float kBulletDecalSize = 3.5f;
 	constexpr float kMeleeDecalSize = 7.0f;
-	constexpr float kPlayerStartHealth = 100.0f;
-	constexpr float kCrowbarSwingNoise = 240.0f; // how far a swing is heard by monsters
+	constexpr float kPlayerStartHealth = 100.0f; // what the engine gives the player; Game_Settings().maxHealth is the cap for kits
 
 	struct WeaponInfo
 	{
@@ -50,8 +51,6 @@ namespace
 		i32 sequenceIdle = -1, sequenceDraw = -1, sequenceHolster = -1, sequenceAttack = -1, sequenceAttack2 = -1, sequenceReload = -1;
 	};
 
-	CrowbarSettings g_crowbar;
-	PistolSettings g_pistol;
 	Held g_held[WEAPON_COUNT];
 	int g_current = -1;   // the weapon in hand, -1 none
 	int g_last = -1;      // the one before it, for lastinv
@@ -71,7 +70,7 @@ namespace
 
 	const WeaponConfig& ConfigOf(int slot)
 	{
-		return slot == WEAPON_CROWBAR ? g_crowbar.config : g_pistol.config;
+		return slot == WEAPON_CROWBAR ? Game_Weapons().crowbar.config : Game_Weapons().pistol.config;
 	}
 
 	float RandomSigned()
@@ -188,15 +187,15 @@ namespace
 			return;
 		// A shot carries far: monsters that are against the player hear it
 		Ai_EmitSound(SoundKind::Gunshot, view.eye, 0.0f, g_playerHandle);
-		const float spread = secondary ? g_pistol.secondarySpread : g_pistol.spread;
+		const float spread = secondary ? Game_Weapons().pistol.secondarySpread : Game_Weapons().pistol.spread;
 		const Vec3f direction = Normalized(Add(view.forward, Add(Scale(view.right, RandomSigned() * spread), Scale(view.up, RandomSigned() * spread))));
 		BulletTraceInfo hit = {};
-		const Vec3f end = Add(view.eye, Scale(direction, g_pistol.range));
+		const Vec3f end = Add(view.eye, Scale(direction, Game_Weapons().pistol.range));
 		if (!api->TraceBullet_a(view.eye, end, g_playerHandle, &hit) || hit.trace.fraction >= 1.0f)
 			return;
 		ImpactEffects(hit, DECAL_BULLET_HOLE, kBulletDecalSize);
-		DealDamage(hit, direction, secondary ? g_pistol.secondaryDamage : g_pistol.damage, g_pistol.hitGroupMultiplier, DAMAGEKIND_BULLET,
-			g_pistol.knockback);
+		DealDamage(hit, direction, secondary ? Game_Weapons().pistol.secondaryDamage : Game_Weapons().pistol.damage, Game_Weapons().pistol.hitGroupMultiplier, DAMAGEKIND_BULLET,
+			Game_Weapons().pistol.knockback);
 	}
 
 	void SwingCrowbar()
@@ -204,9 +203,9 @@ namespace
 		ViewInfo view = {};
 		if (!api->GetView_a(&view))
 			return;
-		Ai_EmitSound(SoundKind::Combat, view.eye, kCrowbarSwingNoise, g_playerHandle);
+		Ai_EmitSound(SoundKind::Combat, view.eye, Game_Settings().crowbarSwingRadius, g_playerHandle);
 		BulletTraceInfo hit = {};
-		const Vec3f end = Add(view.eye, Scale(view.forward, g_crowbar.range));
+		const Vec3f end = Add(view.eye, Scale(view.forward, Game_Weapons().crowbar.range));
 		if (!api->TraceBullet_a(view.eye, end, g_playerHandle, &hit) || hit.trace.fraction >= 1.0f)
 		{
 			Emit(g_soundCrowbarMiss, view.eye);
@@ -216,7 +215,7 @@ namespace
 		Emit(livingTarget ? g_soundCrowbarHitBody : g_soundCrowbarHit, hit.trace.endPos);
 		if (!livingTarget && hit.material != SURFACE_SKY)
 			api->AddDecal_a(DECAL_MELEE_MARK, hit.trace.endPos, hit.trace.planeNormal, kMeleeDecalSize);
-		DealDamage(hit, view.forward, g_crowbar.damage, g_crowbar.hitGroupMultiplier, DAMAGEKIND_MELEE, g_crowbar.knockback);
+		DealDamage(hit, view.forward, Game_Weapons().crowbar.damage, Game_Weapons().crowbar.hitGroupMultiplier, DAMAGEKIND_MELEE, Game_Weapons().crowbar.knockback);
 	}
 
 	void HandleModelEvents(int slot)
@@ -323,7 +322,7 @@ namespace
 		else if (std::strcmp(value, "weapon_9mmhandgun") == 0 || std::strcmp(value, "weapon_glock") == 0)
 			Weapons_Give(WEAPON_PISTOL);
 		else if (std::strcmp(value, "ammo_9mmclip") == 0)
-			Weapons_GiveAmmo(WEAPON_PISTOL, g_pistol.ammoPerPickup);
+			Weapons_GiveAmmo(WEAPON_PISTOL, Game_Weapons().pistol.ammoPerPickup);
 		else
 			api->Print_a("give: unknown item", SYS_WARNING);
 	}
@@ -333,7 +332,7 @@ bool Weapons_Init()
 {
 	g_held[WEAPON_CROWBAR].state = WeaponState();
 	g_held[WEAPON_PISTOL].state = WeaponState();
-	g_held[WEAPON_PISTOL].state.clip = g_pistol.config.clipSize;
+	g_held[WEAPON_PISTOL].state.clip = Game_Weapons().pistol.config.clipSize;
 	g_current = g_last = g_pending = -1;
 	LoadViewModels(); // a missing view model only means the weapon is invisible
 	g_soundCrowbarHit = api->PrecacheSound_a("weapons/cbar_hit1.wav");
@@ -364,6 +363,31 @@ void Weapons_LevelChanged()
 	g_playerDead = false;
 }
 
+void Weapons_Reset()
+{
+	// A new game: nothing in hand or in the pockets, as after the map starts over
+	for (int slot = 0; slot < WEAPON_COUNT; ++slot)
+	{
+		if (g_held[slot].instance != INVALID_HANDLE)
+			api->SetModelInstanceVisible_a(g_held[slot].instance, false);
+		g_held[slot].owned = false;
+		g_held[slot].state = WeaponState();
+	}
+	g_current = g_last = g_pending = -1;
+}
+
+void Weapons_ConfigChanged()
+{
+	// A smaller clip or reserve in the file cuts what is already loaded
+	for (int slot = 0; slot < WEAPON_COUNT; ++slot)
+	{
+		const WeaponConfig& config = ConfigOf(slot);
+		WeaponState& state = g_held[slot].state;
+		state.clip = std::min(state.clip, config.clipSize);
+		state.reserve = std::min(state.reserve, config.reserveMax);
+	}
+}
+
 bool Weapons_Give(WeaponSlot slot)
 {
 	Held& held = g_held[slot];
@@ -379,14 +403,14 @@ bool Weapons_Give(WeaponSlot slot)
 		return true;
 	}
 	// Already owned: a second pistol is only worth its rounds
-	return slot == WEAPON_PISTOL && Weapons_GiveAmmo(slot, g_pistol.ammoPerPickup);
+	return slot == WEAPON_PISTOL && Weapons_GiveAmmo(slot, Game_Weapons().pistol.ammoPerPickup);
 }
 
 bool Weapons_GiveAmmo(WeaponSlot slot, int rounds)
 {
 	if (slot != WEAPON_PISTOL)
 		return false;
-	return Weapon_AddReserve(g_held[slot].state, g_pistol.config, rounds) > 0;
+	return Weapon_AddReserve(g_held[slot].state, Game_Weapons().pistol.config, rounds) > 0;
 }
 
 void Weapons_Update(float)
@@ -485,11 +509,19 @@ void Weapons_Render()
 	float health = 0.0f;
 	ReadFloatKey(g_playerHandle, "health", health);
 	std::snprintf(text, sizeof(text), "HEALTH %d", static_cast<int>(std::ceil(std::max(health, 0.0f))));
-	api->DrawText_a(24.0f, h - 56.0f, text, orange, 2.0f);
+	// A quarter of the health or less is shown in red
+	const Color4f lowHealth = { 1.0f, 0.2f, 0.1f, 1.0f };
+	api->DrawText_a(24.0f, h - 56.0f, text, health <= Game_Settings().maxHealth * 0.25f ? lowHealth : orange, 2.0f);
 	if (g_playerDead)
 	{
 		const Color4f red = { 1.0f, 0.15f, 0.1f, 1.0f };
 		api->DrawText_a(w * 0.5f - 60.0f, h * 0.4f, "YOU DIED", red, 3.0f);
+		const float seconds = Gameplay_RestartCountdown();
+		if (seconds > 0.0f)
+		{
+			std::snprintf(text, sizeof(text), "RESTARTING IN %d", static_cast<int>(std::ceil(seconds)));
+			api->DrawText_a(w * 0.5f - 90.0f, h * 0.4f + 56.0f, text, orange, 1.6f);
+		}
 		return;
 	}
 	if (g_current == WEAPON_PISTOL)
