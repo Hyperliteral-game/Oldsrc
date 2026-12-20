@@ -21,6 +21,10 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "EntityTest", "..\Tests\Enti
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "MovementTest", "..\Tests\MovementTest\MovementTest.vcxproj", "{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "CombatTest", "..\Tests\CombatTest\CombatTest.vcxproj", "{2C8F6A1D-9B43-4E5A-8D27-5F1E3A7C9B60}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "WeaponTest", "..\Tests\WeaponTest\WeaponTest.vcxproj", "{5D1B8E37-4A62-47C9-9E05-B8A3F2D61C74}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -91,6 +95,18 @@ Global
 		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Release|x64.ActiveCfg = Release|x64
 		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Release|x64.Build.0 = Release|x64
 		{3F8E2D71-5C4A-4B9E-A6D3-7E21C09B4F58}.Release|x86.ActiveCfg = Release|x64
+		{2C8F6A1D-9B43-4E5A-8D27-5F1E3A7C9B60}.Debug|x64.ActiveCfg = Debug|x64
+		{2C8F6A1D-9B43-4E5A-8D27-5F1E3A7C9B60}.Debug|x64.Build.0 = Debug|x64
+		{2C8F6A1D-9B43-4E5A-8D27-5F1E3A7C9B60}.Debug|x86.ActiveCfg = Debug|x64
+		{2C8F6A1D-9B43-4E5A-8D27-5F1E3A7C9B60}.Release|x64.ActiveCfg = Release|x64
+		{2C8F6A1D-9B43-4E5A-8D27-5F1E3A7C9B60}.Release|x64.Build.0 = Release|x64
+		{2C8F6A1D-9B43-4E5A-8D27-5F1E3A7C9B60}.Release|x86.ActiveCfg = Release|x64
+		{5D1B8E37-4A62-47C9-9E05-B8A3F2D61C74}.Debug|x64.ActiveCfg = Debug|x64
+		{5D1B8E37-4A62-47C9-9E05-B8A3F2D61C74}.Debug|x64.Build.0 = Debug|x64
+		{5D1B8E37-4A62-47C9-9E05-B8A3F2D61C74}.Debug|x86.ActiveCfg = Debug|x64
+		{5D1B8E37-4A62-47C9-9E05-B8A3F2D61C74}.Release|x64.ActiveCfg = Release|x64
+		{5D1B8E37-4A62-47C9-9E05-B8A3F2D61C74}.Release|x64.Build.0 = Release|x64
+		{5D1B8E37-4A62-47C9-9E05-B8A3F2D61C74}.Release|x86.ActiveCfg = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

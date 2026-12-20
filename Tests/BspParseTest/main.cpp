@@ -247,9 +247,10 @@ namespace
 		// The ten below, the class default ones (crowbar, scripted_sequence and its trigger), then
 		// the entity system's trigger, multi_manager, relay, two sprites, FGD monster and
 		// game_spinner. A map written with --second-map has an info_landmark and a
-		// trigger_changelevel after them.
-		const bool linked = bsp.entities.size() == 22;
-		if (bsp.entities.size() != 20 && !linked)
+		// trigger_changelevel after them. Last come the combat test entities: a target, the
+		// pistol and a clip of ammo.
+		const bool linked = bsp.entities.size() == 25;
+		if (bsp.entities.size() != 23 && !linked)
 		{
 			Check(false, "entity count");
 			return;
@@ -286,6 +287,10 @@ namespace
 		Check(equals(bsp.entities[18], "classname", "monster_oldsrc_test") && bsp.entities[18].Find("model") == nullptr,
 			"FGD monster without a model");
 		Check(equals(bsp.entities[19], "classname", "game_spinner"), "game_spinner");
+		const size_t combat = linked ? 22 : 20;
+		Check(equals(bsp.entities[combat], "classname", "game_target") && equals(bsp.entities[combat], "angles", "0 180 0"), "combat target");
+		Check(equals(bsp.entities[combat + 1], "classname", "weapon_9mmhandgun") && equals(bsp.entities[combat + 2], "classname", "ammo_9mmclip"),
+			"combat pickups");
 		if (linked)
 		{
 			Check(equals(bsp.entities[20], "classname", "info_landmark") && equals(bsp.entities[20], "targetname", "box_link"), "info_landmark");

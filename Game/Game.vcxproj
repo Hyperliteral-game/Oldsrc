@@ -131,9 +131,14 @@
     <ClCompile Include="triangle.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="entities.cpp" />
+    <ClCompile Include="pickups.cpp" />
+    <ClCompile Include="weapons.cpp" />
+    <ClCompile Include="WeaponLogic.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\shared\api.h" />
+    <ClInclude Include="weapons.h" />
+    <ClInclude Include="WeaponLogic.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
