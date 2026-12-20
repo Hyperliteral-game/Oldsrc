@@ -3,6 +3,7 @@
 #include "ChangeLevel.h"
 #include "Console.h"
 #include "Cvar.h"
+#include "Entity.h"
 #include "EntityWorld.h"
 #include "Log.h"
 #include "Map.h"
@@ -54,6 +55,14 @@ namespace
 	// Owner of what the player stands on after the last command (0 in the air or on nothing
 	// that has one), so a mover knows it carries the player
 	uint32_t g_groundOwner = 0;
+	// The death view: the eye sinks to just above the floor and the view tips over, so a dead player is
+	// seen lying where it fell. Counted from the first frame the player entity is dead.
+	constexpr float kDeathFallSeconds = 0.8f;
+	constexpr float kDeathEyeAboveFloor = 10.0f;
+	constexpr float kDeathRollDegrees = 38.0f;
+	float g_deadSeconds = 0.0f;
+	bool g_deathRollApplied = false;
+
 	// What Player_SaveForLevelChange kept for Player_RestoreAfterLevelChange
 	PlayerState g_savedPlayer;
 	float g_savedAngles[3] = {};
@@ -101,6 +110,13 @@ namespace
 			cmd.buttons |= PLAYER_IN_JUMP;
 		if (buttons.duck)
 			cmd.buttons |= PLAYER_IN_DUCK;
+		// A dead player lies where it fell: gravity and friction still apply, the keys do not
+		const Entity* playerEntity = Entity_ByIndex(ENTITY_PLAYER);
+		if (playerEntity && playerEntity->deadFlag)
+		{
+			cmd.forwardMove = cmd.sideMove = cmd.upMove = 0.0f;
+			cmd.buttons = 0;
+		}
 		cmd.frameTime = static_cast<float>(kCommandSeconds);
 		return cmd;
 	}
@@ -225,6 +241,13 @@ void Player_Update(float deltaTime)
 		PlaceAtCamera();
 	}
 
+	// How long the player has been dead, for the view in Player_UpdateEye
+	const Entity* playerEntity = Entity_ByIndex(ENTITY_PLAYER);
+	if (playerEntity && playerEntity->deadFlag)
+		g_deadSeconds += deltaTime;
+	else
+		g_deadSeconds = 0.0f;
+
 	g_accumulator += deltaTime;
 	int commands = 0;
 	while (g_accumulator >= kCommandSeconds && commands < kMaxCommandsPerFrame)
@@ -263,12 +286,42 @@ void Player_UpdateEye()
 	for (int i = 0; i < 3; ++i)
 		eye[i] = g_previousOrigin[i] + (g_player.origin[i] - g_previousOrigin[i]) * alpha;
 	eye[2] += g_previousViewHeight + (g_player.viewHeight - g_previousViewHeight) * alpha;
+	if (g_deadSeconds > 0.0f)
+	{
+		// Eases out so the fall slows as the eye reaches the floor
+		const float t = std::min(1.0f, g_deadSeconds / kDeathFallSeconds);
+		const float eased = 1.0f - (1.0f - t) * (1.0f - t);
+		const float floorEye = g_player.origin[2] + kCollisionHullMins[g_player.hull][2] + kDeathEyeAboveFloor;
+		if (floorEye < eye[2])
+			eye[2] += (floorEye - eye[2]) * eased;
+		Camera_SetRoll(kDeathRollDegrees * eased);
+		g_deathRollApplied = true;
+	}
+	else if (g_deathRollApplied)
+	{
+		// Alive again (a restart, sethealth): level the view, but only what the death view tilted
+		Camera_SetRoll(0.0f);
+		g_deathRollApplied = false;
+	}
 	Camera_SetOrigin(eye);
 }
 
 bool Player_IsWalking()
 {
 	return Map_GetCurrent() != nullptr && !g_noclip;
+}
+
+bool Player_IsOnGround()
+{
+	return g_placed && !g_noclip && g_player.groundSolid != -1;
+}
+
+void Player_AddVelocity(const float impulse[3])
+{
+	if (!g_placed || g_noclip)
+		return;
+	for (int i = 0; i < 3; ++i)
+		g_player.velocity[i] += impulse[i];
 }
 
 void Player_SaveForLevelChange(float outOrigin[3])

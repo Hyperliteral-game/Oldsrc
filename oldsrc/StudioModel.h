@@ -1,5 +1,7 @@
 #pragma once
 
+#include "StudioHitbox.h"
+
 #include <api.h>
 
 #include <d3d11.h>
@@ -47,6 +49,12 @@ struct StudioSpawnParams
 	// the screen, the others mix it in; renderAmount (0..255) is its opacity, 0 hides it.
 	int renderMode = 0;
 	float renderAmount = 255.0f;
+	// The player's view model (game instances only): drawn at the eye along the view angles, with
+	// viewOffset (forward, right, up) added, after the world with its own projection, so it never
+	// sinks into a wall. origin and angles are then ignored.
+	bool viewModel = false;
+	float viewFov = 75.0f; // horizontal degrees on a 4:3 screen
+	float viewOffset[3] = {};
 };
 
 // What MapRender hands over for drawing; all in world space
@@ -55,6 +63,7 @@ struct StudioView
 	float viewProjection[16]; // row-vector matrix, as the world shaders use it
 	float eye[3];
 	float right[3]; // the camera's right vector, for chrome
+	float angles[3]; // the camera's pitch yaw roll, where view models are held
 	ID3D11Buffer* gammaConstants; // MapRender's GammaConstants, bound at b2
 	bool lightmapOnly; // r_lightmap 1: white instead of the textures
 };
@@ -106,7 +115,41 @@ bool Studio_HasVisibleInstances();
 
 // Draws every visible instance's meshes of one pass at time (seconds, the clock that drives
 // the animation). Expects the back buffer and depth buffer bound; sets its own pipeline state.
+// View models are left out: Studio_DrawViewModels draws those.
 void Studio_Draw(const StudioView& view, StudioPass pass, double time);
+
+// The view models (StudioSpawnParams::viewModel), placed from view.eye and view.angles. view's
+// projection is the view model's own: build it with Studio_GetViewModelFov. The caller clears the
+// depth buffer first.
+void Studio_DrawViewModels(const StudioView& view, StudioPass pass, double time);
+bool Studio_HasViewModels();
+// Horizontal fov (degrees on a 4:3 screen) of the visible view model, 0 when there is none
+float Studio_GetViewModelFov();
+bool Studio_IsViewModel(u32 handle);
+
+// Whether a ray crossed an instance's hit boxes, posed as the instance is drawn (the sequence
+// at the frame it is at now). NoHitboxes: the model has none, so the caller falls back to a box.
+enum class StudioTraceResult
+{
+	NoHitboxes,
+	Miss,
+	Hit,
+};
+StudioTraceResult Studio_TraceHitboxes(u32 handle, const float start[3], const float end[3], HitboxHit& out);
+
+// The eight corners (world space) of each hit box of an instance, posed as it is drawn, for drawing
+// them. Writes at most maxBoxes boxes and returns how many; 0 when the model has none. Corner i
+// takes the minimum or maximum of the box on x (bit 0), y (bit 1) and z (bit 2). group, when not
+// null, gets each box's hit group.
+int Studio_GetHitboxCorners(u32 handle, float (*outCorners)[8][3], int* outGroups, int maxBoxes);
+
+// World position of an attachment point of an instance, posed as it is drawn. False if the
+// instance or the attachment does not exist.
+bool Studio_GetAttachmentPosition(u32 handle, int attachment, float outPosition[3]);
+
+// The events an instance's sequence passed since the last call (see StudioEventsBetweenGS).
+// Any owner; the EngineAPI version below only takes the game's own instances.
+u32 Studio_PollEvents(u32 handle, ModelEvent* outEvents, u32 maxEvents);
 
 // EngineAPI implementations (see api.h). Only instances spawned by the game can be changed
 // through these: map and console instances are not the game's to touch.
@@ -121,3 +164,5 @@ void Studio_SetInstanceAppearanceForGame(ModelInstanceHandle instance, i32 skin,
 void Studio_SetInstanceVisibleForGame(ModelInstanceHandle instance, bool visible);
 f32 Studio_GetInstanceFrameForGame(ModelInstanceHandle instance);
 void Studio_FreeInstanceForGame(ModelInstanceHandle instance);
+u32 Studio_PollEventsForGame(ModelInstanceHandle instance, ModelEvent* outEvents, u32 maxEvents);
+void Studio_SetInstanceViewModelForGame(ModelInstanceHandle instance, bool enabled, f32 fov, const f32* offset3);

@@ -3,6 +3,7 @@
 #include "ChangeLevel.h"
 #include "Console.h"
 #include "Cvar.h"
+#include "Effects.h"
 #include "Entity.h"
 #include "EntityDefaults.h"
 #include "Fgd.h"
@@ -580,6 +581,7 @@ void EntityWorld_UnloadMap()
 		return;
 	}
 	Entity_Clear();
+	Effects_Clear(); // marks on the old map's walls and flashes of models that are gone
 	g_mapData->brushEntities.clear();
 	g_mapData->sprites.clear();
 	g_mapData = nullptr;

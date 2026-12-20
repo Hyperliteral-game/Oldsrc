@@ -188,7 +188,9 @@ That form is not read back by `bind`.
 | `ctrl` | `+duck` |
 | `shift` | `+speed` |
 
-- They are added only when no key is bound to any of these seven commands (the first start, or
+- The weapon binds (`mouse1` `+attack`, `mouse2` `+attack2`, `r` `+reload`, `1` to `5` `slot1` to `slot5`, `q`
+  `lastinv`, `e` `+use`) are added one by one when their command is bound nowhere and the key is free.
+- The seven above are added only when no key is bound to any of these seven commands (the first start, or
   an old `config.cfg`). A key that already has another command is left alone.
 - Older builds bound Space to `+moveup` and Ctrl to `+movedown`. If `+jump` (or `+duck`) is not
   bound anywhere and the key still has the old command, it is changed to the new one. Shift
@@ -392,6 +394,22 @@ See [rendering.md](rendering.md).
 
 See [entities.md](entities.md#level-changes).
 
+### Combat (`oldsrc/Combat.cpp`, `oldsrc/GameInput.cpp`)
+
+| Command | Arguments | Description |
+| --- | --- | --- |
+| `+attack` / `-attack`, `+attack2` / `-attack2`, `+reload` / `-reload` | | Weapon buttons (default binds `mouse1`, `mouse2`, `r`). |
+| `+use` / `-use` | | The use button: the game picks the person in front of the player (default bind `e`). |
+| `slot1` ... `slot5`, `lastinv` | | Ask the game for a weapon slot, or the previous one (default binds `1` to `5`, `q`). |
+| `hurtme` | `[amount]` | Hurt the player (default 10). |
+| `sethealth` | `<amount>` | Set the player's health. |
+| `debugpanel` | `[0\|1] [entities\|values\|toggles]` | Show or hide the [debug panel](debug-panel.md). |
+| `reload_config` | | Game command: reload the four [config files](config.md). |
+| `ent_damage` | `<entity index> <amount> [hit group]` | Hurt an entity. |
+
+See [combat.md](combat.md#console-commands). The demo game adds the cheat cvar `give`
+([weapons.md](weapons.md#in-the-game)).
+
 ### Studio models (`oldsrc/StudioModel.cpp`)
 
 | Command | Arguments | Description |
@@ -507,6 +525,24 @@ See [entities.md](entities.md).
 | `nosound` | `0` | no | 1 = sounds still play but go to a null output (nothing is heard), 0 = to the audio device. *Set at start from `-nosound`.* |
 
 See [sound.md](sound.md).
+
+### Monster AI (`Game/Ai.cpp`)
+
+Registered by `Game.dll`, with the monster AI.
+
+| Cvar | Default | Saved | Description |
+| --- | --- | --- | --- |
+| `ai_think` | `1` | no | 0 stops every monster from thinking and moving. |
+| `ai_debug_senses` | `0` | no | Draw view cones, sight lines, remembered places and heard noises. |
+| `ai_debug_paths` | `0` | no | Draw monster paths; 2 also draws the walking graph around the player. |
+| `ai_debug_log` | `0` | no | Log mood and intent changes, paths, stuck monsters and deaths. |
+| `ai_nav_cell` | `16` | no | Distance between walking graph columns, used the next time the graph is built. |
+| `ai_nav_rebuild` | `0` | no | Set to 1 to scan the map for the graph again. |
+| `god` | `0` | no | Cheat. The player takes no damage. |
+| `notarget` | `0` | no | Cheat. Monsters ignore the player. |
+| `r_drawhitboxes` | `0` | no | Engine cvar of the debug panel: draw hit boxes. |
+
+See [monsters.md](monsters.md).
 
 ### Demo game (`Game/triangle.cpp`)
 

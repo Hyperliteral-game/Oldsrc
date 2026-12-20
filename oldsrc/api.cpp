@@ -2,8 +2,13 @@
 #include "AppContext.h"
 #include "Cvar.h"
 #include "ChangeLevel.h"
+#include "Combat.h"
+#include "DebugPanel.h"
+#include "Entity.h"
 #include "EntityWorld.h"
 #include "exports_log.h"
+#include "GameInput.h"
+#include "HudText.h"
 #include "Render2D.h"
 #include "Sound.h"
 #include "StudioModel.h"
@@ -139,4 +144,36 @@ void InitializeEngineAPI()
 
 	eng.SetEntityClassDefaults_a = EntityApi_SetClassDefaults;
 	eng.GetEntityClassDefaults_a = EntityApi_GetClassDefaults;
+
+	/*
+	Combat
+	*/
+	eng.SetEntityDamageHandlers_a = Combat_SetEntityDamageHandlers;
+	eng.DamageEntity_a = Combat_DamageEntity;
+	eng.TraceBullet_a = Combat_TraceBullet;
+	eng.GetView_a = Combat_GetView;
+	eng.GetInputButtons_a = GameInput_GetButtons;
+	eng.TakeWeaponSelect_a = GameInput_TakeWeaponSelect;
+	eng.PollModelEvents_a = Studio_PollEventsForGame;
+	eng.SetModelInstanceViewModel_a = Studio_SetInstanceViewModelForGame;
+	eng.AddDecal_a = Combat_AddDecal;
+	eng.AddMuzzleFlash_a = Combat_AddMuzzleFlash;
+	eng.DrawText_a = HudText_Add;
+	eng.DrawDebugLine_a = Combat_DrawDebugLine;
+
+	/*
+	Scripted sequences
+	*/
+	eng.SetScriptActorOps_a = Entity_SetScriptActorOps;
+
+	/*
+	Files, commands and the debug panel
+	*/
+	eng.ReadTextFile_a = DebugApi_ReadTextFile;
+	eng.GetFileTime_a = DebugApi_GetFileTime;
+	eng.GetMapName_a = DebugApi_GetMapName;
+	eng.RegisterCommand_a = DebugApi_RegisterCommand;
+	eng.RegisterTunable_a = DebugApi_RegisterTunable;
+	eng.ClearTunables_a = DebugApi_ClearTunables;
+	eng.SetDebugPanelOps_a = DebugApi_SetPanelOps;
 }

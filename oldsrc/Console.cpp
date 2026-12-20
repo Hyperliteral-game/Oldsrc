@@ -224,6 +224,14 @@ void Console::RegisterCommand(const std::string& name, CommandCallback callback,
 	m_commands[lower] = { std::move(callback), description };
 }
 
+bool Console::HasCommand(const std::string& name) const
+{
+	std::string lower = name;
+	std::transform(lower.begin(), lower.end(), lower.begin(),
+		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	return m_commands.find(lower) != m_commands.end();
+}
+
 void Console::Log(const std::string& message)
 {
 	Log_Write(LogLevel::Info, message.c_str());
@@ -553,6 +561,25 @@ void Console::RunStartupConfigs()
 		else if (existing->second == oldCommand)
 		{
 			existing->second = command;
+		}
+	}
+
+	// The weapon keys: fire on the left mouse button, secondary fire on the right, reload on R, use on E,
+	// weapon slots on the number keys. Each default only goes in when nothing is bound to its
+	// command yet and its key is free, so a player's own choices stay.
+	static const char* const kWeaponDefaults[][2] =
+	{
+		{ "mouse1", "+attack" }, { "mouse2", "+attack2" }, { "r", "+reload" }, { "e", "+use" },
+		{ "1", "slot1" }, { "2", "slot2" }, { "3", "slot3" }, { "4", "slot4" }, { "5", "slot5" }, { "q", "lastinv" },
+	};
+	for (const auto& [keyName, command] : kWeaponDefaults)
+	{
+		const std::string wanted = command;
+		const bool bound = std::any_of(m_binds.begin(), m_binds.end(), [&wanted](const auto& bind) { return bind.second == wanted; });
+		const int key = KeyNames_FromName(keyName);
+		if (!bound && key >= 0 && m_binds.find(key) == m_binds.end())
+		{
+			m_binds[key] = command;
 		}
 	}
 }

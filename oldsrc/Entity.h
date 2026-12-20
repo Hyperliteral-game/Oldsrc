@@ -92,6 +92,14 @@ struct Entity
 	float absmin[3] = {}; // world bounds, updated whenever the origin, model or size changes
 	float absmax[3] = {};
 	float health = 0.0f;
+	// Whether Damage_Apply hurts it (the "takedamage" key). Set by the player, and by the game
+	// through SetEntityDamageHandlers_a.
+	int takeDamage = 0;
+	// 0 alive, 1 dead: health reached 0 (the "deadflag" key). A dead entity takes no more damage.
+	int deadFlag = 0;
+	// Damage_Apply ignores it (the "godmode" key): the debug god mode of the player, and anything a
+	// map wants to keep alive
+	int godMode = 0;
 	float speed = 0.0f;
 	float delay = 0.0f; // SUB_UseTargets waits this long before firing (through a DelayedUse entity)
 
@@ -111,6 +119,8 @@ struct Entity
 	EntityThinkFunc_a gameThink = nullptr;
 	EntityTouchFunc_a gameTouch = nullptr;
 	EntityUseFunc_a gameUse = nullptr;
+	EntityDamagedFunc_a gameDamaged = nullptr;
+	EntityKilledFunc_a gameKilled = nullptr;
 	bool gameClass = false; // spawned by a class game.dll registered
 	// The game-class entity whose spawn function made this one, INVALID_HANDLE for the others.
 	// After a game.dll reload that entity's spawn makes it again, so the old one goes.
@@ -343,3 +353,10 @@ void Entity_GameUnloading();
 // After a (re)loaded game.dll initialised: entities of its classes are spawned again from their
 // keys, and what their spawn functions made last time is removed (spawning them makes it again)
 void Entity_GameLoaded();
+
+// ---- Scripted sequences ----
+
+// How scripts drive the monsters of game.dll (EngineAPI::SetScriptActorOps_a). The table is
+// the game's own and is forgotten with the game; nullptr when it gave none.
+void Entity_SetScriptActorOps(const ScriptActorOps* ops);
+const ScriptActorOps* Entity_GetScriptActorOps();

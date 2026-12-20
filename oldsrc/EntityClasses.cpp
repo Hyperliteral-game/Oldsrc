@@ -94,6 +94,7 @@ namespace
 		self.solid = SOLID_SLIDEBOX;
 		self.movetype = MOVETYPE_WALK;
 		self.health = 100.0f;
+		self.takeDamage = 1;
 		self.effects |= EF_NODRAW;
 		Entity_SetSize(self, kPlayerMins, kPlayerMaxs);
 	}

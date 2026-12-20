@@ -1,4 +1,5 @@
 #include "api.h"
+#include "weapons.h"
 
 #include <cmath>
 #include <cstdio>
@@ -115,5 +116,5 @@ namespace
 
 bool RegisterGameEntities()
 {
-	return api->RegisterEntityClass_a("game_spinner", SpinnerSpawn);
+	return api->RegisterEntityClass_a("game_spinner", SpinnerSpawn) && RegisterWeaponEntities();
 }

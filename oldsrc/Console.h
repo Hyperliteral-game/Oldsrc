@@ -29,6 +29,9 @@ public:
 	// Register a command (e.g., "help", "clear", "echo"); the description shows up in cmdlist
 	void RegisterCommand(const std::string& name, CommandCallback callback, const std::string& description = "");
 
+	// Whether a command of that name exists (case-insensitive)
+	bool HasCommand(const std::string& name) const;
+
 	// Command buffer: text is split into commands on newlines and ';' (outside quotes), and
 	// "//" starts a comment. AddText queues at the end, ExecuteBuffer runs what is queued.
 	// Update() runs the buffer every frame, so queued text runs at the latest on the next frame.

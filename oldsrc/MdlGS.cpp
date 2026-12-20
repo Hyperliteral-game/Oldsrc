@@ -1182,3 +1182,31 @@ void StudioMeshToTrianglesGS(const StudioMeshGS& mesh, std::vector<StudioTriVert
 		}
 	}
 }
+
+void StudioEventsBetweenGS(const StudioSequenceGS& sequence, float previousFrame, float currentFrame,
+	std::vector<const StudioEventGS*>& outEvents)
+{
+	outEvents.clear();
+	if (sequence.events.empty())
+		return;
+	const bool wrapped = previousFrame >= 0.0f && currentFrame < previousFrame && (sequence.flags & StudioSeq_Looping) != 0;
+	std::vector<std::pair<float, const StudioEventGS*>> passed;
+	for (const StudioEventGS& event : sequence.events)
+	{
+		const float frame = static_cast<float>(event.frame);
+		const bool after = frame > previousFrame;
+		bool hit = false;
+		if (wrapped)
+			hit = after || frame <= currentFrame;
+		else
+			hit = after && frame <= currentFrame;
+		if (hit)
+		{
+			// Ordering key: events after previousFrame come first, then the ones of the next lap
+			passed.emplace_back(wrapped && !after ? frame + static_cast<float>(sequence.numFrames) : frame, &event);
+		}
+	}
+	std::stable_sort(passed.begin(), passed.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	for (const auto& [key, event] : passed)
+		outEvents.push_back(event);
+}

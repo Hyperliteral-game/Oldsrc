@@ -59,6 +59,30 @@
 	framerate(string) : "Animation speed" : "1"
 ]
 
+@PointClass base(Monster) size(-16 -16 0, 16 16 72) studio("models/oldsrc_npc.mdl") color(255 80 0) =
+	monster_aitest : "Creature for testing the monster AI (a game.dll class): it hears shots and footsteps, sees the player, " +
+	"walks round walls and hits at close range."
+[]
+
+@PointClass base(Monster) size(-12 -12 0, 12 12 24) studio("models/headcrab.mdl") color(120 200 0) =
+	monster_headcrab : "Small creature that leaps at its enemy (game.dll class)" []
+
+@PointClass base(Monster) size(-16 -16 0, 16 16 72) studio("models/zombie.mdl") color(120 160 0) =
+	monster_zombie : "Slow creature with a lot of health that claws at close range (game.dll class)" []
+
+@PointClass base(Monster) size(-16 -16 0, 16 16 72) studio("models/barney.mdl") color(40 70 150) =
+	monster_barney : "Armed guard (game.dll class). Friendly to the player unless hostile is 1; use it to make it follow or wait."
+[
+	hostile(choices) : "Fights the player" : 0 =
+	[
+		0 : "No, until the player attacks it"
+		1 : "Yes"
+	]
+]
+
+@PointClass base(Monster) size(-16 -16 0, 16 16 72) studio("models/scientist.mdl") color(230 230 230) =
+	monster_scientist : "Unarmed person who flees from enemies; use it to make it follow or wait (game.dll class)" []
+
 @PointClass base(Targetname) size(-8 -8 -8, 8 8 8) color(255 0 0) = info_landmark :
 	"Level change reference: the player keeps its offset from the landmark of the same name " +
 	"in the next map, so the two maps should share the geometry around it" []
@@ -131,4 +155,102 @@
 @SolidClass base(Target) = trigger_multiple : "Fires its target every time it is entered"
 [
 	wait(string) : "Seconds before it can fire again" : "0.2"
+]
+
+// ---- Scripted sequences and the entities that start them (docs/scripted-sequences.md) ----
+
+@PointClass base(Targetname, Angles) size(-8 -8 -8, 8 8 8) color(255 128 0) = info_target : "A point: a place for scripts to walk to, or a target to look at" []
+@PointClass base(Targetname, Angles) size(-8 -8 -8, 8 8 8) color(0 128 255) = info_node : "A point on the ground a script can use as its mark (the same as info_target)" []
+@PointClass base(Targetname, Angles) size(-8 -8 -8, 8 8 8) color(0 128 255) = info_node_air : "A point in the air a script can use as its mark" []
+
+@BaseClass = ScriptKeys
+[
+	m_iszEntity(string) : "Monster (a name, else a class name; * allowed) within the radius"
+	m_flRadius(string) : "Radius for finding a monster by class" : "512"
+	m_iszIdle(string) : "Sequence to hold the monster in until the script is used"
+	m_iszPlay(string) : "Sequence to play (the action)"
+	m_fMoveTo(choices) : "Before the action" : 0 =
+	[
+		0 : "Play in place"
+		1 : "Walk to the mark"
+		2 : "Run to the mark"
+		4 : "Instantly"
+		5 : "Turn to the mark's angle"
+	]
+	m_iszMoveTarget(target_destination) : "Mark: an entity to go to (default: this script)"
+	m_iRepeat(string) : "Times to play the action (0 = until used again)" : "1"
+	m_iszFireOnBegin(target_destination) : "Fired when it begins"
+	m_iszFireOnCancel(target_destination) : "Fired when it stops early (monster hurt, lost or unable to arrive)"
+	spawnflags(flags) =
+	[
+		1 : "Wait till the player sees the monster" : 0
+		4 : "Repeatable" : 0
+		8 : "Leave corpse" : 0
+		16 : "Start on spawn" : 0
+		32 : "No interruptions" : 0
+		64 : "Override AI" : 0
+		128 : "No script movement" : 0
+		256 : "Continue on death" : 0
+	]
+]
+
+@PointClass base(Targetname, Target, Angles, ScriptKeys) size(-8 -8 -8, 8 8 8) color(255 255 0) = scripted_sequence :
+	"A monster plays an action, perhaps after walking to this point. The target fires when the action ends."
+[
+]
+
+@PointClass base(Targetname, Target, Angles, ScriptKeys) size(-8 -8 -8, 8 8 8) color(255 255 0) = aiscripted_sequence :
+	"The same as scripted_sequence"
+[
+]
+
+@PointClass base(Targetname, Target) size(-8 -8 -8, 8 8 8) color(255 255 0) = scripted_sentence :
+	"A monster says a sound file; the target fires when it is over"
+[
+	sentence(string) : "Sound (a WAV under sound/, the .wav may be left out)"
+	entity(string) : "Speaker (a name, else a class name within the radius)"
+	radius(string) : "Radius for finding the speaker by class" : "512"
+	duration(string) : "Seconds it takes to say" : "3"
+	refire(string) : "Seconds before it can be used again" : "3"
+	volume(string) : "Volume (0 to 10)" : "10"
+	attenuation(choices) : "Reach" : 1 =
+	[
+		0 : "Small radius"
+		1 : "Medium radius"
+		2 : "Large radius"
+		3 : "Everywhere"
+	]
+	spawnflags(flags) =
+	[
+		1 : "Fire once" : 0
+		4 : "Interrupt speech" : 0
+		8 : "Concurrent" : 0
+	]
+]
+
+@PointClass base(Targetname, Target) size(-8 -8 -8, 8 8 8) color(255 128 0) = trigger_auto : "Fires its target once, a moment after the map starts"
+[
+	triggerstate(choices) : "Fire as" : 2 =
+	[
+		0 : "Off"
+		1 : "On"
+		2 : "Toggle"
+	]
+	spawnflags(flags) = [ 1 : "Remove after firing" : 0 ]
+]
+
+@PointClass base(Targetname, Target, Angles) size(-16 -16 0, 16 16 72) color(255 128 0) = monstermaker :
+	"Makes monsters of a class where it stands. A use turns it on or off; a cyclic one makes one monster per use."
+[
+	monstertype(string) : "Class of the monsters (monster_barney ...)"
+	m_cNumMonsters(string) : "Monsters to make (-1 without end)" : "1"
+	m_imaxlivechildren(string) : "Most alive at once" : "5"
+	spawn_interval(string) : "Seconds between two monsters" : "0"
+	child_name(target_source) : "Name given to every monster"
+	spawnflags(flags) =
+	[
+		1 : "Start on" : 0
+		4 : "Cyclic" : 0
+		16 : "Do not check that the spot is free" : 0
+	]
 ]

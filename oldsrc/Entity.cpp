@@ -254,7 +254,12 @@ namespace
 		else if (is("model"))
 			Entity_SetModel(entity, value);
 		else if (is("sequence"))
+		{
 			entity.sequence = std::atoi(value);
+			// Asking for a sequence starts it from its first frame, also when it is the one already
+			// playing: a script that repeats an action needs each pass to begin again
+			++entity.sequenceStarts;
+		}
 		else if (is("frame"))
 			entity.frame = ParseFloat(value, 0.0f);
 		else if (is("framerate"))
@@ -299,6 +304,12 @@ namespace
 		}
 		else if (is("health"))
 			entity.health = ParseFloat(value, 0.0f);
+		else if (is("takedamage"))
+			entity.takeDamage = std::atoi(value) != 0 ? 1 : 0;
+		else if (is("deadflag"))
+			entity.deadFlag = std::atoi(value) != 0 ? 1 : 0;
+		else if (is("godmode"))
+			entity.godMode = std::atoi(value) != 0 ? 1 : 0;
 		else if (is("speed"))
 			entity.speed = ParseFloat(value, 0.0f);
 		else if (is("delay"))
@@ -799,6 +810,8 @@ void Entity_Remove(Entity& entity)
 	entity.gameThink = nullptr;
 	entity.gameTouch = nullptr;
 	entity.gameUse = nullptr;
+	entity.gameDamaged = nullptr;
+	entity.gameKilled = nullptr;
 	entity.solid = SOLID_NOT;
 	entity.effects |= EF_NODRAW;
 }
@@ -929,7 +942,7 @@ bool Entity_IsCommonKey(const char* key)
 		"classname", "targetname", "target", "killtarget", "netname", "message", "origin", "angles", "angle",
 		"velocity", "avelocity", "model", "sequence", "frame", "framerate", "skin", "body", "scale", "rendermode",
 		"renderamt", "rendercolor", "renderfx", "spawnflags", "solid", "movetype", "effects", "flags", "mins", "maxs",
-		"health", "speed", "delay", "nextthink", "ltime",
+		"health", "takedamage", "deadflag", "godmode", "speed", "delay", "nextthink", "ltime",
 	};
 	for (const char* name : kCommon)
 	{
@@ -975,6 +988,9 @@ bool Entity_GetKeyValue(const Entity& entity, const char* key, std::string& outV
 	else if (is("absmin")) outValue = FormatVector(entity.absmin);
 	else if (is("absmax")) outValue = FormatVector(entity.absmax);
 	else if (is("health")) outValue = FormatFloat(entity.health);
+	else if (is("takedamage")) outValue = std::to_string(entity.takeDamage);
+	else if (is("deadflag")) outValue = std::to_string(entity.deadFlag);
+	else if (is("godmode")) outValue = std::to_string(entity.godMode);
 	else if (is("speed")) outValue = FormatFloat(entity.speed);
 	else if (is("delay")) outValue = FormatFloat(entity.delay);
 	else if (is("nextthink")) outValue = FormatFloat(entity.nextthink);
@@ -1466,8 +1482,25 @@ void Entity_ForEachClass(const std::function<void(const std::string& name, bool 
 		visit(name, game);
 }
 
+namespace
+{
+	// What the game gave for driving its monsters from scripts; its functions go with its dll
+	const ScriptActorOps* g_scriptActorOps = nullptr;
+}
+
+void Entity_SetScriptActorOps(const ScriptActorOps* ops)
+{
+	g_scriptActorOps = ops;
+}
+
+const ScriptActorOps* Entity_GetScriptActorOps()
+{
+	return g_scriptActorOps;
+}
+
 void Entity_GameUnloading()
 {
+	g_scriptActorOps = nullptr;
 	Registry().game.clear();
 	EntityDefaults_ClearGame();
 	for (u32 i = 0; i < g_count; ++i)
@@ -1476,6 +1509,8 @@ void Entity_GameUnloading()
 		entity.gameThink = nullptr;
 		entity.gameTouch = nullptr;
 		entity.gameUse = nullptr;
+		entity.gameDamaged = nullptr;
+		entity.gameKilled = nullptr;
 		if (entity.gameClass)
 		{
 			// Nothing thinks for it until the new game.dll spawns it again

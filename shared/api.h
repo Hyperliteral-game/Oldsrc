@@ -368,6 +368,255 @@ typedef bool (*SetEntityClassDefaultsFunc_a)(const char* classname, const Entity
 // The entry in use for classname (the game's, else the built-in one); false when there is none
 typedef bool (*GetEntityClassDefaultsFunc_a)(const char* classname, EntityClassDefaults* outDefaults);
 
+// Combat: damage, hit boxes, view model, effects and the buttons the player holds.
+//
+// Damage: an entity takes damage when it has been made damageable (SetEntityDamageHandlers_a,
+// or the engine's own player). DamageEntity_a lowers its health by the amount (the game has
+// already applied whatever multipliers it wants, such as a hit group's), pushes it along
+// "direction" by "knockback" units per second when it can move, and calls the handlers. When
+// health reaches 0 the entity is dead ("deadflag" 1): it takes no more damage and "killed" runs
+// once. Entity 1, the player, is damageable from the start.
+//
+// Hit boxes: studio models carry boxes bound to bones, each with a group number. TraceBullet_a
+// moves a ray through the map and through every entity that has a hit box model (or else a
+// solid box), the models posed as they are drawn, and stops at the nearest thing hit.
+enum DamageKind : i32
+{
+    DAMAGEKIND_GENERIC = 0,
+    DAMAGEKIND_BULLET,
+    DAMAGEKIND_MELEE,
+    DAMAGEKIND_BLAST,
+    DAMAGEKIND_FALL,
+    DAMAGEKIND_CRUSH,
+    DAMAGEKIND_BURN,
+    DAMAGEKIND_POISON,
+};
+
+// The group numbers studiomdl writes for hit boxes ($hgroup); 0 is "not a particular part"
+enum HitGroup : i32
+{
+    HITGROUP_GENERIC = 0,
+    HITGROUP_HEAD,
+    HITGROUP_CHEST,
+    HITGROUP_STOMACH,
+    HITGROUP_LEFT_ARM,
+    HITGROUP_RIGHT_ARM,
+    HITGROUP_LEFT_LEG,
+    HITGROUP_RIGHT_LEG,
+    HITGROUP_COUNT
+};
+
+// What a surface is made of, for the sound and the mark a hit leaves. The engine reads it from
+// the first letter of the texture's name (c concrete, m metal, d dirt, v vent, g grate, t tile,
+// w wood, p computer, y glass, f flesh; a leading '{', '~' or "+N" is skipped, and water, '!', counts
+// as concrete).
+enum SurfaceMaterial : i32
+{
+    SURFACE_CONCRETE = 0,
+    SURFACE_METAL,
+    SURFACE_DIRT,
+    SURFACE_VENT,
+    SURFACE_GRATE,
+    SURFACE_TILE,
+    SURFACE_WOOD,
+    SURFACE_COMPUTER,
+    SURFACE_GLASS,
+    SURFACE_FLESH,
+    SURFACE_SKY,
+    SURFACE_COUNT
+};
+
+struct DamageInfo
+{
+    EntityHandle attacker;   // who gets the credit (the player for a weapon), INVALID_HANDLE for the world
+    EntityHandle inflictor;  // what did it (a weapon, a projectile), INVALID_HANDLE if the same as the attacker
+    f32 amount;              // health taken
+    i32 kind;                // DamageKind
+    Vec3f direction;         // unit vector from the source towards the target
+    Vec3f point;             // where it hit, world space
+    i32 hitGroup;            // HitGroup of the box that was hit, HITGROUP_GENERIC if not known
+    f32 knockback;           // units per second added to the target's velocity along direction
+};
+
+struct BulletTraceInfo
+{
+    TraceInfo trace;         // where the ray stopped; hitEntity is the entity hit, worldspawn for the map
+    i32 hitbox;              // index of the hit box in the model, -1 when no hit box was hit
+    i32 hitGroup;            // HitGroup of that box, HITGROUP_GENERIC otherwise
+    i32 material;            // SurfaceMaterial of what was hit (flesh for a model, sky for the sky)
+};
+
+// The player's view, where shots start and where the view model is held
+struct ViewInfo
+{
+    Vec3f eye;
+    Vec3f angles;            // pitch (positive looks down), yaw, roll in degrees
+    Vec3f forward;
+    Vec3f right;
+    Vec3f up;
+    Vec3f velocity;          // of the player
+    u32 onGround;            // 1 while the player stands on something
+};
+
+// Buttons the player holds, from the console commands +attack, +attack2, +reload and +use (bound to
+// the left and right mouse buttons, R and E when the player has not bound them)
+enum InputButtons : u32
+{
+    INPUT_ATTACK = 1u << 0,
+    INPUT_ATTACK2 = 1u << 1,
+    INPUT_RELOAD = 1u << 2,
+    INPUT_USE = 1u << 3,
+};
+
+// An event of the sequence a model instance played, written into the model by its author
+// (a footstep, a muzzle flash, a sound). event and type are the numbers studiomdl stored, options
+// is its text.
+struct ModelEvent
+{
+    i32 event;
+    i32 type;
+    char options[64];
+};
+
+// Marks left on surfaces
+enum DecalKind : i32
+{
+    DECAL_BULLET_HOLE = 0,
+    DECAL_MELEE_MARK = 1,
+};
+
+// Called after the entity lost health (applied is what was taken); the entity may be dead
+typedef void (*EntityDamagedFunc_a)(EntityHandle self, const DamageInfo* info, f32 applied);
+// Called once when health reaches 0
+typedef void (*EntityKilledFunc_a)(EntityHandle self, const DamageInfo* info);
+// Makes the entity damageable and sets its handlers (either may be null)
+typedef void (*SetEntityDamageHandlersFunc_a)(EntityHandle, EntityDamagedFunc_a damaged, EntityKilledFunc_a killed);
+// Returns the damage taken (0 for an entity that cannot be hurt or is dead already)
+typedef f32 (*DamageEntityFunc_a)(EntityHandle target, const DamageInfo* info);
+// Whether anything was hit before end. ignore (usually the shooter) is skipped.
+typedef bool (*TraceBulletFunc_a)(Vec3f start, Vec3f end, EntityHandle ignore, BulletTraceInfo* out);
+typedef bool (*GetViewFunc_a)(ViewInfo* out);
+typedef u32 (*GetInputButtonsFunc_a)();
+// The weapon slot the player asked for with the console commands slot1, slot2 ... (1 and up),
+// -1 for "lastinv"; 0 when nothing was asked. Each request is returned once.
+typedef i32 (*TakeWeaponSelectFunc_a)();
+// Events passed since the last call for this instance (its sequence started over counts as a
+// new start, so an event at frame 0 plays again), at most maxEvents, in the order they come.
+// Only the game's own instances.
+typedef u32 (*PollModelEventsFunc_a)(ModelInstanceHandle, ModelEvent* outEvents, u32 maxEvents);
+// Draws the instance as the player's view model: placed at the eye along the view angles with
+// offset (forward, right, up) added, projected with its own field of view (degrees, horizontal
+// on a 4:3 screen), after the world and with the depth buffer cleared so it never sinks into
+// walls. enabled false makes it an ordinary instance again.
+typedef void (*SetModelInstanceViewModelFunc_a)(ModelInstanceHandle, bool enabled, f32 fov, const f32* offset3);
+typedef void (*AddDecalFunc_a)(i32 kind, Vec3f position, Vec3f normal, f32 size);
+// A short additive flash at an attachment of an instance (it follows the instance)
+typedef void (*AddMuzzleFlashFunc_a)(ModelInstanceHandle, i32 attachment, f32 size, f32 seconds);
+// Text in pixels from the top-left of the window, drawn over everything for one frame
+typedef void (*DrawTextFunc_a)(f32 x, f32 y, const char* text, Color4f color, f32 scale);
+// A line in the world for debugging (senses, paths): drawn through walls, about a pixel wide, by the
+// next frame's world pass and then forgotten, so ask again every frame it should show. Colour
+// is 0..1 and added to what is behind it. At most 256 segments a frame.
+typedef void (*DrawDebugLineFunc_a)(Vec3f from, Vec3f to, Color4f color);
+
+// Scripted sequences: the engine runs the script entities (scripted_sequence, aiscripted_sequence)
+// and asks the game's monsters to do what a script says through this table. The game fills it
+// once and hands it over with SetScriptActorOps_a; a monster the engine's class defaults animate
+// by themselves needs nothing from the game. Every function takes the monster's handle, and
+// "script" is the handle of the script entity that holds it, so one script cannot take a
+// monster another one is using.
+enum ScriptActorFlags : u32
+{
+    SCRIPT_ACTOR_OVERRIDE_AI = 1u << 0,     // take it even while it fights
+    SCRIPT_ACTOR_NO_INTERRUPTION = 1u << 1, // damage during the script does not change what it does
+};
+
+enum ScriptActorMove : i32
+{
+    SCRIPT_ACTOR_MOVE_BUSY = 0,    // still on its way
+    SCRIPT_ACTOR_MOVE_ARRIVED = 1,
+    SCRIPT_ACTOR_MOVE_FAILED = 2,  // no way there, or stuck
+};
+
+struct ScriptActorOps
+{
+    // Whether the game's own code runs this entity as a monster a script can take
+    bool (*IsActor)(EntityHandle actor);
+    // Takes it over: its own behaviour stops. False when it is dead, held by another script or (without the override flag) fighting.
+    bool (*Claim)(EntityHandle actor, EntityHandle script, u32 flags);
+    // Gives it back to its own behaviour; with leaveCorpse it stays where it is, dead and not solid
+    void (*Release)(EntityHandle actor, EntityHandle script, bool leaveCorpse);
+    bool (*IsAlive)(EntityHandle actor);
+    // Whether it was hurt since the last call (only while a script holds it)
+    bool (*TakeHurt)(EntityHandle actor);
+    // Starts walking or running to a place on the floor
+    bool (*MoveTo)(EntityHandle actor, Vec3f goal, bool run);
+    i32 (*MoveState)(EntityHandle actor); // ScriptActorMove
+    // Turns on the spot towards a yaw; true once it faces it
+    bool (*TurnTo)(EntityHandle actor, f32 yaw);
+    // Puts it there, facing yaw
+    void (*Place)(EntityHandle actor, Vec3f origin, f32 yaw);
+    // Plays the sequence of that name (any case) from its first frame. Returns the seconds one pass takes, negative when the model has none.
+    f32 (*Play)(EntityHandle actor, const char* sequence);
+};
+typedef void (*SetScriptActorOpsFunc_a)(const ScriptActorOps* ops);
+
+// ---- Files, commands and the debug panel ----
+
+// Reads a text file through the engine's search paths (config/weapons.cfg and so on). Returns the
+// number of bytes written to outText, which is always terminated; 0 when the file is missing or
+// empty. A longer file is cut to outSize - 1 bytes.
+typedef u32 (*ReadTextFileFunc_a)(const char* path, char* outText, u32 outSize);
+// Last write time in 100 ns ticks, only meaningful compared with an earlier value of the same file
+typedef bool (*GetFileTimeFunc_a)(const char* path, u64* outTime);
+// Name of the loaded map without folder or extension. Returns its length, 0 with no map.
+typedef u32 (*GetMapNameFunc_a)(char* outName, u32 outSize);
+
+// A console command the game adds (reload_config). argv[0] is the command's name. Dropped when
+// the game unloads.
+typedef void (*GameCommandFunc_a)(i32 argc, const char* const* argv);
+typedef bool (*RegisterCommandFunc_a)(const char* name, GameCommandFunc_a function, const char* description);
+
+// A number the debug panel can change with a slider. The engine writes straight into *value, so it
+// must stay valid until the game unloads or ClearTunables_a is called. Group and name are copied.
+enum TunableType : i32
+{
+    TUNABLE_FLOAT = 0, // value points to an f32
+    TUNABLE_DOUBLE,    // value points to an f64
+};
+typedef bool (*RegisterTunableFunc_a)(const char* group, const char* name, i32 type, void* value, f64 minValue, f64 maxValue);
+typedef void (*ClearTunablesFunc_a)();
+
+// What the debug panel shows about one monster
+struct MonsterDebugInfo
+{
+    EntityHandle handle;
+    EntityHandle enemy;     // INVALID_HANDLE when it has none
+    char classname[32];
+    char mood[16];
+    char intent[16];
+    f32 health;
+    f32 enemyDistance;      // 0 without an enemy
+    f32 memoryAge;          // seconds since the enemy was seen, -1 when it has no memory of one
+    f32 heardAge;           // seconds since the last noise it heard, -1 when none
+    f32 eyeHeight;
+    f32 viewRange;
+    f32 fieldOfView;
+    f32 hearingScale;
+    f32 occludedHearing;
+    u32 enemyVisible;
+    u32 scripted;
+    u32 dead;
+};
+
+// What the game answers the panel with. Both run on the main thread, only while the panel is open.
+struct DebugPanelOps
+{
+    u32 (*monsterCount)();                                   // slots to ask about, some may be empty
+    bool (*getMonster)(u32 slot, MonsterDebugInfo* out);     // false for an empty slot
+};
+typedef void (*SetDebugPanelOpsFunc_a)(const DebugPanelOps* ops); // nullptr removes it
+
 struct EngineAPI
 {
     PrintFunc_a Print_a;
@@ -446,6 +695,29 @@ struct EngineAPI
 
     SetEntityClassDefaultsFunc_a SetEntityClassDefaults_a;
     GetEntityClassDefaultsFunc_a GetEntityClassDefaults_a;
+
+    SetEntityDamageHandlersFunc_a SetEntityDamageHandlers_a;
+    DamageEntityFunc_a DamageEntity_a;
+    TraceBulletFunc_a TraceBullet_a;
+    GetViewFunc_a GetView_a;
+    GetInputButtonsFunc_a GetInputButtons_a;
+    TakeWeaponSelectFunc_a TakeWeaponSelect_a;
+    PollModelEventsFunc_a PollModelEvents_a;
+    SetModelInstanceViewModelFunc_a SetModelInstanceViewModel_a;
+    AddDecalFunc_a AddDecal_a;
+    AddMuzzleFlashFunc_a AddMuzzleFlash_a;
+    DrawTextFunc_a DrawText_a;
+    DrawDebugLineFunc_a DrawDebugLine_a;
+
+    SetScriptActorOpsFunc_a SetScriptActorOps_a;
+
+    ReadTextFileFunc_a ReadTextFile_a;
+    GetFileTimeFunc_a GetFileTime_a;
+    GetMapNameFunc_a GetMapName_a;
+    RegisterCommandFunc_a RegisterCommand_a;
+    RegisterTunableFunc_a RegisterTunable_a;
+    ClearTunablesFunc_a ClearTunables_a;
+    SetDebugPanelOpsFunc_a SetDebugPanelOps_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
@@ -455,8 +727,12 @@ struct EngineAPI
 // 7 added the entities on one branch and the traces (PointContents_a .. TraceBox_a) on another;
 // 8 has both; 9 names the entity a trace hit (TraceInfo::hitEntity); 10 adds level changes
 // (ChangeLevel_a and the optional Game_LevelChanged export); 11 adds class defaults
-// (SetEntityClassDefaults_a, GetEntityClassDefaults_a).
-constexpr u32 ENGINE_API_VERSION = 11;
+// (SetEntityClassDefaults_a, GetEntityClassDefaults_a); 12 adds combat (damage, bullet traces
+// against hit boxes, model events, the view model, decals, muzzle flashes, input buttons, text);
+// 13 adds DrawDebugLine_a; 14 adds SetScriptActorOps_a (scripted sequences driving the game's monsters);
+// 15 adds ReadTextFile_a, GetFileTime_a, GetMapName_a, RegisterCommand_a, RegisterTunable_a,
+// ClearTunables_a and SetDebugPanelOps_a (config files, console commands and the debug panel).
+constexpr u32 ENGINE_API_VERSION = 15;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this

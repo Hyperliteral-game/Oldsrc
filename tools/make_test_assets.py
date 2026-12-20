@@ -283,6 +283,53 @@ def write_wav(path, sample_rate, bits, channels, frames, loop=None):
         f.write(b'RIFF' + struct.pack('<I', 4 + len(body)) + b'WAVE' + body)
 
 
+def decaying_tone(frequency, seconds, sample_rate, amplitude=0.5, noise=0.0):
+    """A tone that dies away, with an optional burst of noise at the start (a shot, a thud).
+    The noise is a fixed sequence so the file is the same every run."""
+    count = int(round(seconds * sample_rate))
+    state = 12345
+    out = []
+    for i in range(count):
+        state = (state * 1664525 + 1013904223) & 0xFFFFFFFF
+        hiss = (state / 2147483648.0 - 1.0) * noise * max(0.0, 1.0 - i / (0.25 * count))
+        envelope = (1.0 - i / count) ** 2
+        out.append(amplitude * (envelope * math.sin(2.0 * math.pi * frequency * i / sample_rate) + hiss))
+    return out
+
+
+# Short sounds for the weapons and impacts: name under sound/, frequency, seconds, noise
+WEAPON_SOUNDS = [
+    ('weapons/pl_gun3.wav', 180, 0.25, 0.8),
+    ('weapons/clip_out.wav', 500, 0.1, 0.2),
+    ('weapons/clip_in.wav', 650, 0.1, 0.2),
+    ('weapons/357_cock1.wav', 900, 0.06, 0.1),
+    ('weapons/cbar_swing.wav', 300, 0.2, 0.5),
+    ('weapons/cbar_miss1.wav', 280, 0.2, 0.5),
+    ('weapons/cbar_hit1.wav', 420, 0.15, 0.4),
+    ('weapons/cbar_hitbod1.wav', 150, 0.2, 0.3),
+    ('items/gunpickup2.wav', 700, 0.2, 0.0),
+    ('items/9mmclip1.wav', 800, 0.15, 0.0),
+    # One impact sound per surface material (the engine's SurfaceMaterial order)
+    ('impact/concrete.wav', 220, 0.15, 0.6),
+    ('impact/metal.wav', 1200, 0.2, 0.2),
+    ('impact/dirt.wav', 120, 0.15, 0.7),
+    ('impact/vent.wav', 900, 0.2, 0.3),
+    ('impact/grate.wav', 1000, 0.2, 0.3),
+    ('impact/tile.wav', 600, 0.15, 0.4),
+    ('impact/wood.wav', 260, 0.15, 0.4),
+    ('impact/computer.wav', 1500, 0.15, 0.2),
+    ('impact/glass.wav', 1800, 0.2, 0.1),
+    ('impact/flesh.wav', 100, 0.2, 0.3),
+    ('impact/sky.wav', 50, 0.05, 0.0),
+]
+
+
+def write_weapon_sounds(out_dir):
+    for name, frequency, seconds, noise in WEAPON_SOUNDS:
+        write_wav(os.path.join(out_dir, 'sound', *name.split('/')), 22050, 16, 1,
+                  [(v,) for v in decaying_tone(frequency, seconds, 22050, 0.6, noise)])
+
+
 def sine(frequency, seconds, sample_rate, amplitude=0.5):
     count = int(round(seconds * sample_rate))
     return [amplitude * math.sin(2.0 * math.pi * frequency * i / sample_rate) for i in range(count)]
@@ -436,6 +483,8 @@ def main():
     tail = [0.0] * int(0.1 * 22050)
     write_wav(os.path.join(out_dir, 'sound', 'test_loop.wav'), 22050, 16, 1,
               [(v,) for v in intro + looped + tail], loop=(len(intro), len(looped)))
+
+    write_weapon_sounds(out_dir)
 
     for folder, _, files in sorted(os.walk(out_dir)):
         for name in sorted(files):

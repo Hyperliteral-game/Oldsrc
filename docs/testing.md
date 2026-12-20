@@ -21,7 +21,7 @@ From the repository root, after building `Debug|x64` (or `Release|x64`) of `olds
 
 ```bat
 python tools/make_test_assets.py
-python tools/make_test_bsp.py --second-map test_box2
+python tools/make_test_bsp.py --second-map test_box2 --ai-map test_ai --people-map test_people
 python tools/make_test_mdl.py
 
 oldsrc\x64\Debug\Tests\ParserFuzz.exe test_assets
@@ -30,6 +30,10 @@ oldsrc\x64\Debug\Tests\EntityTest.exe tools\oldsrc_test.fgd
 oldsrc\x64\Debug\Tests\MovementTest.exe tools\out\test_box.bsp
 oldsrc\x64\Debug\BspParseTest.exe tools\out\test_box.bsp tools\out\test_box.manifest.txt
 oldsrc\x64\Debug\MdlParseTest.exe tools\out
+oldsrc\x64\Debug\Tests\CombatTest.exe tools\out
+oldsrc\x64\Debug\Tests\WeaponTest.exe
+oldsrc\x64\Debug\Tests\ConfigTest.exe config
+oldsrc\x64\Debug\Tests\AiTest.exe tools\out\test_ai.bsp tools\out\test_box.bsp
 ```
 
 Every program returns exit code 0 when all its checks pass and prints `FAIL...` lines for
@@ -37,19 +41,23 @@ the checks that did not.
 
 ## Test projects
 
-All six projects are in `oldsrc/oldsrc.sln` and build with the rest of the solution. They are
+All ten projects are in `oldsrc/oldsrc.sln` and build with the rest of the solution. They are
 C++ console applications (toolset v143, `x64`).
 
 | Project | Output | Engine sources compiled in | AddressSanitizer in Debug |
 | --- | --- | --- | --- |
 | `ParserFuzz` | `oldsrc/x64/<Config>/Tests/ParserFuzz.exe` | `WadGS.cpp`, `SprGS.cpp`, `Tga.cpp` | yes |
 | `SoundTest` | `oldsrc/x64/<Config>/Tests/SoundTest.exe` | `WavGS.cpp`, `Miniaudio.cpp` (+ `SoundSpatial.h`) | yes |
-| `EntityTest` | `oldsrc/x64/<Config>/Tests/EntityTest.exe` | `Entity.cpp`, `EntityClasses.cpp`, `EntityDefaults.cpp`, `EntityMonsters.cpp`, `Fgd.cpp` | yes |
+| `EntityTest` | `oldsrc/x64/<Config>/Tests/EntityTest.exe` | `Entity.cpp`, `EntityClasses.cpp`, `EntityDefaults.cpp`, `EntityHelpers.cpp`, `EntityMonsters.cpp`, `EntityScripts.cpp`, `ScriptMachine.cpp`, `Fgd.cpp` | yes |
 | `MovementTest` | `oldsrc/x64/<Config>/Tests/MovementTest.exe` | `BspGS.cpp`, `Collision.cpp`, `PlayerMove.cpp` | no |
 | `BspParseTest` | `oldsrc/x64/<Config>/BspParseTest.exe` | `BspGS.cpp` | no |
 | `MdlParseTest` | `oldsrc/x64/<Config>/MdlParseTest.exe` | `MdlGS.cpp` | no |
+| `CombatTest` | `oldsrc/x64/<Config>/Tests/CombatTest.exe` | `Damage.cpp`, `Entity.cpp`, `EntityClasses.cpp`, `EntityDefaults.cpp`, `EntityMonsters.cpp`, `Fgd.cpp`, `MdlGS.cpp`, `StudioHitbox.cpp`, `SurfaceMaterial.cpp` | yes |
+| `WeaponTest` | `oldsrc/x64/<Config>/Tests/WeaponTest.exe` | `Game/WeaponLogic.cpp` | yes |
+| `ConfigTest` | `oldsrc/x64/<Config>/Tests/ConfigTest.exe` | `Game/Config.cpp`, `GameConfig.cpp`, `MonsterClasses.cpp`, `AiRelations.cpp`, `WeaponLogic.cpp` | yes |
+| `AiTest` | `oldsrc/x64/<Config>/Tests/AiTest.exe` | `Game/Ai*.cpp` (all but `Ai.cpp`), `BspGS.cpp`, `Collision.cpp` | yes |
 
-`<Config>` is `Debug` or `Release`. The four projects that set
+`<Config>` is `Debug` or `Release`. The eight projects that set
 `<OutDir>$(SolutionDir)$(Platform)\$(Configuration)\Tests\</OutDir>` stay out of the folder the
 engine runs from. `BspParseTest` and `MdlParseTest` do not set `OutDir`, so they land next to
 `Launcher.exe`.
@@ -62,6 +70,7 @@ engine runs from. `BspParseTest` and `MdlParseTest` do not set `OutDir`, so they
 | `MovementTest` | all checks passed | a check failed, or the map could not be loaded | - |
 | `BspParseTest` | all checks passed | a check failed, or the map did not parse | missing arguments, or a file could not be read |
 | `MdlParseTest` | all checks passed | at least one failed | an input file is missing |
+| `CombatTest`, `WeaponTest`, `AiTest` | all checks passed | at least one failed | - |
 
 ### ParserFuzz
 
@@ -147,6 +156,9 @@ Test functions, in the order `main` calls them:
 | `TestIdleChoice` | the idle is picked among `ACT_IDLE` sequences by weight (4000 seeds), the same one for the same entity on every load, the fallbacks (a sequence named like idle, else 0), sequence durations, a non-looping idle picked again when it ends, a looping idle that may fidget at the end of a pass and goes on without a restart otherwise, a fidget always followed by the heaviest idle, a `body` of -1 picking a head, Luther's skin, a corpse's `pose`, the sitting scientist's five poses, a missing model keeping the entity |
 | `TestDropToFloor` | a monster dropping onto a brush below and onto the floor, a swimming monster staying, an item dropping, entities with nothing below or stuck in a solid staying, a monster half a unit into the floor lifted onto it, an item not lifted |
 | `TestScriptedSequence` | a use plays `m_iszPlay` (any case) for its length, then the monster idles again and the script fires its target and goes; a repeatable script found by classname within the radius, with `m_iszIdle` until used; a missing sequence ends at once; a script finding a monster that spawned later; a repeatable script whose monster was removed mid-action playing again |
+| `TestScriptMachine` | the script state machine ([scripted-sequences.md](scripted-sequences.md)) on a made-up actor that only logs what it is asked: walk, run, instant, in place and turn up to the action, the walk failing, refused or timing out, repeat 3, repeat 0 until used again, damage with and without flag 32, the actor removed, dead, dead with flag 256, leave corpse, no actor yet, wait till seen, an idle held until the first use, start by itself, a missing action, a use from the begin target |
+| `TestScriptEntities` | the script entities on class-defaults monsters: walking to a mark (the walk cycle, arrival on the place and angle, the action, the begin and end targets, the idles after), running faster, instant, turn, no script movement, `m_iszMoveTarget` an `info_node`, targeting by class with `*` and a radius (nearest living free monster, one a script holds skipped, a waiting script taking a freed one), two passes and a loop ended by a use, the monster removed or dead mid-walk (cancel target), continue on death, a wall in the way (given up), a walk with collision staying on the floor, leave corpse, start on spawn, `trigger_auto` through a relay |
+| `TestScriptHelpers` | `trigger_auto` (once, use type, remove), `monstermaker` (total, limit of living children, child keys and name, target per monster, cyclic, toggled on and off, a spot inside a wall, flag 16), `scripted_sentence` (sample, volume, target after the duration, refire lock, waiting for a busy speaker, interrupt, fire once, no speaker) |
 
 Entities run at a fixed tick of 1/60 s (`kTick`). The class `test_recorder` records the
 order in which uses arrive. The last line is `EntityTest: all checks passed` or
@@ -245,6 +257,83 @@ folder.
 
 The last line is `<n> checks, <n> failures`.
 
+### CombatTest
+
+Hit box traces, damage, model events and surface materials, from the engine's own sources
+(`CombatTest <folder with models/>`, the output of `make_test_mdl.py`).
+
+- Hit boxes of `oldsrc_target.mdl` posed standing: a ray along X at the height of each part meets the head,
+  chest, stomach, both arms and both legs (groups 1 to 7) with the expected distance, from above and behind;
+  misses (above, beside, short, going away, between the legs); a ray starting inside a box; NaN and infinite
+  rays; the hit normal and point.
+- The same model turned 180 and 90 degrees and moved, so the arms swap sides and the boxes follow the origin;
+  posed in the `death` sequence, so the head is no longer at 66 units, the fallen figure is met along X, and
+  halfway through the fall the head has left its place.
+- `Hitbox_TraceBox` (the fallback box): hit, miss, start inside, from the other side, parallel outside a slab.
+- `Damage_Apply`: partial damage, bad amounts (0, negative, NaN, infinite), death once, overkill, exact kill, an
+  entity that cannot be hurt or is removed, handlers that remove the entity, handlers dropped on reload.
+  Knockback: moves a walker, not a mover or an entity with `MOVETYPE_NONE`, goes to a hook when one is set, no
+  push for 0 knockback, bad direction or a dead entity.
+- `StudioEventsBetweenGS`: new sequence, frame 0, two events on one frame, both ends, a non-looping sequence going back,
+  a loop wrapping; the real events and the `muzzle` attachment of `v_9mmhandgun.mdl`.
+- `SurfaceMaterial_FromTextureName`: first letters, prefixes, case, water, sky, empty and null names.
+
+### WeaponTest
+
+The weapon state machine and settings, from `Game/WeaponLogic.cpp`: draw time blocks attacks, the held button fires
+the moment the draw ends, primary and secondary intervals, the primary beating the secondary, empty click, the
+reload that follows it, manual reload (full clip, partial, small reserve, reload beating attack), holster cancelling
+a reload, ammo pickup limits, the crowbar never running dry, the settings table, and a 20000 step random session
+that checks the clip and reserve limits and that rounds are neither created nor lost.
+
+### ConfigTest
+
+```
+ConfigTest [config folder]
+ConfigTest --write-defaults <folder>
+```
+
+The config parser and key tables ([config.md](config.md)), from the game's own sources: the line parser (comments,
+quotes, CRLF, byte order mark, too long lines, control characters, the flood limit), typed fields and their ranges,
+overriding values in each of the four files, bad keys and blocks with their messages, the reload rule (defaults first,
+so a removed line restores the default), and a fuzz run of 6000 random or damaged texts from a fixed seed that checks no
+field leaves its range. With a folder, it also checks that the shipped files load with no rejected line, equal the
+compiled-in defaults and are exactly what `--write-defaults` writes, and uses them as fuzz seeds.
+
+### AiTest
+
+```
+AiTest [test_ai.bsp [test_box.bsp]]
+```
+
+The monster AI of [monsters.md](monsters.md), from `Game/Ai*.cpp`, on worlds made of boxes (a test world
+implements the `AiWorld` interface with box sweeps). Checks: the relationship table (precedence, wildcards, replacing,
+full table, grudges, the default table, the text parser); the view cone, sight lines and a low barrier; noises, hearing
+through walls, the ring of events and enemy memory; the brain (alert, combat with the reaction time, expiry timers,
+flee, scripted and dead, the score of each intent and the bonus of the current one); picking animations by name and by
+hit group; building the walking graph (floors, edges both ways, cell size growth, liquid), path queries (a wall with a
+gap, a sealed room, steps, ledges, drops, a search budget too small) and 25 random rooms; the mover (turning, speed
+limit, steps, gravity, a ledge it cannot climb, stuck detection, steering round another monster); the people of the second
+step (animation patterns for reload and leap, follow and cover scoring, the class numbers, the relations of the guard, the
+speech table and its cooldowns, the use toggle and the choice of person to use, the leap arc, the cover search and the guard's
+pistol rules). With a map argument
+it also builds the graph on `test_ai.bsp`'s real clip hulls (from `make_test_bsp.py --ai-map test_ai`), finds the way
+round its wall and walks it; a second map argument (`test_box.bsp`) checks the course's stairs, ledge and beam.
+
+A scripted run of the people (`make_test_bsp.py --people-map test_people`, models from `make_test_mdl.py`): `Launcher.exe
++map test_people +exec <script>.cfg` runs a script that creates a guard, a headcrab and a zombie with `ent_create`, uses the guard (`+use`), and shows
+the guard shooting a headcrab, a headcrab leaping at the player and a zombie clawing, with `ai_debug_log 1`.
+
+A scripted run of a script (`make_test_bsp.py --people-map test_people`, `make_test_mdl.py` for the guard's `hop` sequence): `Launcher.exe
++map test_people +exec sc_play.cfg -nosound` creates a `monster_barney`, a `scripted_sequence` with `m_fMoveTo 1` and `m_iszPlay hop`
+(its begin and end targets show a sprite each), a `trigger_relay` and then a `trigger_auto` that fires the relay: the
+guard walks along its path (`ai_debug_paths 1`) to the mark, turns to its angle, hops, and the end sprite appears. The script is `tools/sc_play.cfg`; copy it to
+the game folder (`valve/`) first.
+
+A scripted run of the AI map: `Launcher.exe +map test_ai +exec ai_play.cfg` with a script that enables `ai_debug_log`,
+fires the pistol (a noise), waits and takes screenshots shows the monster hearing the shot, walking round the wall
+through the gap, seeing the player and attacking.
+
 ## AddressSanitizer
 
 `ParserFuzz`, `SoundTest` and `EntityTest` set `<EnableASAN>true</EnableASAN>` in `Debug|x64`
@@ -323,6 +412,8 @@ Default folder: `tools/out`. It writes:
 | `--wall-class NAME` | `func_door` | classname of the first wall; only a `func_door` gets the door's keys |
 | `--wall-angles "P Y R"` | not written | `angles` of the first wall; it has no origin brush, so it turns about the map origin |
 | `--name NAME` | `test_box` | file name of the map and manifest, without extension |
+| `--people-map NAME4` | not written | also write `NAME4.bsp`: the same room without the wall, with the player, a pistol and lights only; the monsters are created by the console script. |
+| `--ai-map NAME3` | not written | also write `NAME3.bsp`: the room with a full height wall (x 140 to 172, y -128 to 32) leaving a gap at the north end, every slab seeing every other, and only the player, a pistol, two lights and a `monster_aitest` at 380 -70 0 behind the wall. Used by `AiTest` and the AI play test. |
 | `--second-map NAME2` | not written | also write `NAME2.bsp` (the same room with other entities) and link both maps with an `info_landmark` + `trigger_changelevel` pair each, to walk from one to the other and back (see `LANDMARK_NAME` in the script) |
 
 The tests use the default map, `--second-map test_box2` for `MovementTest`'s level change
@@ -352,6 +443,21 @@ embedded textures:
   and back), `walk` (`ACT_WALK`) and `wave` (no activity, not looping, the right arm waves; the
   test map's `scripted_sequence` plays it).
 - `w_crowbar.mdl`: a red bar lying on the floor, one sequence.
+
+The combat models (see [weapons.md](weapons.md#test-assets)) are written to `models/` too:
+
+- `oldsrc_target.mdl`: a 72-unit figure of boxes with one hit box per hit group (head 1 to right leg 7),
+  `idle` and a `death` sequence that tips it over.
+- `v_crowbar.mdl`, `v_9mmhandgun.mdl`: first person models with `idle`, `draw`, `holster`, `attack`,
+  `attack2` and `reload`. The pistol has a `muzzle` attachment and events: `5001` (flash) and `5004` (sound
+  `weapons/pl_gun3.wav`) at frame 0 of the attacks, clip sounds in `reload`.
+- `w_9mmhandgun.mdl`, `w_9mmclip.mdl`: the pickups' world models.
+- `oldsrc_npc.mdl`: the AI test creature, the target's boxes and hit groups with sequences `idle`, `walk`, `run`, `attack`,
+  `flinch`, `die_simple` and `die_headshot` (looping idle, walk and run), picked by name ([monsters.md](monsters.md)).
+
+`make_test_assets.py` also writes made-up weapon, item and impact sounds under `sound/weapons`, `sound/items`
+and `sound/impact` (one per surface material). `make_test_bsp.py` adds a `game_target`, a
+`weapon_9mmhandgun` and an `ammo_9mmclip` to the end of the entity list of `test_box`.
 
 ### oldsrc_test.fgd
 

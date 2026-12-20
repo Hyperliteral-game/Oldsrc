@@ -1,5 +1,6 @@
 #include "GameModule.h"
 #include "Cvar.h"
+#include "DebugPanel.h"
 #include "Entity.h"
 #include "Log.h"
 #include "Render2D.h"
@@ -314,6 +315,7 @@ namespace
 		}
 		g_game.shutdown();
 		Cvar_ClearGameCallbacks();
+		DebugPanel_GameUnloading();
 		Entity_GameUnloading();
 		if (const u32 leaked = Render2D_FreeAll())
 		{
