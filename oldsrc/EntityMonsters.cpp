@@ -131,7 +131,7 @@ namespace
 			pick = 0;
 		std::string name = names[static_cast<size_t>(pick)];
 		// "name+N": the sitting scientist takes one of the five sit sequences that follow each
-		// other in its model (CSittingScientist: m_baseSequence + RANDOM_LONG(0, 4))
+		// other in its model (which one is picked at random)
 		int following = 0;
 		const size_t plus = name.find('+');
 		if (plus != std::string::npos)

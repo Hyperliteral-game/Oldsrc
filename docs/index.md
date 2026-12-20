@@ -27,6 +27,7 @@ These pages describe the code as it is. The [README](../README.md) is the short 
 | [scripted-sequences.md](scripted-sequences.md) | `scripted_sequence`, `aiscripted_sequence`, `scripted_sentence`, `trigger_auto`, `monstermaker`: keys, flags, the state machine, how monsters are taken over. |
 | [config.md](config.md) | The four `config/*.cfg` files: format, bad lines, `reload_config`, automatic reload, the code. |
 | [debug-panel.md](debug-panel.md) | The ImGui debug panel: entity list, senses, value sliders, god, notarget, hit boxes. |
+| [clean-room.md](clean-room.md) | The rules the combat, weapon and monster code was written under, the sources used, how the design differs. |
 | [game-api.md](game-api.md) | `shared/api.h`: game exports, version handshake, every EngineAPI function, hot reload, a minimal Game.dll. |
 | [testing.md](testing.md) | Console test programs, AddressSanitizer, asset generators in `tools/`, scripted engine runs. |
 

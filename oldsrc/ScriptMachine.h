@@ -104,9 +104,9 @@ public:
 class ScriptMachine
 {
 public:
-	void Configure(const ScriptSettings& settings) { m_settings = settings; }
-	const ScriptSettings& Settings() const { return m_settings; }
-	ScriptState State() const { return m_state; }
+	void Configure(const ScriptSettings& newConfig) { config = newConfig; }
+	const ScriptSettings& Settings() const { return config; }
+	ScriptState State() const { return state; }
 	// The script was created: an idle holds the actor from startAt, a script that starts by itself begins then
 	void Arm(double startAt, bool startByItself);
 	// The script was used
@@ -115,9 +115,9 @@ public:
 	void Update(double now, ScriptActorPort& port);
 	// When Update is wanted next, 0 for never
 	double NextThink(double now) const;
-	bool Finished() const { return m_state == ScriptState::Finished; }
+	bool Finished() const { return state == ScriptState::Finished; }
 	// For the debug display and the tests
-	int PassesPlayed() const { return m_passes; }
+	int PassesPlayed() const { return passes; }
 
 private:
 	void TryStart(double now, ScriptActorPort& port);
@@ -131,10 +131,10 @@ private:
 	// Looks at the actor of a running script; true when that ended the script
 	bool CheckActor(double now, ScriptActorPort& port);
 
-	ScriptSettings m_settings;
-	ScriptState m_state = ScriptState::Dormant;
-	double m_nextLook = 0.0;   // Seeking, Pending
-	double m_deadline = 0.0;   // Moving, Turning
-	double m_passEnd = 0.0;    // Playing
-	int m_passes = 0;
+	ScriptSettings config;
+	ScriptState state = ScriptState::Dormant;
+	double nextLook = 0.0;   // Seeking, Pending
+	double deadline = 0.0;   // Moving, Turning
+	double passEnd = 0.0;    // Playing
+	int passes = 0;
 };
