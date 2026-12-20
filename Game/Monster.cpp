@@ -991,6 +991,20 @@ namespace
 
 	void MonsterThink(EntityHandle self);
 
+	// A script that was removed while it held a monster (killtarget, a level reset of its own) never lets
+	// go: without this the monster would stay under its brain-off state for good
+	void FreeFromRemovedScript(MonsterInstance& m)
+	{
+		const bool hurt = m.script.hurt;
+		m.script = ScriptHold();
+		Mover_ClearPath(m.mover);
+		m.hasPathGoal = false;
+		m.scripted = false;
+		m.activityValid = false;
+		m.nextBrainTick = 0.0;
+		m.damaged = hurt;
+	}
+
 	void ScheduleThink(MonsterInstance& m, double now)
 	{
 		api->SetEntityThink_a(m.handle, MonsterThink, now + (m.dead ? 0.1 : kThinkInterval));
@@ -1024,6 +1038,9 @@ namespace
 				ScheduleThink(*m, now);
 			return;
 		}
+
+		if (m->scripted && m->script.owner != INVALID_HANDLE && !api->IsEntityValid_a(m->script.owner))
+			FreeFromRemovedScript(*m);
 
 		if (now >= m->nextBrainTick && Ai_ThinkEnabled() && !m->scripted)
 		{

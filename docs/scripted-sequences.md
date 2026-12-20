@@ -90,6 +90,10 @@ tenth of a second (playing):
 | What it sees | Result |
 | --- | --- |
 | The monster was removed | Cancel (nothing to release). |
+
+The other way round, a script entity that is removed while it holds a monster (a `killtarget`) does not
+release it. A monster of `game.dll` notices at its next think that the entity holding it is gone and goes
+back to its own behaviour.
 | The monster died | Cancel, or the end with flag 256. |
 | The monster was hurt | Cancel and release, unless flag 32. |
 | The walk failed or timed out | Cancel and release. |
