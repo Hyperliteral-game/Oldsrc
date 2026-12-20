@@ -458,13 +458,14 @@ struct ViewInfo
     u32 onGround;            // 1 while the player stands on something
 };
 
-// Buttons the player holds, from the console commands +attack, +attack2 and +reload (bound to
-// the left and right mouse buttons and R when the player has not bound them)
+// Buttons the player holds, from the console commands +attack, +attack2, +reload and +use (bound to
+// the left and right mouse buttons, R and E when the player has not bound them)
 enum InputButtons : u32
 {
     INPUT_ATTACK = 1u << 0,
     INPUT_ATTACK2 = 1u << 1,
     INPUT_RELOAD = 1u << 2,
+    INPUT_USE = 1u << 3,
 };
 
 // An event of the sequence a model instance played, written into the model by its author

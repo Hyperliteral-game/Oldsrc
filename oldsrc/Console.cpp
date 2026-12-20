@@ -556,12 +556,12 @@ void Console::RunStartupConfigs()
 		}
 	}
 
-	// The weapon keys: fire on the left mouse button, secondary fire on the right, reload on R,
+	// The weapon keys: fire on the left mouse button, secondary fire on the right, reload on R, use on E,
 	// weapon slots on the number keys. Each default only goes in when nothing is bound to its
 	// command yet and its key is free, so a player's own choices stay.
 	static const char* const kWeaponDefaults[][2] =
 	{
-		{ "mouse1", "+attack" }, { "mouse2", "+attack2" }, { "r", "+reload" },
+		{ "mouse1", "+attack" }, { "mouse2", "+attack2" }, { "r", "+reload" }, { "e", "+use" },
 		{ "1", "slot1" }, { "2", "slot2" }, { "3", "slot3" }, { "4", "slot4" }, { "5", "slot5" }, { "q", "lastinv" },
 	};
 	for (const auto& [keyName, command] : kWeaponDefaults)

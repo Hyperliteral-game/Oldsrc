@@ -22,6 +22,7 @@ namespace
 		{ "attack", INPUT_ATTACK, "firing the weapon", 0 },
 		{ "attack2", INPUT_ATTACK2, "the weapon's secondary fire", 0 },
 		{ "reload", INPUT_RELOAD, "reloading", 0 },
+		{ "use", INPUT_USE, "using the person or thing in front of you", 0 },
 	};
 
 	i32 g_pendingSelect = 0;
