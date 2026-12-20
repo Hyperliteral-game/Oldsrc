@@ -86,6 +86,13 @@ and down onto the floor, with drops up to 64 units. The map's bounds come from t
 `maxs` keys of the world entity. The graph covers the world model only: doors and other brush
 entities are not part of it.
 
+The graph, and the monsters' list, belong to one map. `Game_LevelChanged` runs after the new map's
+entities spawned, so the monsters of the new map are already in the list and only the ones of the old
+map (their handles are stale) are dropped. A `map` command tells the game nothing, so the game also
+compares the world entity's handle each tick: a new one means a new map and the graph is scanned
+again. The noise bus is kept across maps because monsters hold the number of the last noise they
+heard.
+
 `NavQuery::FindPath` is A* over the graph (budget 40000 expansions), then the path is
 straightened: from each point it jumps to the furthest of the next 12 nodes that can be walked to
 in a line with a little room (6 units) to spare, so a path does not hug corners. A goal in the air

@@ -27,6 +27,8 @@ namespace
 	bool g_navDirty = true;
 	bool g_navFailed = false;
 	EntityHandle g_player = INVALID_HANDLE;
+	// The world entity of the map the graph and the noise bus belong to; a new map makes a new one
+	EntityHandle g_mapWorld = INVALID_HANDLE;
 	bool g_playerDead = false;
 	double g_now = 0.0;
 	double g_nextFootstep = 0.0;
@@ -107,6 +109,28 @@ namespace
 
 	void CvarNoop(const char*, const char*, void*) {}
 
+	// What was learned about a map is only true for that map. A level change tells the game, but the
+	// map console command loads a map without a word, so the world entity's handle (made again with
+	// every map) is what tells them apart.
+	void ForgetMapState()
+	{
+		// The noise bus is kept: it numbers noises for good, and a monster that spawned with the new
+		// map already holds the number of the last one it did not hear
+		g_grid.Clear();
+		g_navDirty = true;
+		g_navFailed = false;
+		g_nextFootstep = 0.0;
+	}
+
+	void NoteMap()
+	{
+		const EntityHandle world = api->GetEntityByIndex_a(kWorldIndex);
+		if (world == g_mapWorld)
+			return;
+		g_mapWorld = world;
+		ForgetMapState();
+	}
+
 	// ---- Debug drawing of the walking graph near the player ----
 
 	void DrawNavNearPlayer()
@@ -180,6 +204,7 @@ void Ai_DebugLine(Vec3f from, Vec3f to, float r, float g, float b)
 
 const NavGrid* Ai_Nav()
 {
+	NoteMap();
 	if (g_navDirty)
 	{
 		g_navDirty = false;
@@ -240,14 +265,13 @@ void Ai_Shutdown()
 
 void Ai_LevelChanged()
 {
-	Monster_Clear();
-	g_bus.Clear();
-	g_grid.Clear();
-	g_navDirty = true;
-	g_navFailed = false;
+	// The new map's monsters have spawned by now, so they are not cleared: only the ones of the old map,
+	// whose handles are stale, go
+	Monster_Purge();
+	g_mapWorld = api->GetEntityByIndex_a(kWorldIndex);
+	ForgetMapState();
 	g_player = INVALID_HANDLE;
 	g_playerDead = false;
-	g_nextFootstep = 0.0;
 }
 
 void Ai_EmitSound(SoundKind kind, Vec3f origin, float radius, EntityHandle source)
@@ -273,6 +297,7 @@ void Ai_Update(float)
 	if (!g_ready)
 		return;
 	g_now = api->GetEntityTime_a();
+	NoteMap();
 	g_player = api->GetEntityByIndex_a(kPlayerIndex);
 	g_playerDead = false;
 	if (g_player != INVALID_HANDLE)
