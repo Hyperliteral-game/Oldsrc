@@ -786,6 +786,93 @@ def build_class_default_models():
     }
 
 
+# The people and creatures of the monster play test (models/barney.mdl, zombie.mdl, headcrab.mdl). They
+# use the combat target's boxes and hit groups (the AI shoots at hit boxes), in their own colours, and
+# the animations the AI picks by name. Everything in them is made up.
+def tip_over(frames, axis, sign):
+    return [int(round(sign * k / (frames - 1) * (math.pi / 2) / ACTOR_ROT_SCALE)) for k in range(frames)]
+
+
+def bob(frames, height, cycles, turn_channel, turn):
+    return {0: {2: [int(round(height * math.sin(2 * math.pi * cycles * k / (frames - 1)))) for k in range(frames)],
+                turn_channel: [turn] * frames}}
+
+
+GUARD_TEXTURES = [
+    solid_texture("head.bmp", 16, 16, (225, 185, 150), (195, 150, 115)),
+    solid_texture("chest.bmp", 16, 16, (40, 70, 150), (25, 50, 115)),
+    solid_texture("stomach.bmp", 16, 16, (40, 70, 150), (25, 50, 115)),
+    solid_texture("leftarm.bmp", 16, 16, (50, 80, 160), (30, 55, 120)),
+    solid_texture("rightarm.bmp", 16, 16, (50, 80, 160), (30, 55, 120)),
+    solid_texture("leftleg.bmp", 16, 16, (30, 40, 80), (20, 28, 60)),
+    solid_texture("rightleg.bmp", 16, 16, (30, 40, 80), (20, 28, 60)),
+    solid_texture("pistol.bmp", 16, 16, (50, 50, 55), (30, 30, 35)),
+]
+# Body parts: the figure, and "weapon" with the pistol away (a holster on the hip) or in the right hand
+GUARD_PIECES = list(TARGET_PIECES) + [
+    (1, 0, 0, (-3, 9, 28), (3, 13, 38), 7),      # the holster
+    (1, 1, 0, (4, -15, 50), (20, -11, 56), 7),   # the pistol, held out in front
+]
+GUARD_GROUPS = TARGET_GROUPS + [0, 0]
+GUARD_BODY_PARTS = [("body", ["body"]), ("weapon", ["holstered", "drawn"])]
+GUARD_SEQUENCES = [
+    ("idle", 8.0, True, 0, 1, 13, {0: {5: wave(13, 0.05)}}),
+    ("walk", 10.0, True, 0, 1, 9, bob(9, 1.5, 2, 4, 150)),
+    ("run", 14.0, True, 0, 1, 9, bob(9, 2.5, 2, 4, 320)),
+    ("shoot_gun", 20.0, False, 0, 1, 6, {0: {4: [0, -250, -300, -150, -50, 0]}}),
+    ("reload", 8.0, False, 0, 1, 12, {0: {4: [0, 100, 200, 300, 300, 300, 300, 300, 250, 150, 50, 0]}}),
+    ("flinch", 12.0, False, 0, 1, 6, {0: {4: [0, -180, -300, -220, -90, 0]}}),
+    ("die_simple", 12.0, False, 0, 1, 12, {0: {4: tip_over(12, 4, -1)}}),
+    ("die_headshot", 12.0, False, 0, 1, 12, {0: {3: tip_over(12, 3, 1)}}),
+]
+
+ZOMBIE_TEXTURES = NPC_TEXTURES
+ZOMBIE_SEQUENCES = [
+    ("idle", 8.0, True, 0, 1, 13, {0: {5: wave(13, 0.12)}}),
+    ("walk", 8.0, True, 0, 1, 9, bob(9, 1.0, 2, 4, 120)),
+    ("run", 10.0, True, 0, 1, 9, bob(9, 1.5, 2, 4, 200)),
+    ("attack_left", 14.0, False, 0, 1, 10, {0: {4: [0, 100, 250, 400, 450, 300, 150, 80, 30, 0], 5: [0, 100, 250, 350, 400, 300, 150, 80, 30, 0]}}),
+    ("attack_right", 14.0, False, 0, 1, 10, {0: {4: [0, 100, 250, 400, 450, 300, 150, 80, 30, 0], 5: [0, -100, -250, -350, -400, -300, -150, -80, -30, 0]}}),
+    ("flinch", 12.0, False, 0, 1, 6, {0: {4: [0, -180, -300, -220, -90, 0]}}),
+    ("die_simple", 12.0, False, 0, 1, 12, {0: {4: tip_over(12, 4, -1)}}),
+    ("die_headshot", 12.0, False, 0, 1, 12, {0: {3: tip_over(12, 3, 1)}}),
+]
+
+# A headcrab: a low body and four legs, 24 units tall (the class's box is 24 x 24 x 24)
+CRAB_BONES = TARGET_BONES
+CRAB_PIECES = [
+    (0, 0, 0, (-8, -8, 6), (8, 8, 20), 0),      # body
+    (0, 0, 0, (-10, -10, 0), (-5, -5, 8), 1),   # legs
+    (0, 0, 0, (5, -10, 0), (10, -5, 8), 1),
+    (0, 0, 0, (-10, 5, 0), (-5, 10, 8), 1),
+    (0, 0, 0, (5, 5, 0), (10, 10, 8), 1),
+]
+CRAB_GROUPS = [GROUP_CHEST] * len(CRAB_PIECES)
+CRAB_TEXTURES = [
+    solid_texture("shell.bmp", 16, 16, (215, 165, 120), (180, 125, 85)),
+    solid_texture("legs.bmp", 16, 16, (185, 140, 100), (150, 105, 70)),
+]
+CRAB_SEQUENCES = [
+    ("idle", 8.0, True, 0, 1, 9, {0: {2: [int(round(0.8 * math.sin(2 * math.pi * k / 8))) for k in range(9)]}}),
+    ("walk", 10.0, True, 0, 1, 9, bob(9, 1.0, 2, 4, 0)),
+    ("run", 16.0, True, 0, 1, 9, bob(9, 1.5, 3, 4, 0)),
+    ("jump_attack", 14.0, False, 0, 1, 14, {0: {2: [0, 2, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0], 4: [0, 120, 200, 200, 120, 60, 0, 0, 0, 0, 0, 0, 0, 0]}}),
+    ("die_simple", 12.0, False, 0, 1, 8, {0: {3: [int(round(k / 7.0 * math.pi / ACTOR_ROT_SCALE)) for k in range(8)]}}),
+]
+
+
+def build_creature_models():
+    """{file name: bytes} for the guard, the zombie and the headcrab of the monster play test."""
+    return {
+        "barney.mdl": build_single_file_model("barney.mdl", TARGET_BONES, GUARD_PIECES, GUARD_BODY_PARTS, GUARD_TEXTURES,
+                                              GUARD_SEQUENCES, ((-16, -16, 0), (16, 16, 72)), groups=GUARD_GROUPS),
+        "zombie.mdl": build_single_file_model("zombie.mdl", TARGET_BONES, TARGET_PIECES, [("body", ["body"])], ZOMBIE_TEXTURES,
+                                              ZOMBIE_SEQUENCES, ((-16, -16, 0), (16, 16, 72)), groups=TARGET_GROUPS),
+        "headcrab.mdl": build_single_file_model("headcrab.mdl", CRAB_BONES, CRAB_PIECES, [("body", ["body"])], CRAB_TEXTURES,
+                                                CRAB_SEQUENCES, ((-12, -12, 0), (12, 12, 24)), groups=CRAB_GROUPS),
+    }
+
+
 def write_files(out_dir, files):
     os.makedirs(out_dir, exist_ok=True)
     for file_name, data in files.items():
@@ -800,8 +887,9 @@ def write_show_model(out_dir):
 
 
 def write_class_default_models(out_dir):
-    """Writes models/scientist.mdl and models/w_crowbar.mdl into <out_dir>/models."""
+    """Writes models/scientist.mdl and models/w_crowbar.mdl, and the creatures, into <out_dir>/models."""
     write_files(os.path.join(out_dir, "models"), build_class_default_models())
+    write_files(os.path.join(out_dir, "models"), build_creature_models())
 
 
 def write_combat_models(out_dir):

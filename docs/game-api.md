@@ -465,7 +465,7 @@ Damage, bullet traces against hit boxes, the view model, effects and input. How 
 | `DamageEntity_a` | `f32 (EntityHandle, const DamageInfo*)` | Takes `amount` of health, pushes along `direction * knockback`, runs the handlers. Returns the damage taken, 0 for something that cannot be hurt, is dead or is given a bad amount. |
 | `TraceBullet_a` | `bool (Vec3f start, Vec3f end, EntityHandle ignore, BulletTraceInfo*)` | A ray through the map and the entities' hit boxes (boxes for entities without them). Fills the hit entity, hit box, hit group and `SurfaceMaterial`. True when something was hit. |
 | `GetView_a` | `bool (ViewInfo*)` | Eye, angles, forward/right/up, the player's velocity and ground state. False without a map. |
-| `GetInputButtons_a` | `u32 ()` | `INPUT_ATTACK`, `INPUT_ATTACK2`, `INPUT_RELOAD` bits held now. |
+| `GetInputButtons_a` | `u32 ()` | `INPUT_ATTACK`, `INPUT_ATTACK2`, `INPUT_RELOAD`, `INPUT_USE` bits held now. |
 | `TakeWeaponSelect_a` | `i32 ()` | The slot asked for with `slotN` (1 and up), -1 for `lastinv`, 0 for nothing. Each request is returned once. |
 | `PollModelEvents_a` | `u32 (ModelInstanceHandle, ModelEvent*, u32 max)` | Events of the instance's sequence passed since the last call. |
 | `SetModelInstanceViewModel_a` | `void (ModelInstanceHandle, bool enabled, f32 fov, const f32* offset3)` | Draws the instance as the player's view model, at the eye plus `offset3` (forward, right, up) with its own field of view, after the world with a cleared depth buffer. |

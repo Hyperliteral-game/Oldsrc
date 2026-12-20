@@ -14,6 +14,10 @@ query), so it is tested without the engine (`Tests/AiTest`, see [testing.md](tes
 | `AiNav.h`/`.cpp` | The walking graph built from the clip hulls, and path queries on it. |
 | `AiMover.h`/`.cpp` | Walking along a path: turning, steps, gravity, steering round other monsters. |
 | `AiSequences.h`/`.cpp` | Choosing an animation by name pattern. |
+| `AiCover.h`/`.cpp` | Finding a place hidden from an enemy, checked against the walking graph. |
+| `AiSpeech.h`/`.cpp` | Which spoken line fits a situation, with cooldowns. |
+| `AiFollow.h`/`.cpp` | Following whoever used a person, and picking the person in front of the player. |
+| `MonsterClasses.h`/`.cpp` | The numbers of the five classes (health, speeds, attacks, speech lines). Plain data. |
 | `Monster.h`/`.cpp` | A monster as a game entity: spawning, thinking, attacking, damage, flinching, dying, corpses, debug drawing. |
 | `Ai.h`/`.cpp` | The manager: cvars, the engine adapter, the shared noise bus and graph, the class table. |
 
@@ -56,7 +60,7 @@ the next step reads them from a config file.
 ## Brain
 
 Moods: `idle`, `alert`, `combat`, `scripted`, `dead`. Intents: `stand`, `investigate`, `chase`,
-`attack`, `flee`, `script`.
+`attack`, `flee`, `script`, `follow`, `cover`.
 
 - Combat starts when an enemy has been in sight for `reactionSeconds`, or at once when the monster is
   hurt. It lasts `combatSeconds` after the last sight or hit, then it is alert for `alertSeconds`,
@@ -64,7 +68,9 @@ Moods: `idle`, `alert`, `combat`, `scripted`, `dead`. Intents: `stand`, `investi
 - Each decision scores the intents and takes the best: flee (above everything, when health is under
   `fleeBelowHealth` and an enemy is known), attack (in range and in sight, in combat), chase
   (the enemy in sight, or the remembered place with a score that fades as the memory ages),
-  investigate (a heard noise, not in a fight), stand. `aggression` raises the attack and chase scores.
+  investigate (a heard noise, not in a fight), cover (health under `coverBelowHealth`, an enemy known and
+  a hidden place available), follow (a leader is set and farther than `followNear`; it stops following
+  being the best again at `followFar`), stand. A class with `fleeOnSight` flees as soon as it sees an enemy. `aggression` raises the attack and chase scores.
   The current intent gets a small bonus (`switchBonus`) while it still scores, so close scores do
   not make it flip back and forth.
 - Scripted monsters ignore their senses (`Ai_SetScripted`), and dead ones do nothing.
@@ -121,6 +127,42 @@ used by the tests. The relation classes of this game: `player`, `guard` and `sci
 the player who turn hostile when attacked), `zombie` and `headcrab` (enemies of everything but
 their own kind) and `aitest`.
 
+## The five classes
+
+All five are game classes (`Ai_RegisterMonsterClasses`). The model and the box come from the engine's
+class table (`GetEntityClassDefaults_a`), so a map that leaves out the `model` key gets them as before;
+the game adds only what the engine does not know (health, speeds, attacks, speech).
+
+| Class | Health | Behaviour |
+| --- | --- | --- |
+| `monster_aitest` | 40 | The test creature of the AI tests: close melee. |
+| `monster_headcrab` | 10 | Leaps at its enemy from up to 280 units (a ballistic arc at 380 units/s, 10 damage on landing within reach, 1.6 s between leaps). Dies on any real damage. |
+| `monster_zombie` | 150 | Slow (walk 40, run 60). Claws for 20 damage at 64 units, every 1.3 s, alternating the left and right swipes when the model has both. Does not flinch under 40 damage. |
+| `monster_barney` | 60 | Armed guard. Draws and fires a pistol with the same state machine as the player's (`WeaponLogic`), 12 damage a shot, no friendly fire. Friendly to the player; fights headcrabs and zombies; fights the player only after the player hurt it, unless the map gives `hostile 1`. Takes cover under 30% health. Follows when used and waits when used again. |
+| `monster_scientist` | 40 | Unarmed. Flees as soon as it sees an enemy, towards a hidden place that is far from it. Follows when used and waits when used again. Screams when hurt. |
+
+Notes:
+
+- **Leap.** `Leap_Velocity` solves the arc for a target at a given distance and speed, then the monster
+  flies on its own physics (gravity, box trace against the world) until it lands on a floor (normal
+  z of at least 0.7), hits a wall, or 2 s pass. The blow lands once, on the first tick it is within
+  reach of the enemy.
+- **Cover.** `Cover_Find` tries a ring of places, rejects those the enemy can see (line trace from the enemy's eye
+  to the head height), and then checks the places with a path on the graph. It runs at most every 0.5 s,
+  and after a failed search not again for 2 s.
+- **Speech.** Lines are looked up by situation (`follow`, `wait`, `alert`, `attack`, `cover`, `reload`, `hurt`,
+  `scream`, `death`, `idle`); each has a cooldown, and nothing speaks twice within 1.2 s. The death line ignores
+  the gates. The sample names (`barney/ba_*.wav`, `scientist/sci_*.wav`) are plausible names only: a missing
+  file is remembered and skipped, and the engine logs one warning for it.
+- **Use.** The `use` button (`+use`, bound to `E`) picks the person in front of the player (within 96 units,
+  a 60 degree cone, a clear line) and calls the engine's use path. `canBeUsed` classes toggle between
+  following and waiting. A follower keeps between `followNear` and `followFar` units from the player.
+- **Hostile guards.** The map key `hostile 1` gives the guard the relation class `guard_hostile`, which is
+  an enemy of the player and of every other class but itself.
+- **Scripted sequences.** The engine's `scripted_sequence` drives only the engine's own monster classes. Since these
+  four names are now game classes, a script cannot move them yet; the game's scripted mood (`Ai_SetScripted`)
+  is there for it.
+
 ## Console variables
 
 | Cvar | Default | Description |
@@ -139,10 +181,10 @@ The debug drawing uses `DrawDebugLine_a` (at most 256 lines a frame; the lines q
 
 Measured on the test map in a Release build (not a benchmark): the graph of 1024 nodes and 7424
 links takes about 20 ms to build (35000 box traces) once per map, and a path query across the room
-expands about 190 nodes. At run time each monster does, per 60 Hz tick, a few vector operations
+expands about 190 nodes. The decision runs at 10 Hz per monster; a cover search adds at most about 40 line traces and a few path queries, at most twice a second, and a leap is one box trace per tick. At run time each monster does, per 60 Hz tick, a few vector operations
 and one box trace for walking and settling; once per 0.1 s a decision, and sight lines (up to 3
 line traces) to the closest candidates. The ring buffers and the per-monster state are fixed size;
-the limits are 64 monsters, 12 corpses, 64 noises, 128 path points and 256 debug lines a frame.
+nothing is allocated per frame (the speech and sound caches fill once). The limits are 64 monsters, 12 corpses, 64 noises, 128 path points and 256 debug lines a frame.
 
 ## Limits
 

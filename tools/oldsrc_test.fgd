@@ -64,6 +64,25 @@
 	"walks round walls and hits at close range."
 []
 
+@PointClass base(Monster) size(-12 -12 0, 12 12 24) studio("models/headcrab.mdl") color(120 200 0) =
+	monster_headcrab : "Small creature that leaps at its enemy (game.dll class)" []
+
+@PointClass base(Monster) size(-16 -16 0, 16 16 72) studio("models/zombie.mdl") color(120 160 0) =
+	monster_zombie : "Slow creature with a lot of health that claws at close range (game.dll class)" []
+
+@PointClass base(Monster) size(-16 -16 0, 16 16 72) studio("models/barney.mdl") color(40 70 150) =
+	monster_barney : "Armed guard (game.dll class). Friendly to the player unless hostile is 1; use it to make it follow or wait."
+[
+	hostile(choices) : "Fights the player" : 0 =
+	[
+		0 : "No, until the player attacks it"
+		1 : "Yes"
+	]
+]
+
+@PointClass base(Monster) size(-16 -16 0, 16 16 72) studio("models/scientist.mdl") color(230 230 230) =
+	monster_scientist : "Unarmed person who flees from enemies; use it to make it follow or wait (game.dll class)" []
+
 @PointClass base(Targetname) size(-8 -8 -8, 8 8 8) color(255 0 0) = info_landmark :
 	"Level change reference: the player keeps its offset from the landmark of the same name " +
 	"in the next map, so the two maps should share the geometry around it" []

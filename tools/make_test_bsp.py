@@ -172,6 +172,18 @@ AI_MAP_ENTITIES = (
     '{\n"classname" "monster_aitest"\n"targetname" "npc"\n"origin" "380 -70 0"\n"angles" "0 180 0"\n}\n'
 )
 
+# The monster play test (--people-map): the same room without the wall, with only the player, a light
+# and a pistol. The monsters are created by the test's console script (ent_create), so each part of the
+# test starts when it is ready.
+PEOPLE_MAP_ENTITIES = (
+    '{\n"classname" "worldspawn"\n"wad" "\\oldsrc\\test\\oldsrc_test.wad"\n"skyname" "' + SKY_NAME + '"\n'
+    '"message" "People test room {test}"\n"mapversion" "220"\n}\n'
+    '{\n"classname" "info_player_start"\n"origin" "20 60 37"\n"angle" "270"\n}\n'
+    '{\n"classname" "light"\n"origin" "0 0 100"\n"_light" "255 240 200 300"\n}\n'
+    '{\n"classname" "light"\n"origin" "300 0 100"\n"_light" "255 240 200 300"\n}\n'
+    '{\n"classname" "light"\n"origin" "-300 0 100"\n"_light" "255 240 200 300"\n}\n'
+)
+
 # Level change between the map and a second one (--second-map). The second map is the same room
 # with other entities (the first wall a func_wall in +0lava, no fence, door or trigger_once), and
 # its info_landmark stands SECOND_MAP_SHIFT units further west than the first map's, so the east
@@ -653,7 +665,7 @@ def build(wall_keys="", wall_texture="brick", wall_class="func_door", second_map
     if first_map:
         entities = second_map_entities(first_map)
     if ai_map:
-        entities = AI_MAP_ENTITIES
+        entities = AI_MAP_ENTITIES if ai_map is True else ai_map
 
     return b, dict(entities=entities, visibility=bytes(visibility), models=models, pvs_rows=pvs_rows,
                    wall_leaves=wall_leaves)
@@ -1253,6 +1265,7 @@ if __name__ == "__main__":
     parser.add_argument("--wall-angles", default=None)
     parser.add_argument("--name", default="test_box")
     parser.add_argument("--second-map", default=None)
+    parser.add_argument("--people-map", default=None, help="also write the monster play test room under this name (test_people)")
     parser.add_argument("--ai-map", default=None, help="also write the AI test room under this name (test_ai)")
     args = parser.parse_args()
     keys = ""
@@ -1265,6 +1278,8 @@ if __name__ == "__main__":
     write(args.output_dir, args.name, keys, args.wall_texture, args.wall_class, args.second_map)
     if args.second_map:
         write(args.output_dir, args.second_map, wall_texture="+0lava", wall_class="func_wall", first_map=args.name)
+    if args.people_map:
+        write(args.output_dir, args.people_map, ai_map=PEOPLE_MAP_ENTITIES)
     if args.ai_map:
         # The wall joins the course for this map only; the manifest of the other maps stays as it was
         COURSE.append(AI_WALL)

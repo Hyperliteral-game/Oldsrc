@@ -21,7 +21,7 @@ From the repository root, after building `Debug|x64` (or `Release|x64`) of `olds
 
 ```bat
 python tools/make_test_assets.py
-python tools/make_test_bsp.py --second-map test_box2 --ai-map test_ai
+python tools/make_test_bsp.py --second-map test_box2 --ai-map test_ai --people-map test_people
 python tools/make_test_mdl.py
 
 oldsrc\x64\Debug\Tests\ParserFuzz.exe test_assets
@@ -294,9 +294,16 @@ through walls, the ring of events and enemy memory; the brain (alert, combat wit
 flee, scripted and dead, the score of each intent and the bonus of the current one); picking animations by name and by
 hit group; building the walking graph (floors, edges both ways, cell size growth, liquid), path queries (a wall with a
 gap, a sealed room, steps, ledges, drops, a search budget too small) and 25 random rooms; the mover (turning, speed
-limit, steps, gravity, a ledge it cannot climb, stuck detection, steering round another monster). With a map argument
+limit, steps, gravity, a ledge it cannot climb, stuck detection, steering round another monster); the people of the second
+step (animation patterns for reload and leap, follow and cover scoring, the class numbers, the relations of the guard, the
+speech table and its cooldowns, the use toggle and the choice of person to use, the leap arc, the cover search and the guard's
+pistol rules). With a map argument
 it also builds the graph on `test_ai.bsp`'s real clip hulls (from `make_test_bsp.py --ai-map test_ai`), finds the way
 round its wall and walks it; a second map argument (`test_box.bsp`) checks the course's stairs, ledge and beam.
+
+A scripted run of the people (`make_test_bsp.py --people-map test_people`, models from `make_test_mdl.py`): `Launcher.exe
++map test_people +exec <script>.cfg` runs a script that creates a guard, a headcrab and a zombie with `ent_create`, uses the guard (`+use`), and shows
+the guard shooting a headcrab, a headcrab leaping at the player and a zombie clawing, with `ai_debug_log 1`.
 
 A scripted run of the AI map: `Launcher.exe +map test_ai +exec ai_play.cfg` with a script that enables `ai_debug_log`,
 fires the pistol (a noise), waits and takes screenshots shows the monster hearing the shot, walking round the wall
@@ -380,6 +387,7 @@ Default folder: `tools/out`. It writes:
 | `--wall-class NAME` | `func_door` | classname of the first wall; only a `func_door` gets the door's keys |
 | `--wall-angles "P Y R"` | not written | `angles` of the first wall; it has no origin brush, so it turns about the map origin |
 | `--name NAME` | `test_box` | file name of the map and manifest, without extension |
+| `--people-map NAME4` | not written | also write `NAME4.bsp`: the same room without the wall, with the player, a pistol and lights only; the monsters are created by the console script. |
 | `--ai-map NAME3` | not written | also write `NAME3.bsp`: the room with a full height wall (x 140 to 172, y -128 to 32) leaving a gap at the north end, every slab seeing every other, and only the player, a pistol, two lights and a `monster_aitest` at 380 -70 0 behind the wall. Used by `AiTest` and the AI play test. |
 | `--second-map NAME2` | not written | also write `NAME2.bsp` (the same room with other entities) and link both maps with an `info_landmark` + `trigger_changelevel` pair each, to walk from one to the other and back (see `LANDMARK_NAME` in the script) |
 

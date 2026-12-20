@@ -189,7 +189,7 @@ That form is not read back by `bind`.
 | `shift` | `+speed` |
 
 - The weapon binds (`mouse1` `+attack`, `mouse2` `+attack2`, `r` `+reload`, `1` to `5` `slot1` to `slot5`, `q`
-  `lastinv`) are added one by one when their command is bound nowhere and the key is free.
+  `lastinv`, `e` `+use`) are added one by one when their command is bound nowhere and the key is free.
 - The seven above are added only when no key is bound to any of these seven commands (the first start, or
   an old `config.cfg`). A key that already has another command is left alone.
 - Older builds bound Space to `+moveup` and Ctrl to `+movedown`. If `+jump` (or `+duck`) is not
@@ -399,6 +399,7 @@ See [entities.md](entities.md#level-changes).
 | Command | Arguments | Description |
 | --- | --- | --- |
 | `+attack` / `-attack`, `+attack2` / `-attack2`, `+reload` / `-reload` | | Weapon buttons (default binds `mouse1`, `mouse2`, `r`). |
+| `+use` / `-use` | | The use button: the game picks the person in front of the player (default bind `e`). |
 | `slot1` ... `slot5`, `lastinv` | | Ask the game for a weapon slot, or the previous one (default binds `1` to `5`, `q`). |
 | `hurtme` | `[amount]` | Hurt the player (default 10). |
 | `sethealth` | `<amount>` | Set the player's health. |
