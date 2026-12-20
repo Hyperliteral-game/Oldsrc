@@ -1,0 +1,65 @@
+#pragma once
+
+#include "AiNav.h"
+#include "AiWorld.h"
+
+// Walking a monster along a path: turn towards the next point at a limited speed, move forward
+// along its facing, step up small ledges, fall under gravity, stay on the floor, and keep clear of
+// other monsters. Pure code over AiWorld; the monster glue copies the result to the entity.
+
+struct MoverConfig
+{
+	float mins[3] = { -16.0f, -16.0f, 0.0f };
+	float maxs[3] = { 16.0f, 16.0f, 72.0f };
+	float turnSpeed = 240.0f;     // degrees per second
+	float stepHeight = 18.0f;
+	float gravity = 800.0f;       // units per second squared
+	float maxFallSpeed = 2000.0f;
+	float arriveRadius = 12.0f;   // a path point counts as reached this close (horizontally)
+	float avoidRadius = 48.0f;    // other monsters closer than this are steered around
+	float minFloorNormalZ = 0.7f;
+	float stuckSeconds = 1.0f;    // no progress for this long while trying to move is "stuck"
+};
+
+struct MoverNeighbour
+{
+	float position[3] = {};
+	float radius = 16.0f;
+};
+
+struct MoverState
+{
+	float position[3] = {};
+	float yaw = 0.0f;
+	float fallSpeed = 0.0f;
+	bool onGround = false;
+
+	NavPath path;
+	int pathIndex = 0;     // next point of the path to walk to
+	bool hasPath = false;
+	bool hasGoal = false;  // walking straight to goal (no path), used for the last stretch and tests
+	float goal[3] = {};
+
+	float stuckTime = 0.0f;
+	bool stuck = false;
+};
+
+struct MoveResult
+{
+	bool arrived = false;   // the last point of the path was reached this step
+	bool stuck = false;     // blocked for MoverConfig::stuckSeconds
+	bool moved = false;
+	float distance = 0.0f;  // travelled horizontally this step
+};
+
+// Sets the path to follow (copied). The next point is the first of the path.
+void Mover_SetPath(MoverState& state, const NavPath& path);
+void Mover_ClearPath(MoverState& state);
+// Whether there is still somewhere to walk to
+bool Mover_HasTarget(const MoverState& state);
+// One step of dt seconds at speed units per second along the path. With no path it only turns
+// towards faceYaw (when given, a finite value) and settles on the floor.
+MoveResult Mover_Step(MoverState& state, const MoverConfig& config, const AiWorld& world, float dt, float speed,
+	const MoverNeighbour* neighbours, int neighbourCount, float faceYaw);
+// Turns to face yaw without moving, at the configured turn speed. Returns whether it faces it.
+bool Mover_Turn(MoverState& state, const MoverConfig& config, float dt, float yaw);
