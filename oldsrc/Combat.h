@@ -20,3 +20,4 @@ void Combat_SetEntityDamageHandlers(EntityHandle entity, EntityDamagedFunc_a dam
 bool Combat_GetView(ViewInfo* out);
 void Combat_AddDecal(i32 kind, Vec3f position, Vec3f normal, f32 size);
 void Combat_AddMuzzleFlash(ModelInstanceHandle instance, i32 attachment, f32 size, f32 seconds);
+void Combat_DrawDebugLine(Vec3f from, Vec3f to, Color4f color);

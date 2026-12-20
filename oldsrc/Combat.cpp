@@ -260,6 +260,14 @@ void Combat_AddMuzzleFlash(ModelInstanceHandle instance, i32 attachment, f32 siz
 	Effects_AddFlash(instance, attachment, size, seconds);
 }
 
+void Combat_DrawDebugLine(Vec3f from, Vec3f to, Color4f color)
+{
+	const float a[3] = { from.x, from.y, from.z };
+	const float b[3] = { to.x, to.y, to.z };
+	const float c[4] = { color.r, color.g, color.b, color.a };
+	Effects_AddDebugLine(a, b, c);
+}
+
 void Combat_RegisterCommands(Console& console)
 {
 	console.RegisterCommand("hurtme", [](const std::vector<std::string>& args)

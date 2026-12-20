@@ -157,4 +157,5 @@ void InitializeEngineAPI()
 	eng.AddDecal_a = Combat_AddDecal;
 	eng.AddMuzzleFlash_a = Combat_AddMuzzleFlash;
 	eng.DrawText_a = HudText_Add;
+	eng.DrawDebugLine_a = Combat_DrawDebugLine;
 }

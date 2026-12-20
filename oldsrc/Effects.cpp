@@ -14,6 +14,7 @@ namespace
 	std::vector<EffectDecal> g_decals; // ring buffer once full
 	size_t g_nextDecal = 0;
 	std::vector<EffectFlash> g_flashes;
+	std::vector<EffectDebugLine> g_debugLines;
 	double g_now = 0.0;
 	// Marks are not meant to repeat in a pattern, but tests and replays need the same result
 	uint32_t g_random = 0x2545F491u;
@@ -88,6 +89,7 @@ void Effects_Clear()
 	g_decals.clear();
 	g_nextDecal = 0;
 	g_flashes.clear();
+	g_debugLines.clear();
 }
 
 void Effects_SetTime(double now)
@@ -95,6 +97,33 @@ void Effects_SetTime(double now)
 	g_now = now;
 	g_flashes.erase(std::remove_if(g_flashes.begin(), g_flashes.end(), [now](const EffectFlash& flash) { return now >= flash.end; }),
 		g_flashes.end());
+}
+
+void Effects_AddDebugLine(const float from[3], const float to[3], const float color[4])
+{
+	if (g_debugLines.size() >= kMaxDebugLines)
+		return;
+	EffectDebugLine line;
+	for (int i = 0; i < 3; ++i)
+	{
+		if (!std::isfinite(from[i]) || !std::isfinite(to[i]))
+			return;
+		line.from[i] = from[i];
+		line.to[i] = to[i];
+	}
+	for (int i = 0; i < 4; ++i)
+		line.color[i] = std::isfinite(color[i]) ? std::clamp(color[i], 0.0f, 1.0f) : 1.0f;
+	g_debugLines.push_back(line);
+}
+
+const std::vector<EffectDebugLine>& Effects_GetDebugLines()
+{
+	return g_debugLines;
+}
+
+void Effects_ClearDebugLines()
+{
+	g_debugLines.clear();
 }
 
 void Effects_AddDecal(int kind, const float position[3], const float normal[3], float size)

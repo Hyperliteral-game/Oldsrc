@@ -1798,6 +1798,8 @@ namespace
 	};
 	EffectTexture g_decalTextures[kDecalKindCount];
 	EffectTexture g_flashTexture;
+	// One white texel: debug segments are flat colours, which the batch tint supplies
+	EffectTexture g_debugLineTexture;
 	ID3D11Buffer* g_effectVertexBuffer = nullptr;
 	// One quad per decal, and the flashes
 	constexpr UINT kEffectVertexCapacity = static_cast<UINT>((kMaxDecals + 32) * 6);
@@ -1811,12 +1813,14 @@ namespace
 		}
 		SafeRelease(g_flashTexture.srv);
 		SafeRelease(g_flashTexture.texture);
+		SafeRelease(g_debugLineTexture.srv);
+		SafeRelease(g_debugLineTexture.texture);
 		SafeRelease(g_effectVertexBuffer);
 	}
 
 	bool EnsureEffectResources()
 	{
-		if (g_effectVertexBuffer && g_flashTexture.srv)
+		if (g_effectVertexBuffer && g_flashTexture.srv && g_debugLineTexture.srv)
 			return true;
 		ID3D11Device* device = g_app->device;
 		std::vector<uint8_t> pixels;
@@ -1843,6 +1847,11 @@ namespace
 			Effects_MakeFlashTexture(pixels);
 			ok = CreateTexture2DFromRGBA8(device, kEffectTextureSize, kEffectTextureSize, pixels.data(),
 				&g_flashTexture.texture, &g_flashTexture.srv);
+		}
+		if (ok && !g_debugLineTexture.srv)
+		{
+			pixels.assign(4 * 4 * 4, 255);
+			ok = CreateTexture2DFromRGBA8(device, 4, 4, pixels.data(), &g_debugLineTexture.texture, &g_debugLineTexture.srv);
 		}
 		if (!ok)
 		{
@@ -1982,6 +1991,65 @@ namespace
 		// One brightness for the batch (the newest flash's): flashes are short and rarely overlap
 		const float tint[4] = { 1.0f, 1.0f, 1.0f, peak };
 		DrawEffectBatch(quads, g_flashTexture.srv, g_blendAdditive, viewModelFlashes ? g_depthOff : g_depthTestOnly, tint);
+	}
+
+	// Debug segments from the game (DrawDebugLine_a): thin camera facing ribbons, added to the picture
+	// and drawn through walls so a path behind a corner can still be followed. Queued while the game
+	// renders, so they show one frame late, and forgotten once drawn.
+	void DrawDebugLines(const CameraState& camera)
+	{
+		const std::vector<EffectDebugLine>& lines = Effects_GetDebugLines();
+		if (lines.empty() || !EnsureEffectResources())
+			return;
+		BindWorldPipeline();
+		g_app->context->RSSetState(g_spriteRasterizerState);
+		ID3D11SamplerState* samplers[2] = { g_skySampler, g_lightmapSampler };
+		g_app->context->PSSetSamplers(0, 2, samplers);
+		static std::vector<WorldVertex> quads;
+		static std::vector<bool> done;
+		done.assign(lines.size(), false);
+		for (size_t first = 0; first < lines.size(); ++first)
+		{
+			if (done[first])
+				continue;
+			// One batch per colour: the tint is per draw call, not per vertex
+			quads.clear();
+			const float* color = lines[first].color;
+			for (size_t i = first; i < lines.size(); ++i)
+			{
+				const EffectDebugLine& line = lines[i];
+				if (done[i] || std::memcmp(line.color, color, sizeof(line.color)) != 0)
+					continue;
+				done[i] = true;
+				float along[3], toCamera[3], mid[3];
+				for (int k = 0; k < 3; ++k)
+				{
+					along[k] = line.to[k] - line.from[k];
+					mid[k] = (line.from[k] + line.to[k]) * 0.5f;
+					toCamera[k] = camera.origin[k] - mid[k];
+				}
+				float side[3] = { along[1] * toCamera[2] - along[2] * toCamera[1], along[2] * toCamera[0] - along[0] * toCamera[2],
+					along[0] * toCamera[1] - along[1] * toCamera[0] };
+				const float sideLength = std::sqrt(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+				if (!(sideLength > 1e-6f))
+					continue;
+				// Half a pixel wide would vanish far away, so the width grows with the distance
+				const float distance = std::sqrt(toCamera[0] * toCamera[0] + toCamera[1] * toCamera[1] + toCamera[2] * toCamera[2]);
+				const float half = (std::max)(0.4f, distance * 0.0015f) / sideLength;
+				float p0[3], p1[3], p2[3], p3[3];
+				for (int k = 0; k < 3; ++k)
+				{
+					p0[k] = line.from[k] - side[k] * half;
+					p1[k] = line.to[k] - side[k] * half;
+					p2[k] = line.to[k] + side[k] * half;
+					p3[k] = line.from[k] + side[k] * half;
+				}
+				AppendQuad(quads, p0, p1, p2, p3);
+			}
+			const float tint[4] = { color[0], color[1], color[2], color[3] };
+			DrawEffectBatch(quads, g_debugLineTexture.srv, g_blendAdditive, g_depthOff, tint);
+		}
+		Effects_ClearDebugLines();
 	}
 
 	// The view model and the flashes on it: the depth buffer is cleared so the gun never sinks
@@ -2406,6 +2474,7 @@ void MapRender_Draw(const CameraState& camera, double time)
 	{
 		DrawSprites(camera);
 		DrawFlashes(camera, false);
+		DrawDebugLines(camera);
 	}
 	DrawViewModelPass(camera, aspect, time, worldReady);
 	ResetRenderState();

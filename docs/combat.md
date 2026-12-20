@@ -1,7 +1,7 @@
 # Combat: damage, hit boxes, view model and effects
 
 The engine services the game layer builds weapons on. The weapons themselves are in
-[weapons.md](weapons.md). Declarations are in `shared/api.h` (API version 12), listed in
+[weapons.md](weapons.md). Declarations are in `shared/api.h` (API version 13), listed in
 [game-api.md](game-api.md#combat).
 
 ## Damage

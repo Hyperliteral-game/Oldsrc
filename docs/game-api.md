@@ -94,7 +94,7 @@ Draw calls (`DrawTexture_a`, `DrawSprite_a`) are only valid inside `Game_Render`
 ## Version and size handshake
 
 ```cpp
-constexpr u32 ENGINE_API_VERSION = 12;
+constexpr u32 ENGINE_API_VERSION = 13;
 
 struct GameInfo
 {
@@ -122,7 +122,7 @@ Rules for changing the API:
   takes the next value. (History in the header: 7 added entities on one branch and traces on
   another, 8 has both, 9 added `TraceInfo::hitEntity`, 10 added `ChangeLevel_a` and the
   optional `Game_LevelChanged` export, 11 added `SetEntityClassDefaults_a` and
-  `GetEntityClassDefaults_a`, 12 added the combat functions.)
+  `GetEntityClassDefaults_a`, 12 added the combat functions, 13 added `DrawDebugLine_a`.)
 - `GameInfo` must never change. The engine calls `GetGameInfo` before it knows the game's
   version, so a larger `GameInfo` in a newer DLL would write past an older engine's copy. New
   data goes into `EngineAPI` or into a new export behind the version check.
@@ -472,6 +472,7 @@ Damage, bullet traces against hit boxes, the view model, effects and input. How 
 | `AddDecal_a` | `void (i32 kind, Vec3f position, Vec3f normal, f32 size)` | A bullet hole or melee mark on a surface; `normal` must be a unit vector. |
 | `AddMuzzleFlash_a` | `void (ModelInstanceHandle, i32 attachment, f32 size, f32 seconds)` | A short additive flash at a model attachment. |
 | `DrawText_a` | `void (f32 x, f32 y, const char* text, Color4f, f32 scale)` | Text in window pixels for one frame. Call it every frame from `Game_Render`. |
+| `DrawDebugLine_a` | `void (Vec3f from, Vec3f to, Color4f color)` | A thin camera-facing line in the world, drawn without depth testing, additively. At most 256 lines are kept; a line queued during `Game_Render` is drawn on the next frame, and the queue is cleared after each draw. Used for the AI debug drawing ([monsters.md](monsters.md)). |
 
 ## Other declarations in api.h
 

@@ -513,6 +513,10 @@ typedef void (*AddDecalFunc_a)(i32 kind, Vec3f position, Vec3f normal, f32 size)
 typedef void (*AddMuzzleFlashFunc_a)(ModelInstanceHandle, i32 attachment, f32 size, f32 seconds);
 // Text in pixels from the top-left of the window, drawn over everything for one frame
 typedef void (*DrawTextFunc_a)(f32 x, f32 y, const char* text, Color4f color, f32 scale);
+// A line in the world for debugging (senses, paths): drawn through walls, about a pixel wide, by the
+// next frame's world pass and then forgotten, so ask again every frame it should show. Colour
+// is 0..1 and added to what is behind it. At most 256 segments a frame.
+typedef void (*DrawDebugLineFunc_a)(Vec3f from, Vec3f to, Color4f color);
 
 struct EngineAPI
 {
@@ -604,6 +608,7 @@ struct EngineAPI
     AddDecalFunc_a AddDecal_a;
     AddMuzzleFlashFunc_a AddMuzzleFlash_a;
     DrawTextFunc_a DrawText_a;
+    DrawDebugLineFunc_a DrawDebugLine_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
@@ -614,8 +619,9 @@ struct EngineAPI
 // 8 has both; 9 names the entity a trace hit (TraceInfo::hitEntity); 10 adds level changes
 // (ChangeLevel_a and the optional Game_LevelChanged export); 11 adds class defaults
 // (SetEntityClassDefaults_a, GetEntityClassDefaults_a); 12 adds combat (damage, bullet traces
-// against hit boxes, model events, the view model, decals, muzzle flashes, input buttons, text).
-constexpr u32 ENGINE_API_VERSION = 12;
+// against hit boxes, model events, the view model, decals, muzzle flashes, input buttons, text);
+// 13 adds DrawDebugLine_a.
+constexpr u32 ENGINE_API_VERSION = 13;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this
