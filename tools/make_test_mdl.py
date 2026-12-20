@@ -824,6 +824,8 @@ GUARD_SEQUENCES = [
     ("flinch", 12.0, False, 0, 1, 6, {0: {4: [0, -180, -300, -220, -90, 0]}}),
     ("die_simple", 12.0, False, 0, 1, 12, {0: {4: tip_over(12, 4, -1)}}),
     ("die_headshot", 12.0, False, 0, 1, 12, {0: {3: tip_over(12, 3, 1)}}),
+    # An action for scripted sequences: a hop on the spot, so a script that plays it is easy to see
+    ("hop", 10.0, False, 0, 1, 10, bob(10, 8, 1, 4, 0)),
 ]
 
 ZOMBIE_TEXTURES = NPC_TEXTURES

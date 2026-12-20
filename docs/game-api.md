@@ -94,7 +94,7 @@ Draw calls (`DrawTexture_a`, `DrawSprite_a`) are only valid inside `Game_Render`
 ## Version and size handshake
 
 ```cpp
-constexpr u32 ENGINE_API_VERSION = 13;
+constexpr u32 ENGINE_API_VERSION = 14;
 
 struct GameInfo
 {
@@ -122,7 +122,8 @@ Rules for changing the API:
   takes the next value. (History in the header: 7 added entities on one branch and traces on
   another, 8 has both, 9 added `TraceInfo::hitEntity`, 10 added `ChangeLevel_a` and the
   optional `Game_LevelChanged` export, 11 added `SetEntityClassDefaults_a` and
-  `GetEntityClassDefaults_a`, 12 added the combat functions, 13 added `DrawDebugLine_a`.)
+  `GetEntityClassDefaults_a`, 12 added the combat functions, 13 added `DrawDebugLine_a`, 14 added
+  `SetScriptActorOps_a`.)
 - `GameInfo` must never change. The engine calls `GetGameInfo` before it knows the game's
   version, so a larger `GameInfo` in a newer DLL would write past an older engine's copy. New
   data goes into `EngineAPI` or into a new export behind the version check.
@@ -473,6 +474,29 @@ Damage, bullet traces against hit boxes, the view model, effects and input. How 
 | `AddMuzzleFlash_a` | `void (ModelInstanceHandle, i32 attachment, f32 size, f32 seconds)` | A short additive flash at a model attachment. |
 | `DrawText_a` | `void (f32 x, f32 y, const char* text, Color4f, f32 scale)` | Text in window pixels for one frame. Call it every frame from `Game_Render`. |
 | `DrawDebugLine_a` | `void (Vec3f from, Vec3f to, Color4f color)` | A thin camera-facing line in the world, drawn without depth testing, additively. At most 256 lines are kept; a line queued during `Game_Render` is drawn on the next frame, and the queue is cleared after each draw. Used for the AI debug drawing ([monsters.md](monsters.md)). |
+
+### Scripted sequences
+
+The engine runs the script entities ([scripted-sequences.md](scripted-sequences.md)). A game with its own
+monsters hands the engine a table of functions to drive them with.
+
+| Function | Signature | Meaning |
+| --- | --- | --- |
+| `SetScriptActorOps_a` | `void (const ScriptActorOps*)` | Gives the engine the game's table (it must stay valid while the game is loaded; the engine forgets it when the game unloads). Call it in `Game_Init`. Without it, scripts cannot take the game's monsters. |
+
+`ScriptActorOps` members, each taking the monster's `EntityHandle` first (`script` is the script entity's handle):
+
+| Member | Meaning |
+| --- | --- |
+| `IsActor(actor)` | Whether the game runs this entity as a monster a script can take. |
+| `Claim(actor, script, flags)` | Takes it over; false when dead, held by another existing script, or fighting without `SCRIPT_ACTOR_OVERRIDE_AI`. `SCRIPT_ACTOR_NO_INTERRUPTION` makes it ignore damage. Calling it again for the same script is true. |
+| `Release(actor, script, leaveCorpse)` | Gives it back; with `leaveCorpse` it stays where it is, dead and not solid. |
+| `IsAlive(actor)` | |
+| `TakeHurt(actor)` | Whether it was hurt since the last call. |
+| `MoveTo(actor, goal, run)`, `MoveState(actor)` | Starts a walk or run to the floor under `goal`; the state is `SCRIPT_ACTOR_MOVE_BUSY`, `_ARRIVED` or `_FAILED`. |
+| `TurnTo(actor, yaw)` | Turns on the spot; true once it faces `yaw`. |
+| `Place(actor, origin, yaw)` | Puts it there. |
+| `Play(actor, sequence)` | Plays the named sequence (any case) from its first frame; the seconds one pass takes, negative when the model has none. |
 
 ## Other declarations in api.h
 

@@ -159,9 +159,12 @@ Notes:
   following and waiting. A follower keeps between `followNear` and `followFar` units from the player.
 - **Hostile guards.** The map key `hostile 1` gives the guard the relation class `guard_hostile`, which is
   an enemy of the player and of every other class but itself.
-- **Scripted sequences.** The engine's `scripted_sequence` drives only the engine's own monster classes. Since these
-  four names are now game classes, a script cannot move them yet; the game's scripted mood (`Ai_SetScripted`)
-  is there for it.
+- **Scripted sequences.** The engine's `scripted_sequence` takes these monsters through `ScriptActorOps`
+  (end of `Game/Monster.cpp`, [scripted-sequences.md](scripted-sequences.md)). A held monster is in the scripted mood
+  (`Ai_SetScripted`): its brain is off, the script walks it along the same path finding (`RequestPath`) at its own walk
+  or run speed, turns it, picks its sequence by name and puts it on the mark; damage is only noted for the script (or
+  ignored with the no interruptions flag). When released it decides again at the next brain tick, or stays as a corpse.
+  A monster that is fighting is not taken unless the script has the override AI flag.
 
 ## Console variables
 

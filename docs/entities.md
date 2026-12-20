@@ -11,7 +11,8 @@ Source files:
 | `oldsrc/Entity.h`, `oldsrc/Entity.cpp` | The entity core: slots, handles, keys, spawning, think/touch/use, target firing, the class registry. No renderer or file system dependencies. |
 | `oldsrc/EntityClasses.cpp` | The engine's own classes (`worldspawn`, `light`, `func_door`, `trigger_once` ...). |
 | `oldsrc/EntityDefaults.h`, `oldsrc/EntityDefaults.cpp` | The class defaults: the built-in table of Half-Life monsters, items and weapons (model, box, how they spawn) and the entries `Game.dll` sets. |
-| `oldsrc/EntityMonsters.cpp` | How a class-defaults entity spawns (drop to floor, idle by activity) and `scripted_sequence`. |
+| `oldsrc/EntityMonsters.cpp` | How a class-defaults entity spawns (drop to floor, idle by activity) and how a script drives such a monster. |
+| `oldsrc/EntityScripts.cpp`, `oldsrc/ScriptMachine.cpp`, `oldsrc/EntityHelpers.cpp` | `scripted_sequence`, `aiscripted_sequence`, `scripted_sentence`, `trigger_auto`, `monstermaker`, `info_node`. See [scripted-sequences.md](scripted-sequences.md). |
 | `oldsrc/EntityWorld.h`, `oldsrc/EntityWorld.cpp` | The glue to the rest of the engine (`EntityHost`), FGD loading, rendering sync, console commands and the entity part of the EngineAPI. |
 | `oldsrc/Fgd.h`, `oldsrc/Fgd.cpp` | The Valve FGD parser and class database. No engine dependencies. |
 | `oldsrc/ChangeLevel.h`, `oldsrc/ChangeLevel.cpp` | Level changes: the queued request, the landmark offset, the `changelevel` command and `ChangeLevel_a`. |
@@ -340,7 +341,7 @@ entries are forgotten when `Game.dll` unloads (also on a hot reload, before `Gam
 again). After a hot reload every entity on the map that the class defaults spawned, or whose
 keys came from an entry, is spawned again from its keys with the entries in use then: the
 model and box keys of the old entry are replaced, and the body, sequence and animation are
-chosen again (an entity held by a `scripted_sequence` is let go).
+chosen again (an entity held by a script is let go).
 
 A `Game.dll` that has its own monster code registers a class for the `monster_*` name, which
 then spawns instead of the engine's idle behaviour. It still receives the entry's `model`,
@@ -479,7 +480,7 @@ not repeated. A use with `ent_fire` or from a target is a use.
 | --- | --- | --- | --- |
 | `worldspawn` | | | Entity 0. `SOLID_BSP`, `MOVETYPE_PUSH`, `FL_WORLDBRUSH`, brush model 0, sized to the world's bounds. |
 | `player` | | | Entity 1, made by the engine. `FL_CLIENT`, `SOLID_SLIDEBOX`, health 100, hidden, box (-16 -16 -36)..(16 16 36) at spawn, then the player's current hull. Moved by the player code (`EntityWorld_MovePlayer`), not by the tick. |
-| `info_player_start`, `info_player_deathmatch`, `info_target` | | | Points. The first `info_player_start` (else the first `info_player_deathmatch`) is the spawn point. |
+| `info_player_start`, `info_player_deathmatch`, `info_target`, `info_node`, `info_node_air` | | | Points. The first `info_player_start` (else the first `info_player_deathmatch`) is the spawn point. |
 | `info_null` | | | Removed at spawn. |
 | `light`, `light_spot` | `style`, `pattern` | 1 start off | Only a `style` from 32 to 63 can switch. On: the style is set to `pattern`, or `"m"` without one. Off: `"a"`. A use toggles. |
 | `light_environment` | as `light`, plus `_light`, `pitch` | as `light` | Also sets the sky light: colour from `_light` (`r g b brightness`, default 255 each, colour scaled by brightness / 255), direction from `angles` with `pitch` overriding the pitch. Writes the `sv_skycolor_r/g/b` and `sv_skyvec_x/y/z` cvars. |
@@ -498,7 +499,10 @@ not repeated. A use with `ent_fire` or from a target is a use.
 | `cycler_sprite` | `framerate` (default 10) | | Always animating sprite, `SOLID_SLIDEBOX`. A use stops it, the next use restarts it. |
 | `cycler` | `sequence`, `framerate` | | Studio model playing its sequence. `SOLID_SLIDEBOX`, health 80000, box (-16 -16 0)..(16 16 72) unless it has a size. A use stops and restarts the animation. |
 | `env_model` | | 1 start off | Studio model for scenery, never solid. A use shows or hides it. |
-| `scripted_sequence`, `aiscripted_sequence` | `m_iszEntity`, `m_iszPlay`, `m_iszIdle`, `m_flRadius` (default 512) | 4 repeatable | Point. Makes a monster play a sequence. See [scripted_sequence](#scripted_sequence). |
+| `scripted_sequence`, `aiscripted_sequence` | `m_iszEntity`, `m_iszPlay`, `m_iszIdle`, `m_flRadius`, `m_fMoveTo`, `m_iszMoveTarget`, `m_iRepeat`, `m_iszFireOnBegin`, `m_iszFireOnCancel` | 1 wait till seen, 4 repeatable, 8 leave corpse, 16 start on spawn, 32 no interruptions, 64 override AI, 128 no script movement, 256 continue on death | Point. A monster walks to it, plays an action and gives the map events. See [scripted-sequences.md](scripted-sequences.md). |
+| `scripted_sentence` | `sentence`, `entity`, `radius`, `duration`, `refire`, `volume`, `attenuation` | 1 fire once, 4 interrupt speech, 8 concurrent | Point. A monster says a sound file. See [scripted-sequences.md](scripted-sequences.md#scripted_sentence). |
+| `trigger_auto` | `triggerstate` (default 2) | 1 remove after firing | Point. Fires its targets once, 0.1 s after it spawned. |
+| `monstermaker` | `monstertype`, `m_cNumMonsters`, `m_imaxlivechildren`, `spawn_interval`, `child_name`, `child_<key>` | 1 start on, 4 cyclic, 16 no space check | Point. Makes monsters of a class. See [scripted-sequences.md](scripted-sequences.md#monstermaker). |
 
 ### Triggers
 
@@ -638,28 +642,12 @@ defaults.
 
 ### scripted_sequence
 
-A basic `scripted_sequence` (and `aiscripted_sequence`, handled the same): it plays an
-animation on a monster spawned from the [class defaults](#class-defaults-monsters-items-and-weapons),
-with no AI.
-
-- The monster is the one whose `targetname` is `m_iszEntity`, else the nearest monster of that
-  classname within `m_flRadius` of the script.
-- A use plays `m_iszPlay`, found by name in any case, once from frame 0, looping or not. When
-  it ends the monster goes back to its idles and the script fires its targets with the monster
-  as activator. A sequence the model does not have ends at once (logged once).
-- `m_iszIdle`: the monster plays it, looping, from one second after the map loads until the
-  script is used.
-- A script without a `targetname` starts by itself one second after the map loads.
-- Both look for their monster again every second until it is there (and free of another
-  script's action), as `CineThink` does, so a monster that spawns later is found. The missing
-  monster is logged once.
-- Without spawnflag 4 the script is removed when it ends; with it, every use plays again. A use
-  while the action plays is ignored, unless its monster was removed in the meantime: the script
-  is then free to play again.
-
-The monster does not walk or turn to the script first (`m_fMoveTo`), and there is no
-interruption, sentence or `m_iszEntity` matching by class pattern. A `Game.dll` class for the
-monster is not driven by the script.
+Handled by `oldsrc/EntityScripts.cpp` and `oldsrc/ScriptMachine.cpp`; the keys, flags, state machine
+and limits are in [scripted-sequences.md](scripted-sequences.md). In short: a use makes a monster
+(found by name, else by class within a radius) walk or run to the script's place, take its angle,
+play `m_iszPlay` the number of times `m_iRepeat` says, and go back to its idles or its AI, firing
+the begin, end and cancel targets on the way. It works on monsters the engine animates from the
+class defaults and on the monsters of `game.dll` that registered `ScriptActorOps`.
 
 ## Adding a class
 

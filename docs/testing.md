@@ -47,7 +47,7 @@ C++ console applications (toolset v143, `x64`).
 | --- | --- | --- | --- |
 | `ParserFuzz` | `oldsrc/x64/<Config>/Tests/ParserFuzz.exe` | `WadGS.cpp`, `SprGS.cpp`, `Tga.cpp` | yes |
 | `SoundTest` | `oldsrc/x64/<Config>/Tests/SoundTest.exe` | `WavGS.cpp`, `Miniaudio.cpp` (+ `SoundSpatial.h`) | yes |
-| `EntityTest` | `oldsrc/x64/<Config>/Tests/EntityTest.exe` | `Entity.cpp`, `EntityClasses.cpp`, `EntityDefaults.cpp`, `EntityMonsters.cpp`, `Fgd.cpp` | yes |
+| `EntityTest` | `oldsrc/x64/<Config>/Tests/EntityTest.exe` | `Entity.cpp`, `EntityClasses.cpp`, `EntityDefaults.cpp`, `EntityHelpers.cpp`, `EntityMonsters.cpp`, `EntityScripts.cpp`, `ScriptMachine.cpp`, `Fgd.cpp` | yes |
 | `MovementTest` | `oldsrc/x64/<Config>/Tests/MovementTest.exe` | `BspGS.cpp`, `Collision.cpp`, `PlayerMove.cpp` | no |
 | `BspParseTest` | `oldsrc/x64/<Config>/BspParseTest.exe` | `BspGS.cpp` | no |
 | `MdlParseTest` | `oldsrc/x64/<Config>/MdlParseTest.exe` | `MdlGS.cpp` | no |
@@ -154,6 +154,9 @@ Test functions, in the order `main` calls them:
 | `TestIdleChoice` | the idle is picked among `ACT_IDLE` sequences by weight (4000 seeds), the same one for the same entity on every load, the fallbacks (a sequence named like idle, else 0), sequence durations, a non-looping idle picked again when it ends, a looping idle that may fidget at the end of a pass and goes on without a restart otherwise, a fidget always followed by the heaviest idle, a `body` of -1 picking a head, Luther's skin, a corpse's `pose`, the sitting scientist's five poses, a missing model keeping the entity |
 | `TestDropToFloor` | a monster dropping onto a brush below and onto the floor, a swimming monster staying, an item dropping, entities with nothing below or stuck in a solid staying, a monster half a unit into the floor lifted onto it, an item not lifted |
 | `TestScriptedSequence` | a use plays `m_iszPlay` (any case) for its length, then the monster idles again and the script fires its target and goes; a repeatable script found by classname within the radius, with `m_iszIdle` until used; a missing sequence ends at once; a script finding a monster that spawned later; a repeatable script whose monster was removed mid-action playing again |
+| `TestScriptMachine` | the script state machine ([scripted-sequences.md](scripted-sequences.md)) on a made-up actor that only logs what it is asked: walk, run, instant, in place and turn up to the action, the walk failing, refused or timing out, repeat 3, repeat 0 until used again, damage with and without flag 32, the actor removed, dead, dead with flag 256, leave corpse, no actor yet, wait till seen, an idle held until the first use, start by itself, a missing action, a use from the begin target |
+| `TestScriptEntities` | the script entities on class-defaults monsters: walking to a mark (the walk cycle, arrival on the place and angle, the action, the begin and end targets, the idles after), running faster, instant, turn, no script movement, `m_iszMoveTarget` an `info_node`, targeting by class with `*` and a radius (nearest living free monster, one a script holds skipped, a waiting script taking a freed one), two passes and a loop ended by a use, the monster removed or dead mid-walk (cancel target), continue on death, a wall in the way (given up), a walk with collision staying on the floor, leave corpse, start on spawn, `trigger_auto` through a relay |
+| `TestScriptHelpers` | `trigger_auto` (once, use type, remove), `monstermaker` (total, limit of living children, child keys and name, target per monster, cyclic, toggled on and off, a spot inside a wall, flag 16), `scripted_sentence` (sample, volume, target after the duration, refire lock, waiting for a busy speaker, interrupt, fire once, no speaker) |
 
 Entities run at a fixed tick of 1/60 s (`kTick`). The class `test_recorder` records the
 order in which uses arrive. The last line is `EntityTest: all checks passed` or
@@ -304,6 +307,12 @@ round its wall and walks it; a second map argument (`test_box.bsp`) checks the c
 A scripted run of the people (`make_test_bsp.py --people-map test_people`, models from `make_test_mdl.py`): `Launcher.exe
 +map test_people +exec <script>.cfg` runs a script that creates a guard, a headcrab and a zombie with `ent_create`, uses the guard (`+use`), and shows
 the guard shooting a headcrab, a headcrab leaping at the player and a zombie clawing, with `ai_debug_log 1`.
+
+A scripted run of a script (`make_test_bsp.py --people-map test_people`, `make_test_mdl.py` for the guard's `hop` sequence): `Launcher.exe
++map test_people +exec sc_play.cfg -nosound` creates a `monster_barney`, a `scripted_sequence` with `m_fMoveTo 1` and `m_iszPlay hop`
+(its begin and end targets show a sprite each), a `trigger_relay` and then a `trigger_auto` that fires the relay: the
+guard walks along its path (`ai_debug_paths 1`) to the mark, turns to its angle, hops, and the end sprite appears. The script is `tools/sc_play.cfg`; copy it to
+the game folder (`valve/`) first.
 
 A scripted run of the AI map: `Launcher.exe +map test_ai +exec ai_play.cfg` with a script that enables `ai_debug_log`,
 fires the pistol (a noise), waits and takes screenshots shows the monster hearing the shot, walking round the wall
