@@ -523,6 +523,21 @@ See [entities.md](entities.md).
 
 See [sound.md](sound.md).
 
+### Monster AI (`Game/Ai.cpp`)
+
+Registered by `Game.dll`, with the monster AI.
+
+| Cvar | Default | Saved | Description |
+| --- | --- | --- | --- |
+| `ai_think` | `1` | no | 0 stops every monster from thinking and moving. |
+| `ai_debug_senses` | `0` | no | Draw view cones, sight lines, remembered places and heard noises. |
+| `ai_debug_paths` | `0` | no | Draw monster paths; 2 also draws the walking graph around the player. |
+| `ai_debug_log` | `0` | no | Log mood and intent changes, paths, stuck monsters and deaths. |
+| `ai_nav_cell` | `16` | no | Distance between walking graph columns, used the next time the graph is built. |
+| `ai_nav_rebuild` | `0` | no | Set to 1 to scan the map for the graph again. |
+
+See [monsters.md](monsters.md).
+
 ### Demo game (`Game/triangle.cpp`)
 
 Registered by `Game.dll` in `InitTriangle`, so they exist only while the game is loaded and

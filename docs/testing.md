@@ -21,7 +21,7 @@ From the repository root, after building `Debug|x64` (or `Release|x64`) of `olds
 
 ```bat
 python tools/make_test_assets.py
-python tools/make_test_bsp.py --second-map test_box2
+python tools/make_test_bsp.py --second-map test_box2 --ai-map test_ai
 python tools/make_test_mdl.py
 
 oldsrc\x64\Debug\Tests\ParserFuzz.exe test_assets
@@ -32,6 +32,7 @@ oldsrc\x64\Debug\BspParseTest.exe tools\out\test_box.bsp tools\out\test_box.mani
 oldsrc\x64\Debug\MdlParseTest.exe tools\out
 oldsrc\x64\Debug\Tests\CombatTest.exe tools\out
 oldsrc\x64\Debug\Tests\WeaponTest.exe
+oldsrc\x64\Debug\Tests\AiTest.exe tools\out\test_ai.bsp tools\out\test_box.bsp
 ```
 
 Every program returns exit code 0 when all its checks pass and prints `FAIL...` lines for
@@ -39,7 +40,7 @@ the checks that did not.
 
 ## Test projects
 
-All eight projects are in `oldsrc/oldsrc.sln` and build with the rest of the solution. They are
+All nine projects are in `oldsrc/oldsrc.sln` and build with the rest of the solution. They are
 C++ console applications (toolset v143, `x64`).
 
 | Project | Output | Engine sources compiled in | AddressSanitizer in Debug |
@@ -52,8 +53,9 @@ C++ console applications (toolset v143, `x64`).
 | `MdlParseTest` | `oldsrc/x64/<Config>/MdlParseTest.exe` | `MdlGS.cpp` | no |
 | `CombatTest` | `oldsrc/x64/<Config>/Tests/CombatTest.exe` | `Damage.cpp`, `Entity.cpp`, `EntityClasses.cpp`, `EntityDefaults.cpp`, `EntityMonsters.cpp`, `Fgd.cpp`, `MdlGS.cpp`, `StudioHitbox.cpp`, `SurfaceMaterial.cpp` | yes |
 | `WeaponTest` | `oldsrc/x64/<Config>/Tests/WeaponTest.exe` | `Game/WeaponLogic.cpp` | yes |
+| `AiTest` | `oldsrc/x64/<Config>/Tests/AiTest.exe` | `Game/Ai*.cpp` (all but `Ai.cpp`), `BspGS.cpp`, `Collision.cpp` | yes |
 
-`<Config>` is `Debug` or `Release`. The six projects that set
+`<Config>` is `Debug` or `Release`. The seven projects that set
 `<OutDir>$(SolutionDir)$(Platform)\$(Configuration)\Tests\</OutDir>` stay out of the folder the
 engine runs from. `BspParseTest` and `MdlParseTest` do not set `OutDir`, so they land next to
 `Launcher.exe`.
@@ -66,7 +68,7 @@ engine runs from. `BspParseTest` and `MdlParseTest` do not set `OutDir`, so they
 | `MovementTest` | all checks passed | a check failed, or the map could not be loaded | - |
 | `BspParseTest` | all checks passed | a check failed, or the map did not parse | missing arguments, or a file could not be read |
 | `MdlParseTest` | all checks passed | at least one failed | an input file is missing |
-| `CombatTest`, `WeaponTest` | all checks passed | at least one failed | - |
+| `CombatTest`, `WeaponTest`, `AiTest` | all checks passed | at least one failed | - |
 
 ### ParserFuzz
 
@@ -279,6 +281,27 @@ reload that follows it, manual reload (full clip, partial, small reserve, reload
 a reload, ammo pickup limits, the crowbar never running dry, the settings table, and a 20000 step random session
 that checks the clip and reserve limits and that rounds are neither created nor lost.
 
+### AiTest
+
+```
+AiTest [test_ai.bsp [test_box.bsp]]
+```
+
+The monster AI of [monsters.md](monsters.md), from `Game/Ai*.cpp`, on worlds made of boxes (a test world
+implements the `AiWorld` interface with box sweeps). Checks: the relationship table (precedence, wildcards, replacing,
+full table, grudges, the default table, the text parser); the view cone, sight lines and a low barrier; noises, hearing
+through walls, the ring of events and enemy memory; the brain (alert, combat with the reaction time, expiry timers,
+flee, scripted and dead, the score of each intent and the bonus of the current one); picking animations by name and by
+hit group; building the walking graph (floors, edges both ways, cell size growth, liquid), path queries (a wall with a
+gap, a sealed room, steps, ledges, drops, a search budget too small) and 25 random rooms; the mover (turning, speed
+limit, steps, gravity, a ledge it cannot climb, stuck detection, steering round another monster). With a map argument
+it also builds the graph on `test_ai.bsp`'s real clip hulls (from `make_test_bsp.py --ai-map test_ai`), finds the way
+round its wall and walks it; a second map argument (`test_box.bsp`) checks the course's stairs, ledge and beam.
+
+A scripted run of the AI map: `Launcher.exe +map test_ai +exec ai_play.cfg` with a script that enables `ai_debug_log`,
+fires the pistol (a noise), waits and takes screenshots shows the monster hearing the shot, walking round the wall
+through the gap, seeing the player and attacking.
+
 ## AddressSanitizer
 
 `ParserFuzz`, `SoundTest` and `EntityTest` set `<EnableASAN>true</EnableASAN>` in `Debug|x64`
@@ -357,6 +380,7 @@ Default folder: `tools/out`. It writes:
 | `--wall-class NAME` | `func_door` | classname of the first wall; only a `func_door` gets the door's keys |
 | `--wall-angles "P Y R"` | not written | `angles` of the first wall; it has no origin brush, so it turns about the map origin |
 | `--name NAME` | `test_box` | file name of the map and manifest, without extension |
+| `--ai-map NAME3` | not written | also write `NAME3.bsp`: the room with a full height wall (x 140 to 172, y -128 to 32) leaving a gap at the north end, every slab seeing every other, and only the player, a pistol, two lights and a `monster_aitest` at 380 -70 0 behind the wall. Used by `AiTest` and the AI play test. |
 | `--second-map NAME2` | not written | also write `NAME2.bsp` (the same room with other entities) and link both maps with an `info_landmark` + `trigger_changelevel` pair each, to walk from one to the other and back (see `LANDMARK_NAME` in the script) |
 
 The tests use the default map, `--second-map test_box2` for `MovementTest`'s level change
@@ -395,6 +419,8 @@ The combat models (see [weapons.md](weapons.md#test-assets)) are written to `mod
   `attack2` and `reload`. The pistol has a `muzzle` attachment and events: `5001` (flash) and `5004` (sound
   `weapons/pl_gun3.wav`) at frame 0 of the attacks, clip sounds in `reload`.
 - `w_9mmhandgun.mdl`, `w_9mmclip.mdl`: the pickups' world models.
+- `oldsrc_npc.mdl`: the AI test creature, the target's boxes and hit groups with sequences `idle`, `walk`, `run`, `attack`,
+  `flinch`, `die_simple` and `die_headshot` (looping idle, walk and run), picked by name ([monsters.md](monsters.md)).
 
 `make_test_assets.py` also writes made-up weapon, item and impact sounds under `sound/weapons`, `sound/items`
 and `sound/impact` (one per surface material). `make_test_bsp.py` adds a `game_target`, a
