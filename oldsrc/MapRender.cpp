@@ -1801,8 +1801,9 @@ namespace
 	// One white texel: debug segments are flat colours, which the batch tint supplies
 	EffectTexture g_debugLineTexture;
 	ID3D11Buffer* g_effectVertexBuffer = nullptr;
-	// One quad per decal, and the flashes
-	constexpr UINT kEffectVertexCapacity = static_cast<UINT>((kMaxDecals + 32) * 6);
+	// One quad per decal, and the flashes; or one per debug segment, whichever batch is larger (the
+	// hit box and path drawing of the debug panel queues many segments)
+	constexpr UINT kEffectVertexCapacity = static_cast<UINT>((kMaxDecals + 32 > kMaxDebugLines ? kMaxDecals + 32 : kMaxDebugLines) * 6);
 
 	void ReleaseEffectResources()
 	{

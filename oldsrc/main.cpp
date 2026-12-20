@@ -5,6 +5,7 @@
 #include "Combat.h"
 #include "Console.h"
 #include "Cvar.h"
+#include "DebugPanel.h"
 #include "Effects.h"
 #include "EntityWorld.h"
 #include "FileSystem.h"
@@ -253,6 +254,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		EntityWorld_RegisterCommands(*app.console);
 		GameInput_RegisterCommands(*app.console);
 		Combat_RegisterCommands(*app.console);
+		DebugPanel_RegisterCommands(*app.console);
 	}
 	Combat_Init();
 	// The FGD files of the game folders, before game.dll registers its classes and a map spawns
@@ -456,6 +458,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		// The map first, then the game's 2D layer and the console on top of it
 		EntityWorld_SyncRender();
 		Effects_SetTime(now);
+		DebugPanel_DrawWorldOverlays();
 		MapRender_Draw(Camera_Get(), now);
 		GameHost_Render(static_cast<float>(tickAccumulator / kGameTickSeconds));
 
@@ -481,6 +484,7 @@ extern "C" DLL_EXPORT int WINAPI Entry(
 		MapRender_DrawStatsOverlay();
 		Sound_DrawOverlay();
 		HudText_Draw();
+		DebugPanel_Draw();
 
 		ImGui::Render();
 		if (app.context && ImGui::GetDrawData())

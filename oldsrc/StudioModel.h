@@ -137,6 +137,12 @@ enum class StudioTraceResult
 };
 StudioTraceResult Studio_TraceHitboxes(u32 handle, const float start[3], const float end[3], HitboxHit& out);
 
+// The eight corners (world space) of each hit box of an instance, posed as it is drawn, for drawing
+// them. Writes at most maxBoxes boxes and returns how many; 0 when the model has none. Corner i
+// takes the minimum or maximum of the box on x (bit 0), y (bit 1) and z (bit 2). group, when not
+// null, gets each box's hit group.
+int Studio_GetHitboxCorners(u32 handle, float (*outCorners)[8][3], int* outGroups, int maxBoxes);
+
 // World position of an attachment point of an instance, posed as it is drawn. False if the
 // instance or the attachment does not exist.
 bool Studio_GetAttachmentPosition(u32 handle, int attachment, float outPosition[3]);

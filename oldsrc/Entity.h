@@ -97,6 +97,9 @@ struct Entity
 	int takeDamage = 0;
 	// 0 alive, 1 dead: health reached 0 (the "deadflag" key). A dead entity takes no more damage.
 	int deadFlag = 0;
+	// Damage_Apply ignores it (the "godmode" key): the debug god mode of the player, and anything a
+	// map wants to keep alive
+	int godMode = 0;
 	float speed = 0.0f;
 	float delay = 0.0f; // SUB_UseTargets waits this long before firing (through a DelayedUse entity)
 

@@ -224,6 +224,14 @@ void Console::RegisterCommand(const std::string& name, CommandCallback callback,
 	m_commands[lower] = { std::move(callback), description };
 }
 
+bool Console::HasCommand(const std::string& name) const
+{
+	std::string lower = name;
+	std::transform(lower.begin(), lower.end(), lower.begin(),
+		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	return m_commands.find(lower) != m_commands.end();
+}
+
 void Console::Log(const std::string& message)
 {
 	Log_Write(LogLevel::Info, message.c_str());

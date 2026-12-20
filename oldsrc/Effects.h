@@ -16,7 +16,7 @@ constexpr size_t kMaxDecals = 256; // the oldest is replaced after that
 constexpr int kDecalKindCount = 2;
 // Segments kept for the next draw; more than this in one frame are dropped. It has to fit the
 // effect vertex buffer (6 vertices a segment).
-constexpr size_t kMaxDebugLines = 256;
+constexpr size_t kMaxDebugLines = 2048;
 
 struct EffectDecal
 {

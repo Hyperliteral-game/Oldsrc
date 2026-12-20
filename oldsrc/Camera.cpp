@@ -251,6 +251,14 @@ void Camera_SetOrigin(const float origin[3])
 	}
 }
 
+void Camera_SetRoll(float degrees)
+{
+	if (std::isfinite(degrees))
+	{
+		g_camera.angles[2] = degrees;
+	}
+}
+
 void Camera_AddYaw(float degrees)
 {
 	if (std::isfinite(degrees))

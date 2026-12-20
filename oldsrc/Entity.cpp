@@ -308,6 +308,8 @@ namespace
 			entity.takeDamage = std::atoi(value) != 0 ? 1 : 0;
 		else if (is("deadflag"))
 			entity.deadFlag = std::atoi(value) != 0 ? 1 : 0;
+		else if (is("godmode"))
+			entity.godMode = std::atoi(value) != 0 ? 1 : 0;
 		else if (is("speed"))
 			entity.speed = ParseFloat(value, 0.0f);
 		else if (is("delay"))
@@ -940,7 +942,7 @@ bool Entity_IsCommonKey(const char* key)
 		"classname", "targetname", "target", "killtarget", "netname", "message", "origin", "angles", "angle",
 		"velocity", "avelocity", "model", "sequence", "frame", "framerate", "skin", "body", "scale", "rendermode",
 		"renderamt", "rendercolor", "renderfx", "spawnflags", "solid", "movetype", "effects", "flags", "mins", "maxs",
-		"health", "takedamage", "deadflag", "speed", "delay", "nextthink", "ltime",
+		"health", "takedamage", "deadflag", "godmode", "speed", "delay", "nextthink", "ltime",
 	};
 	for (const char* name : kCommon)
 	{
@@ -988,6 +990,7 @@ bool Entity_GetKeyValue(const Entity& entity, const char* key, std::string& outV
 	else if (is("health")) outValue = FormatFloat(entity.health);
 	else if (is("takedamage")) outValue = std::to_string(entity.takeDamage);
 	else if (is("deadflag")) outValue = std::to_string(entity.deadFlag);
+	else if (is("godmode")) outValue = std::to_string(entity.godMode);
 	else if (is("speed")) outValue = FormatFloat(entity.speed);
 	else if (is("delay")) outValue = FormatFloat(entity.delay);
 	else if (is("nextthink")) outValue = FormatFloat(entity.nextthink);

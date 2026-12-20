@@ -561,6 +561,62 @@ struct ScriptActorOps
 };
 typedef void (*SetScriptActorOpsFunc_a)(const ScriptActorOps* ops);
 
+// ---- Files, commands and the debug panel ----
+
+// Reads a text file through the engine's search paths (config/weapons.cfg and so on). Returns the
+// number of bytes written to outText, which is always terminated; 0 when the file is missing or
+// empty. A longer file is cut to outSize - 1 bytes.
+typedef u32 (*ReadTextFileFunc_a)(const char* path, char* outText, u32 outSize);
+// Last write time in 100 ns ticks, only meaningful compared with an earlier value of the same file
+typedef bool (*GetFileTimeFunc_a)(const char* path, u64* outTime);
+// Name of the loaded map without folder or extension. Returns its length, 0 with no map.
+typedef u32 (*GetMapNameFunc_a)(char* outName, u32 outSize);
+
+// A console command the game adds (reload_config). argv[0] is the command's name. Dropped when
+// the game unloads.
+typedef void (*GameCommandFunc_a)(i32 argc, const char* const* argv);
+typedef bool (*RegisterCommandFunc_a)(const char* name, GameCommandFunc_a function, const char* description);
+
+// A number the debug panel can change with a slider. The engine writes straight into *value, so it
+// must stay valid until the game unloads or ClearTunables_a is called. Group and name are copied.
+enum TunableType : i32
+{
+    TUNABLE_FLOAT = 0, // value points to an f32
+    TUNABLE_DOUBLE,    // value points to an f64
+};
+typedef bool (*RegisterTunableFunc_a)(const char* group, const char* name, i32 type, void* value, f64 minValue, f64 maxValue);
+typedef void (*ClearTunablesFunc_a)();
+
+// What the debug panel shows about one monster
+struct MonsterDebugInfo
+{
+    EntityHandle handle;
+    EntityHandle enemy;     // INVALID_HANDLE when it has none
+    char classname[32];
+    char mood[16];
+    char intent[16];
+    f32 health;
+    f32 enemyDistance;      // 0 without an enemy
+    f32 memoryAge;          // seconds since the enemy was seen, -1 when it has no memory of one
+    f32 heardAge;           // seconds since the last noise it heard, -1 when none
+    f32 eyeHeight;
+    f32 viewRange;
+    f32 fieldOfView;
+    f32 hearingScale;
+    f32 occludedHearing;
+    u32 enemyVisible;
+    u32 scripted;
+    u32 dead;
+};
+
+// What the game answers the panel with. Both run on the main thread, only while the panel is open.
+struct DebugPanelOps
+{
+    u32 (*monsterCount)();                                   // slots to ask about, some may be empty
+    bool (*getMonster)(u32 slot, MonsterDebugInfo* out);     // false for an empty slot
+};
+typedef void (*SetDebugPanelOpsFunc_a)(const DebugPanelOps* ops); // nullptr removes it
+
 struct EngineAPI
 {
     PrintFunc_a Print_a;
@@ -654,6 +710,14 @@ struct EngineAPI
     DrawDebugLineFunc_a DrawDebugLine_a;
 
     SetScriptActorOpsFunc_a SetScriptActorOps_a;
+
+    ReadTextFileFunc_a ReadTextFile_a;
+    GetFileTimeFunc_a GetFileTime_a;
+    GetMapNameFunc_a GetMapName_a;
+    RegisterCommandFunc_a RegisterCommand_a;
+    RegisterTunableFunc_a RegisterTunable_a;
+    ClearTunablesFunc_a ClearTunables_a;
+    SetDebugPanelOpsFunc_a SetDebugPanelOps_a;
 };
 
 // Bump whenever EngineAPI or the game exports below change shape. The engine refuses a
@@ -665,8 +729,10 @@ struct EngineAPI
 // (ChangeLevel_a and the optional Game_LevelChanged export); 11 adds class defaults
 // (SetEntityClassDefaults_a, GetEntityClassDefaults_a); 12 adds combat (damage, bullet traces
 // against hit boxes, model events, the view model, decals, muzzle flashes, input buttons, text);
-// 13 adds DrawDebugLine_a; 14 adds SetScriptActorOps_a (scripted sequences driving the game's monsters).
-constexpr u32 ENGINE_API_VERSION = 14;
+// 13 adds DrawDebugLine_a; 14 adds SetScriptActorOps_a (scripted sequences driving the game's monsters);
+// 15 adds ReadTextFile_a, GetFileTime_a, GetMapName_a, RegisterCommand_a, RegisterTunable_a,
+// ClearTunables_a and SetDebugPanelOps_a (config files, console commands and the debug panel).
+constexpr u32 ENGINE_API_VERSION = 15;
 
 // Filled by the game's GetGameInfo export with the values it was compiled with.
 // The engine calls GetGameInfo before it knows which version the game was built for, so this

@@ -27,7 +27,7 @@ bool Damage_CanBePushed(const Entity& entity)
 
 float Damage_Apply(Entity& target, const DamageInfo& info)
 {
-	if (!target.used || target.IsRemoved() || !target.takeDamage || target.deadFlag != 0)
+	if (!target.used || target.IsRemoved() || !target.takeDamage || target.deadFlag != 0 || target.godMode != 0)
 		return 0.0f;
 	if (!std::isfinite(info.amount) || !(info.amount > 0.0f))
 		return 0.0f;

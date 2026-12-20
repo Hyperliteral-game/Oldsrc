@@ -161,6 +161,7 @@
     <ClCompile Include="ChangeLevel.cpp" />
     <ClCompile Include="Collision.cpp" />
     <ClCompile Include="Combat.cpp" />
+    <ClCompile Include="DebugPanel.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Cvar.cpp" />
     <ClCompile Include="Damage.cpp" />
@@ -221,6 +222,7 @@
     <ClInclude Include="ChangeLevel.h" />
     <ClInclude Include="Collision.h" />
     <ClInclude Include="Combat.h" />
+    <ClInclude Include="DebugPanel.h" />
     <ClInclude Include="Console.h" />
     <ClInclude Include="Cvar.h" />
     <ClInclude Include="Damage.h" />

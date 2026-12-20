@@ -3,6 +3,7 @@
 #include "Cvar.h"
 #include "ChangeLevel.h"
 #include "Combat.h"
+#include "DebugPanel.h"
 #include "Entity.h"
 #include "EntityWorld.h"
 #include "exports_log.h"
@@ -164,4 +165,15 @@ void InitializeEngineAPI()
 	Scripted sequences
 	*/
 	eng.SetScriptActorOps_a = Entity_SetScriptActorOps;
+
+	/*
+	Files, commands and the debug panel
+	*/
+	eng.ReadTextFile_a = DebugApi_ReadTextFile;
+	eng.GetFileTime_a = DebugApi_GetFileTime;
+	eng.GetMapName_a = DebugApi_GetMapName;
+	eng.RegisterCommand_a = DebugApi_RegisterCommand;
+	eng.RegisterTunable_a = DebugApi_RegisterTunable;
+	eng.ClearTunables_a = DebugApi_ClearTunables;
+	eng.SetDebugPanelOps_a = DebugApi_SetPanelOps;
 }

@@ -1488,6 +1488,50 @@ StudioTraceResult Studio_TraceHitboxes(u32 handle, const float start[3], const f
 	return Hitbox_Trace(found->model->studio, g_worldBones, start, end, out) ? StudioTraceResult::Hit : StudioTraceResult::Miss;
 }
 
+int Studio_GetHitboxCorners(u32 handle, float (*outCorners)[8][3], int* outGroups, int maxBoxes)
+{
+	Instance* found = LookupInstance(handle);
+	if (!found || !outCorners || maxBoxes <= 0 || found->model->studio.hitboxes.empty())
+	{
+		return 0;
+	}
+	if (!SetupInstanceBones(*found, glfwGetTime()))
+	{
+		return 0;
+	}
+	if (found->params.viewModel)
+	{
+		HoldViewModel(*found, g_viewEye, g_viewAngles);
+	}
+	Hitbox_PlaceBones(g_bones, found->params.origin, found->params.angles, found->params.scale, g_worldBones);
+	const std::vector<StudioHitboxGS>& boxes = found->model->studio.hitboxes;
+	int written = 0;
+	for (size_t i = 0; i < boxes.size() && written < maxBoxes; ++i)
+	{
+		const StudioHitboxGS& box = boxes[i];
+		if (box.bone < 0 || static_cast<size_t>(box.bone) >= g_worldBones.size())
+		{
+			continue;
+		}
+		const StudioMatrix3x4& bone = g_worldBones[static_cast<size_t>(box.bone)];
+		for (int corner = 0; corner < 8; ++corner)
+		{
+			const float local[3] = { (corner & 1) ? box.bbMax[0] : box.bbMin[0], (corner & 2) ? box.bbMax[1] : box.bbMin[1],
+				(corner & 4) ? box.bbMax[2] : box.bbMin[2] };
+			for (int row = 0; row < 3; ++row)
+			{
+				outCorners[written][corner][row] = bone.m[row][0] * local[0] + bone.m[row][1] * local[1] + bone.m[row][2] * local[2] + bone.m[row][3];
+			}
+		}
+		if (outGroups)
+		{
+			outGroups[written] = box.group;
+		}
+		++written;
+	}
+	return written;
+}
+
 bool Studio_GetAttachmentPosition(u32 handle, int attachment, float outPosition[3])
 {
 	Instance* found = LookupInstance(handle);
