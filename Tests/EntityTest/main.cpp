@@ -12,7 +12,10 @@
 // blocked by something it cannot push and FGD defaults applied at spawn. Last, the class defaults
 // of Half-Life's monsters, items and weapons: which model wins (map, FGD, game.dll, built-in
 // table), the idle picked by activity with a fixed seed per entity, and dropping to the floor
-// onto a brush below, and scripted_sequence playing a monster's action when used.
+// onto a brush below, and scripted_sequence playing a monster's action when used. Then the
+// script state machine on a made-up actor (arrive, play, repeat, end, interrupt, lose the actor),
+// the script entities on class-defaults monsters (walking to a mark, targeting by name and by class,
+// the events they fire), monstermaker, trigger_auto and scripted_sentence.
 //
 // Usage: EntityTest [path to tools/oldsrc_test.fgd]
 //   With a path, that file is parsed too and must load without errors.
@@ -21,11 +24,14 @@
 #include "Entity.h"
 #include "EntityDefaults.h"
 #include "Fgd.h"
+#include "ScriptMachine.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <random>
 #include <set>
@@ -1393,6 +1399,784 @@ namespace
 		host.studioSequences = nullptr;
 		Entity_SetHost(host);
 	}
+
+	// ---------------------------------------------------------------------------------------
+	// The script state machine, on an actor that is only a list of what was asked of it
+	// ---------------------------------------------------------------------------------------
+
+	struct FakePort : ScriptActorPort
+	{
+		bool available = true;      // Acquire finds an actor
+		bool present = true;
+		bool alive = true;
+		bool hurt = false;
+		bool seen = true;
+		bool moveAccepted = true;
+		ScriptMoveResult moveResult = ScriptMoveResult::Busy;
+		int turnsNeeded = 0;        // TurnToMark answers false this many times
+		double idleLength = 0.0;
+		double actionLength = 1.0;  // negative: the actor has no such clip
+		std::vector<std::string> log;
+		int acquired = 0;
+		int actionStarts = 0;
+		bool lastRun = false;
+		bool lastCorpse = false;
+		std::function<void(ScriptEvent)> onFire;
+
+		bool Acquire(bool) override
+		{
+			if (available)
+				++acquired;
+			return available;
+		}
+		bool Present() override { return present; }
+		bool Alive() override { return alive; }
+		bool TakeHurt() override
+		{
+			const bool was = hurt;
+			hurt = false;
+			return was;
+		}
+		bool SeenByPlayer() override { return seen; }
+		void Release(bool leaveCorpse) override
+		{
+			lastCorpse = leaveCorpse;
+			log.push_back(leaveCorpse ? "release-corpse" : "release");
+		}
+		bool BeginMove(bool run) override
+		{
+			lastRun = run;
+			log.push_back(run ? "run" : "walk");
+			return moveAccepted;
+		}
+		ScriptMoveResult PollMove(double) override { return moveResult; }
+		void PlaceOnMark() override { log.push_back("place"); }
+		bool TurnToMark(double) override
+		{
+			if (turnsNeeded > 0)
+			{
+				--turnsNeeded;
+				return false;
+			}
+			log.push_back("turned");
+			return true;
+		}
+		double Play(ScriptClip clip) override
+		{
+			if (clip == ScriptClip::Idle)
+			{
+				log.push_back("idle");
+				return idleLength;
+			}
+			++actionStarts;
+			log.push_back("action");
+			return actionLength;
+		}
+		void Fire(ScriptEvent event) override
+		{
+			log.push_back(event == ScriptEvent::Begin ? "begin" : event == ScriptEvent::End ? "end" : "cancel");
+			if (onFire)
+				onFire(event);
+		}
+		std::string Log() const
+		{
+			std::string text;
+			for (const std::string& entry : log)
+				text += (text.empty() ? "" : ",") + entry;
+			return text;
+		}
+	};
+
+	// Runs the machine at the entity tick for seconds from time start; returns the time reached
+	double RunMachine(ScriptMachine& machine, FakePort& port, double start, double seconds)
+	{
+		double now = start;
+		const double end = start + seconds;
+		while (now < end)
+		{
+			now += kTick;
+			machine.Update(now, port);
+		}
+		return now;
+	}
+
+	ScriptSettings Settings(int flags, ScriptMove move, int repeat = 1)
+	{
+		ScriptSettings settings;
+		settings.flags = flags;
+		settings.move = move;
+		settings.repeat = repeat;
+		return settings;
+	}
+
+	void TestScriptMachine()
+	{
+		// Walk to the mark, arrive, play once, end
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(0, ScriptMove::Walk));
+			machine.Arm(1.0, false);
+			Check(machine.State() == ScriptState::Dormant && machine.NextThink(0.0) == 0.0, "a script with no idle waits for a use and does not think");
+			machine.Use(10.0, port);
+			Check(machine.State() == ScriptState::Moving && port.Log() == "begin,walk", "a use begins and starts the walk: " + port.Log());
+			double now = RunMachine(machine, port, 10.0, 2.0);
+			Check(machine.State() == ScriptState::Moving && port.actionStarts == 0, "still walking while the mark is far");
+			port.moveResult = ScriptMoveResult::Arrived;
+			now += kTick;
+			machine.Update(now, port);
+			Check(machine.State() == ScriptState::Playing && port.Log() == "begin,walk,place,action", "arriving puts it on the mark and plays: " + port.Log());
+			now = RunMachine(machine, port, now, 0.9);
+			Check(machine.State() == ScriptState::Playing, "the action takes its second");
+			now = RunMachine(machine, port, now, 0.2);
+			Check(machine.Finished() && port.Log() == "begin,walk,place,action,release,end", "then the actor is released and the end fires: " + port.Log());
+			Check(!port.lastRun, "a walk does not run");
+		}
+		// Run, instant, in place and turn
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(0, ScriptMove::Run));
+			machine.Use(0.0, port);
+			Check(port.lastRun && machine.State() == ScriptState::Moving, "m_fMoveTo 2 runs");
+		}
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(0, ScriptMove::Instant));
+			machine.Use(0.0, port);
+			Check(machine.State() == ScriptState::Playing && port.Log() == "begin,place,action", "instant puts it on the mark at once: " + port.Log());
+		}
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(0, ScriptMove::InPlace));
+			machine.Use(0.0, port);
+			Check(machine.State() == ScriptState::Playing && port.Log() == "begin,action", "in place neither walks nor places: " + port.Log());
+		}
+		{
+			ScriptMachine machine;
+			FakePort port;
+			port.turnsNeeded = 5;
+			machine.Configure(Settings(0, ScriptMove::Turn));
+			machine.Use(0.0, port);
+			Check(machine.State() == ScriptState::Turning, "turn starts turning");
+			RunMachine(machine, port, 0.0, 4 * kTick);
+			Check(machine.State() == ScriptState::Turning, "it keeps turning until it faces the mark");
+			RunMachine(machine, port, 0.1, 0.2);
+			Check(machine.State() == ScriptState::Playing && port.Log() == "begin,turned,action", "then plays: " + port.Log());
+		}
+		{
+			// The no script movement flag wins over any move mode
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(SCRIPT_NO_MOVEMENT, ScriptMove::Walk));
+			machine.Use(0.0, port);
+			Check(port.Log() == "begin,action", "no script movement plays where it stands: " + port.Log());
+		}
+		// A walk that cannot start, fails or takes too long is cancelled
+		{
+			ScriptMachine machine;
+			FakePort port;
+			port.moveAccepted = false;
+			machine.Configure(Settings(0, ScriptMove::Walk));
+			machine.Use(0.0, port);
+			Check(machine.Finished() && port.Log() == "begin,walk,release,cancel", "no way to the mark cancels: " + port.Log());
+		}
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(SCRIPT_REPEATABLE, ScriptMove::Walk));
+			machine.Use(0.0, port);
+			port.moveResult = ScriptMoveResult::Failed;
+			machine.Update(0.1, port);
+			Check(machine.State() == ScriptState::Dormant && port.Log() == "begin,walk,release,cancel",
+				"a failed walk cancels and a repeatable script waits for the next use: " + port.Log());
+			port.log.clear();
+			port.moveResult = ScriptMoveResult::Busy;
+			machine.Use(5.0, port);
+			Check(port.Log() == "begin,walk", "and it can be used again");
+			RunMachine(machine, port, 5.0, 31.0);
+			Check(machine.State() == ScriptState::Dormant && port.Log() == "begin,walk,release,cancel",
+				"a walk that never arrives is given up after the timeout: " + port.Log());
+		}
+		// Several passes, and a loop that lasts until the script is used again
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(0, ScriptMove::InPlace, 3));
+			machine.Use(0.0, port);
+			const double now = RunMachine(machine, port, 0.0, 2.9);
+			Check(machine.State() == ScriptState::Playing && port.actionStarts == 3, "three passes start one after the other");
+			RunMachine(machine, port, now, 0.2);
+			Check(machine.Finished() && port.actionStarts == 3 && port.Log().find("end") != std::string::npos, "the end fires after the third");
+		}
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(SCRIPT_REPEATABLE, ScriptMove::InPlace, 0));
+			machine.Use(0.0, port);
+			const double now = RunMachine(machine, port, 0.0, 10.5);
+			Check(machine.State() == ScriptState::Playing && port.actionStarts >= 10 && port.Log().find("end") == std::string::npos,
+				"repeat 0 loops without end: " + std::to_string(port.actionStarts));
+			machine.Use(now, port);
+			Check(machine.State() == ScriptState::Dormant && port.Log().find("end") != std::string::npos, "a use ends the loop");
+		}
+		// Interruption
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(0, ScriptMove::InPlace));
+			machine.Use(0.0, port);
+			port.hurt = true;
+			machine.Update(0.1, port);
+			Check(machine.Finished() && port.Log() == "begin,action,release,cancel", "damage cancels: " + port.Log());
+		}
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(SCRIPT_NO_INTERRUPTION, ScriptMove::InPlace));
+			machine.Use(0.0, port);
+			port.hurt = true;
+			RunMachine(machine, port, 0.0, 1.2);
+			Check(machine.Finished() && port.Log() == "begin,action,release,end", "no interruptions: the script plays on and ends: " + port.Log());
+		}
+		// Losing the actor
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(0, ScriptMove::InPlace));
+			machine.Use(0.0, port);
+			port.present = false;
+			machine.Update(0.1, port);
+			Check(machine.Finished() && port.Log() == "begin,action,cancel", "an actor that vanished is not released, the script is cancelled: " + port.Log());
+		}
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(0, ScriptMove::InPlace));
+			machine.Use(0.0, port);
+			port.alive = false;
+			machine.Update(0.1, port);
+			Check(machine.Finished() && port.Log() == "begin,action,release,cancel", "an actor that died cancels: " + port.Log());
+		}
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(SCRIPT_CONTINUE_ON_DEATH, ScriptMove::InPlace));
+			machine.Use(0.0, port);
+			port.alive = false;
+			machine.Update(0.1, port);
+			Check(machine.Finished() && port.Log() == "begin,action,release-corpse,end", "continue on death: it counts as finished and the body stays: " + port.Log());
+		}
+		// Leave corpse
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(SCRIPT_LEAVE_CORPSE, ScriptMove::InPlace));
+			machine.Use(0.0, port);
+			RunMachine(machine, port, 0.0, 1.2);
+			Check(port.lastCorpse, "leave corpse releases the actor as a corpse");
+		}
+		// Waiting for an actor, and for the player to look
+		{
+			ScriptMachine machine;
+			FakePort port;
+			port.available = false;
+			machine.Configure(Settings(0, ScriptMove::InPlace));
+			machine.Use(0.0, port);
+			Check(machine.State() == ScriptState::Pending && port.log.empty(), "no actor: pending, nothing begins");
+			RunMachine(machine, port, 0.0, 2.5);
+			Check(machine.State() == ScriptState::Pending && port.log.empty(), "and it keeps looking");
+			port.available = true;
+			RunMachine(machine, port, 2.5, 1.2);
+			Check(port.Log().find("begin") != std::string::npos, "an actor that turned up starts it: " + port.Log());
+		}
+		{
+			ScriptMachine machine;
+			FakePort port;
+			port.seen = false;
+			machine.Configure(Settings(SCRIPT_WAIT_SEEN, ScriptMove::InPlace));
+			machine.Use(0.0, port);
+			Check(machine.State() == ScriptState::WaitSeen && port.log.empty(), "wait till seen holds the start");
+			RunMachine(machine, port, 0.0, 1.0);
+			Check(port.log.empty(), "while the player does not see the actor");
+			port.seen = true;
+			RunMachine(machine, port, 1.0, 0.2);
+			Check(port.Log() == "begin,action", "and begins once the player does: " + port.Log());
+		}
+		// An idle holds the actor until the first use; a start by itself needs no use
+		{
+			ScriptMachine machine;
+			FakePort port;
+			ScriptSettings settings = Settings(SCRIPT_REPEATABLE, ScriptMove::InPlace);
+			settings.hasIdle = true;
+			machine.Configure(settings);
+			machine.Arm(1.0, false);
+			RunMachine(machine, port, 0.0, 0.9);
+			Check(port.log.empty(), "the idle starts a second after the map");
+			RunMachine(machine, port, 0.9, 0.3);
+			Check(machine.State() == ScriptState::Holding && port.Log() == "idle", "the actor holds in the idle: " + port.Log());
+			machine.Use(5.0, port);
+			Check(machine.State() == ScriptState::Playing && port.Log() == "idle,begin,action", "a use plays the action: " + port.Log());
+		}
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(0, ScriptMove::InPlace));
+			machine.Arm(1.0, true);
+			RunMachine(machine, port, 0.0, 0.9);
+			Check(port.log.empty(), "a script that starts by itself waits for the second");
+			RunMachine(machine, port, 0.9, 0.3);
+			Check(port.Log() == "begin,action", "and then begins: " + port.Log());
+		}
+		// A clip the actor does not have ends it at once
+		{
+			ScriptMachine machine;
+			FakePort port;
+			port.actionLength = -1.0;
+			machine.Configure(Settings(0, ScriptMove::InPlace));
+			machine.Use(0.0, port);
+			Check(machine.Finished() && port.Log() == "begin,action,release,end", "a missing action ends at once: " + port.Log());
+		}
+		// A use from the begin target is ignored, and one while it plays too
+		{
+			ScriptMachine machine;
+			FakePort port;
+			machine.Configure(Settings(SCRIPT_REPEATABLE, ScriptMove::InPlace));
+			port.onFire = [&](ScriptEvent event)
+			{
+				if (event == ScriptEvent::Begin)
+					machine.Use(0.0, port);
+			};
+			machine.Use(0.0, port);
+			Check(port.actionStarts == 1, "a use from its own begin target changes nothing");
+			machine.Use(0.5, port);
+			Check(port.actionStarts == 1, "a use while it plays changes nothing");
+		}
+	}
+
+	// ---------------------------------------------------------------------------------------
+	// Script entities on monsters the engine animates from class defaults
+	// ---------------------------------------------------------------------------------------
+
+	// A box world for walking: a floor under z 0 and a wall at x 300..320 spanning |y| < 100. A
+	// box sweeps through a solid when it enters the solid grown by the box's size on every axis.
+	void TraceWorld(const float start[3], const float end[3], const float mins[3], const float maxs[3], EntityTrace& out)
+	{
+		static const float kSolids[2][6] = {
+			{ -2000, -2000, -64, 2000, 2000, 0 },
+			{ 300, -100, 0, 320, 100, 96 },
+		};
+		out = EntityTrace();
+		std::memcpy(out.endPos, end, sizeof(out.endPos));
+		bool hit = false;
+		float nearest = 1.0f;
+		for (const auto& solid : kSolids)
+		{
+			float low = 0.0f, high = 1.0f;
+			bool inside = true;
+			bool misses = false;
+			for (int axis = 0; axis < 3 && !misses; ++axis)
+			{
+				const float boxMin = solid[axis] - maxs[axis];
+				const float boxMax = solid[axis + 3] - mins[axis];
+				const float from = start[axis];
+				const float move = end[axis] - from;
+				if (from <= boxMin || from >= boxMax)
+					inside = false;
+				if (std::fabs(move) < 1e-6f)
+				{
+					if (from <= boxMin || from >= boxMax)
+						misses = true;
+					continue;
+				}
+				float t0 = (boxMin - from) / move;
+				float t1 = (boxMax - from) / move;
+				if (t0 > t1)
+					std::swap(t0, t1);
+				low = (std::max)(low, t0);
+				high = (std::min)(high, t1);
+				if (low >= high)
+					misses = true;
+			}
+			if (inside)
+			{
+				out.allSolid = out.startSolid = true;
+				out.fraction = 0.0f;
+				std::memcpy(out.endPos, start, sizeof(out.endPos));
+				return;
+			}
+			if (!misses && low >= 0.0f && low < nearest)
+			{
+				nearest = low;
+				hit = true;
+			}
+		}
+		if (hit)
+		{
+			out.fraction = nearest;
+			for (int i = 0; i < 3; ++i)
+				out.endPos[i] = start[i] + (end[i] - start[i]) * nearest;
+		}
+	}
+
+	std::vector<std::string> g_sounds;
+	std::vector<float> g_soundVolumes;
+
+	void RecordSound(const char* sample, const float[3], float volume, float)
+	{
+		g_sounds.push_back(sample);
+		g_soundVolumes.push_back(volume);
+	}
+
+	bool IsIdleSequence(int sequence)
+	{
+		return sequence == 1 || sequence == 2;
+	}
+
+	int CountNamed(const char* name)
+	{
+		int n = 0;
+		for (Entity* e = Entity_FindByTargetname(nullptr, name); e; e = Entity_FindByTargetname(e, name))
+			++n;
+		return n;
+	}
+
+	void TestScriptEntities()
+	{
+		EntityHost host = Entity_GetHost();
+		host.studioSequences = StudioSequences;
+		host.traceBox = nullptr; // a straight walk through nothing
+		host.playSound = RecordSound;
+		Entity_SetHost(host);
+
+		// Walking to a mark: begin target, the walk cycle, arrival on the mark's place and angle,
+		// the action, the end target, then back to the idles
+		BeginMap();
+		Entity* guard = Spawn({ { "classname", "monster_scientist" }, { "targetname", "guard" }, { "origin", "0 0 0" }, { "angles", "0 0 0" } });
+		Entity* script = Spawn({ { "classname", "scripted_sequence" }, { "targetname", "go" }, { "m_iszEntity", "guard" }, { "m_iszPlay", "wave" },
+			{ "m_fMoveTo", "1" }, { "origin", "200 0 0" }, { "angles", "0 90 0" }, { "target", "ended" }, { "m_iszFireOnBegin", "began" },
+			{ "m_iszFireOnCancel", "cancelled" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "began" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "ended" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "cancelled" } });
+		if (!guard || !script)
+			return;
+		RunFor(1.5f);
+		Entity_FireTargets("go", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(UsedList() == "began", "the begin target fires when the script starts: " + UsedList());
+		Check(guard->sequence == 0, "it plays its walk cycle on the way");
+		RunFor(1.0f);
+		Check(guard->origin[0] > 40.0f && guard->origin[0] < 100.0f && Near(guard->origin[1], 0.0f),
+			"it walks towards the mark at a steady pace: " + std::to_string(guard->origin[0]));
+		Check(guard->sequence == 0 && g_used.size() == 1, "still walking, nothing ended");
+		RunFor(2.2f);
+		Check(Near(guard->origin[0], 200.0f, 0.5f) && Near(guard->origin[1], 0.0f, 0.5f), "it arrives on the mark");
+		Check(Near(guard->angles[1], 90.0f, 0.5f), "and faces the mark's angle");
+		Check(guard->sequence == 3, "and plays the action there");
+		RunFor(0.5f);
+		Check(guard->sequence == 3 && UsedList() == "began", "the action takes its second");
+		RunFor(0.8f);
+		Check(IsIdleSequence(guard->sequence) && UsedList() == "began,ended", "then the idles and the end target: " + UsedList());
+		Check(script->IsRemoved() || !script->used, "a script that is not repeatable goes");
+		Check(Near(guard->origin[0], 200.0f, 0.5f), "the monster stays where the script left it");
+
+		// Running is faster than walking
+		BeginMap();
+		Entity* runner = Spawn({ { "classname", "monster_scientist" }, { "targetname", "runner" }, { "origin", "0 0 0" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "sprint" }, { "m_iszEntity", "runner" }, { "m_iszPlay", "wave" },
+			{ "m_fMoveTo", "2" }, { "origin", "200 0 0" } });
+		RunFor(1.1f);
+		Entity_FireTargets("sprint", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(1.0f);
+		Check(runner && runner->origin[0] > 100.0f && runner->origin[0] < 200.0f && runner->sequence == 0,
+			"running covers more ground in a second: " + std::to_string(runner ? runner->origin[0] : 0.0f));
+		RunFor(0.6f);
+		Check(runner && runner->sequence == 3 && Near(runner->origin[0], 200.0f, 0.5f), "and arrives sooner");
+
+		// Instant, turning in place, no script movement, and a move target
+		BeginMap();
+		Entity* a = Spawn({ { "classname", "monster_scientist" }, { "targetname", "a" }, { "origin", "0 0 0" } });
+		Entity* b = Spawn({ { "classname", "monster_scientist" }, { "targetname", "b" }, { "origin", "50 50 0" } });
+		Entity* c = Spawn({ { "classname", "monster_scientist" }, { "targetname", "c" }, { "origin", "-50 50 0" } });
+		Entity* d = Spawn({ { "classname", "monster_scientist" }, { "targetname", "d" }, { "origin", "0 -80 0" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "s_a" }, { "m_iszEntity", "a" }, { "m_iszPlay", "wave" }, { "m_fMoveTo", "4" },
+			{ "origin", "300 100 0" }, { "angles", "0 45 0" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "s_b" }, { "m_iszEntity", "b" }, { "m_iszPlay", "wave" }, { "m_fMoveTo", "5" },
+			{ "origin", "999 0 0" }, { "angles", "0 180 0" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "s_c" }, { "m_iszEntity", "c" }, { "m_iszPlay", "wave" }, { "m_fMoveTo", "1" },
+			{ "spawnflags", "128" }, { "origin", "999 0 0" } });
+		Spawn({ { "classname", "info_node" }, { "targetname", "node" }, { "origin", "-200 -80 0" }, { "angles", "0 270 0" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "s_d" }, { "m_iszEntity", "d" }, { "m_iszPlay", "wave" }, { "m_fMoveTo", "2" },
+			{ "m_iszMoveTarget", "node" }, { "origin", "999 0 0" } });
+		RunFor(1.1f);
+		for (const char* name : { "s_a", "s_b", "s_c", "s_d" })
+			Entity_FireTargets(name, nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(a && Near(a->origin[0], 300.0f) && Near(a->origin[1], 100.0f) && Near(a->angles[1], 45.0f) && a->sequence == 3, "instant puts it on the mark at once");
+		RunFor(0.6f);
+		Check(b && Near(b->origin[0], 50.0f) && Near(b->origin[1], 50.0f) && b->sequence == 3, "turn stays where it is");
+		Check(b && Near(b->angles[1], 180.0f, 0.5f), "and faces the mark's angle: " + std::to_string(b ? b->angles[1] : 0.0f));
+		Check(c && Near(c->origin[0], -50.0f) && c->sequence == 3, "no script movement plays at once, in place");
+		RunFor(1.6f);
+		Check(d && Near(d->origin[0], -200.0f, 0.5f) && Near(d->origin[1], -80.0f, 0.5f) && Near(d->angles[1], 270.0f, 0.5f) && d->sequence == 3,
+			"m_iszMoveTarget sends it to another entity's place and angle (an info_node)");
+
+		// Targeting: a name is tried first, then a class within the radius (with * allowed), the nearest free one
+		BeginMap();
+		Entity* near1 = Spawn({ { "classname", "monster_scientist" }, { "origin", "100 0 0" } });
+		Entity* near2 = Spawn({ { "classname", "monster_scientist" }, { "origin", "200 0 0" } });
+		Entity* far1 = Spawn({ { "classname", "monster_scientist" }, { "origin", "3000 0 0" } });
+		Entity* dead = Spawn({ { "classname", "monster_scientist" }, { "origin", "50 0 0" }, { "deadflag", "1" } });
+		for (const char* name : { "one", "two", "three" })
+			Spawn({ { "classname", "scripted_sequence" }, { "targetname", name }, { "m_iszEntity", "monster_sci*" }, { "m_iszPlay", "wave" },
+				{ "m_flRadius", "600" }, { "origin", "0 0 0" } });
+		Entity_FireTargets("one", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(dead && dead->sequence != 3 && near1 && near1->sequence == 3 && near2 && near2->sequence != 3, "the nearest living monster of the class takes the first script");
+		Entity_FireTargets("two", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(near2 && near2->sequence == 3, "a monster another script holds is skipped: the second script takes the next one");
+		Entity_FireTargets("three", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(far1 && far1->sequence != 3, "nothing in the radius is free: the third waits and the far one is not taken");
+		RunFor(1.5f);
+		Check((near1 && near1->sequence == 3) || (near2 && near2->sequence == 3), "the waiting script took a monster that was freed");
+		RunFor(1.5f);
+		Check(far1 && far1->sequence != 3, "the monster outside the radius is never used");
+
+		// Two passes, and a loop that a second use ends
+		BeginMap();
+		Entity* twice = Spawn({ { "classname", "monster_scientist" }, { "targetname", "twice" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "x2" }, { "m_iszEntity", "twice" }, { "m_iszPlay", "wave" }, { "m_iRepeat", "2" },
+			{ "target", "ended" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "ended" } });
+		Entity_FireTargets("x2", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		const u32 firstStart = twice ? twice->sequenceStarts : 0;
+		RunFor(1.2f);
+		Check(twice && twice->sequence == 3 && twice->sequenceStarts == firstStart + 1 && g_used.empty(), "the second pass starts again from the first frame");
+		RunFor(1.0f);
+		Check(twice && IsIdleSequence(twice->sequence) && UsedList() == "ended", "and the end target fires after the second");
+		g_used.clear();
+		Entity* looper = Spawn({ { "classname", "monster_scientist" }, { "targetname", "looper" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "forever" }, { "m_iszEntity", "looper" }, { "m_iszPlay", "wave" }, { "m_iRepeat", "0" },
+			{ "target", "ended" } });
+		Entity_FireTargets("forever", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(5.5f);
+		Check(looper && looper->sequence == 3 && g_used.empty(), "repeat 0 plays on");
+		Entity_FireTargets("forever", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(looper && IsIdleSequence(looper->sequence) && UsedList() == "ended", "until the script is used again");
+
+		// The monster goes mid-walk: the cancel target, not the end target; the script stays when repeatable
+		BeginMap();
+		Entity* lost = Spawn({ { "classname", "monster_scientist" }, { "targetname", "lost" } });
+		Entity* lostScript = Spawn({ { "classname", "scripted_sequence" }, { "targetname", "walkaway" }, { "m_iszEntity", "lost" }, { "m_iszPlay", "wave" },
+			{ "m_fMoveTo", "1" }, { "origin", "400 0 0" }, { "target", "ended" }, { "m_iszFireOnCancel", "cancelled" }, { "spawnflags", "4" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "ended" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "cancelled" } });
+		Entity_FireTargets("walkaway", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(0.5f);
+		if (lost)
+			Entity_Remove(*lost);
+		RunFor(0.3f);
+		Check(UsedList() == "cancelled" && lostScript && !lostScript->IsRemoved(),
+			"a monster lost on the way cancels the script, which stays when repeatable: " + UsedList());
+		g_used.clear();
+		Entity* dying = Spawn({ { "classname", "monster_scientist" }, { "targetname", "lost" } });
+		Entity_FireTargets("walkaway", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(0.3f);
+		if (dying)
+			dying->deadFlag = 1;
+		RunFor(0.3f);
+		Check(UsedList() == "cancelled", "a monster that died on the way cancels it too: " + UsedList());
+		g_used.clear();
+		Entity* deadly = Spawn({ { "classname", "monster_scientist" }, { "targetname", "deadly" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "last" }, { "m_iszEntity", "deadly" }, { "m_iszPlay", "wave" }, { "m_iRepeat", "0" },
+			{ "spawnflags", "256" }, { "target", "ended" }, { "m_iszFireOnCancel", "cancelled" } });
+		Entity_FireTargets("last", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		if (deadly)
+			deadly->deadFlag = 1;
+		RunFor(0.3f);
+		Check(UsedList() == "ended", "continue on death counts a death as the end: " + UsedList());
+
+		// A walk into a wall is given up after a second
+		host.traceBox = TraceWorld;
+		Entity_SetHost(host);
+		BeginMap();
+		Entity* blocked = Spawn({ { "classname", "monster_scientist" }, { "targetname", "blocked" }, { "origin", "0 0 0" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "intowall" }, { "m_iszEntity", "blocked" }, { "m_iszPlay", "wave" }, { "m_fMoveTo", "1" },
+			{ "origin", "500 0 0" }, { "m_iszFireOnCancel", "cancelled" }, { "target", "ended" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "ended" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "cancelled" } });
+		RunFor(kTick);
+		Entity_FireTargets("intowall", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(3.5f);
+		Check(blocked && blocked->origin[0] < 300.0f && blocked->origin[0] > 200.0f && UsedList().empty(),
+			"it walks up to the wall: " + std::to_string(blocked ? blocked->origin[0] : 0.0f));
+		RunFor(3.0f);
+		Check(UsedList() == "cancelled" && blocked && IsIdleSequence(blocked->sequence), "and gives up, back to its idles: " + UsedList());
+		// Walking with collision keeps it on the floor
+		BeginMap();
+		Entity* walker = Spawn({ { "classname", "monster_scientist" }, { "targetname", "walker" }, { "origin", "-400 0 0" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "stroll" }, { "m_iszEntity", "walker" }, { "m_iszPlay", "wave" }, { "m_fMoveTo", "2" },
+			{ "origin", "-200 0 0" } });
+		RunFor(kTick);
+		Entity_FireTargets("stroll", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(2.0f);
+		Check(walker && Near(walker->origin[2], 0.0f, 0.5f) && Near(walker->origin[0], -200.0f, 0.5f), "a walk with collision ends on the floor at the mark");
+		host.traceBox = nullptr;
+		Entity_SetHost(host);
+
+		// Leave corpse
+		BeginMap();
+		Entity* victim = Spawn({ { "classname", "monster_scientist" }, { "targetname", "victim" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "falls" }, { "m_iszEntity", "victim" }, { "m_iszPlay", "dead_sitting" }, { "spawnflags", "8" } });
+		RunFor(kTick);
+		Entity_FireTargets("falls", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(1.5f);
+		Check(victim && victim->sequence == 4 && victim->deadFlag == 1 && victim->solid == SOLID_NOT, "leave corpse: it stays dead in the last pose");
+
+		// Start on spawn, and a script fired by other entities
+		BeginMap();
+		Entity* early = Spawn({ { "classname", "monster_scientist" }, { "targetname", "early" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "auto" }, { "m_iszEntity", "early" }, { "m_iszPlay", "wave" }, { "spawnflags", "16" } });
+		Check(early && early->sequence != 3, "start on spawn waits a second");
+		RunFor(1.2f);
+		Check(early && early->sequence == 3, "and then begins without a use");
+		BeginMap();
+		Entity* chained = Spawn({ { "classname", "monster_scientist" }, { "targetname", "chained" } });
+		Spawn({ { "classname", "scripted_sequence" }, { "targetname", "chain" }, { "m_iszEntity", "chained" }, { "m_iszPlay", "wave" } });
+		Spawn({ { "classname", "trigger_relay" }, { "targetname", "relay" }, { "target", "chain" } });
+		Spawn({ { "classname", "trigger_auto" }, { "target", "relay" } });
+		RunFor(0.05f);
+		Check(chained && chained->sequence != 3, "trigger_auto does not fire in the first instants");
+		RunFor(0.2f);
+		Check(chained && chained->sequence == 3, "trigger_auto fires its target after the map starts: relay, then script");
+
+		host.studioSequences = nullptr;
+		host.playSound = nullptr;
+		Entity_SetHost(host);
+	}
+
+	void TestScriptHelpers()
+	{
+		EntityHost host = Entity_GetHost();
+		host.studioSequences = StudioSequences;
+		host.playSound = RecordSound;
+		Entity_SetHost(host);
+
+		// trigger_auto: once, with the use type, removing itself with flag 1
+		BeginMap();
+		Spawn({ { "classname", "trigger_auto" }, { "target", "rec" }, { "triggerstate", "1" } });
+		Spawn({ { "classname", "trigger_auto" }, { "target", "rec" }, { "spawnflags", "1" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "rec" } });
+		RunFor(1.0f);
+		Check(UsedList() == "rec,rec" && g_useTypes.size() == 2 &&
+				((g_useTypes[0] == USE_ON && g_useTypes[1] == USE_TOGGLE) || (g_useTypes[1] == USE_ON && g_useTypes[0] == USE_TOGGLE)),
+			"trigger_auto fires once with its use type: " + UsedList());
+		RunFor(2.0f);
+		Check(g_used.size() == 2, "and not again");
+
+		// monstermaker: start on, a total, a limit of living children, children keys and name, the target on each
+		BeginMap();
+		Entity* maker = Spawn({ { "classname", "monstermaker" }, { "monstertype", "monster_scientist" }, { "m_cNumMonsters", "3" }, { "m_imaxlivechildren", "2" },
+			{ "spawnflags", "1" }, { "child_name", "kid" }, { "child_body", "1" }, { "origin", "40 0 0" }, { "angles", "0 90 0" }, { "target", "rec" },
+			{ "spawn_interval", "0.5" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "rec" } });
+		RunFor(0.3f);
+		Check(g_used.size() == 1, "it makes the first at once");
+		RunFor(1.0f);
+		Entity* firstKid = Entity_FindByTargetname(nullptr, "kid");
+		Check(CountNamed("kid") == 2 && g_used.size() == 2, "and stops at two living: " + std::to_string(CountNamed("kid")));
+		Check(firstKid && firstKid->classname == "monster_scientist" && firstKid->body == 1 && Near(firstKid->origin[0], 40.0f) && Near(firstKid->angles[1], 90.0f),
+			"the children have the class, the child_ keys and the maker's place");
+		RunFor(2.0f);
+		Check(g_used.size() == 2 && maker && !maker->IsRemoved(), "it waits while the limit is reached");
+		if (firstKid)
+			firstKid->deadFlag = 1;
+		RunFor(1.0f);
+		Check(g_used.size() == 3, "a dead child makes room for the last one");
+		RunFor(1.0f);
+		Check(maker && maker->IsRemoved(), "and the maker goes when it made them all");
+
+		// A cyclic maker makes one for each use; a normal one is toggled
+		BeginMap();
+		Entity* cyclic = Spawn({ { "classname", "monstermaker" }, { "monstertype", "monster_scientist" }, { "m_cNumMonsters", "-1" }, { "m_imaxlivechildren", "2" },
+			{ "spawnflags", "4" }, { "targetname", "cyc" }, { "child_name", "cycled" } });
+		for (int i = 0; i < 4; ++i)
+			Entity_FireTargets("cyc", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(CountNamed("cycled") == 2 && cyclic && !cyclic->IsRemoved(), "a cyclic maker makes one per use up to its limit: " + std::to_string(CountNamed("cycled")));
+		Entity* toggled = Spawn({ { "classname", "monstermaker" }, { "monstertype", "monster_scientist" }, { "m_cNumMonsters", "-1" }, { "m_imaxlivechildren", "10" },
+			{ "targetname", "tog" }, { "child_name", "toggled" }, { "spawn_interval", "1" } });
+		RunFor(2.0f);
+		Check(CountNamed("toggled") == 0, "a maker that does not start on makes nothing");
+		Entity_FireTargets("tog", nullptr, nullptr, USE_ON, 0.0f);
+		RunFor(3.5f);
+		const int running = CountNamed("toggled");
+		Check(running >= 3 && running <= 5, "used on, it makes one every interval: " + std::to_string(running));
+		Entity_FireTargets("tog", nullptr, nullptr, USE_OFF, 0.0f);
+		RunFor(3.0f);
+		Check(CountNamed("toggled") == running && toggled && !toggled->IsRemoved(), "and used off, it stops");
+		Entity* none = Spawn({ { "classname", "monstermaker" }, { "targetname", "none" } });
+		RunFor(kTick);
+		Entity_FireTargets("none", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(none && !none->IsRemoved(), "a maker without a class is harmless");
+
+		// A maker blocked by the spot waits until it is free
+		host.traceBox = TraceWorld;
+		Entity_SetHost(host);
+		BeginMap();
+		Spawn({ { "classname", "monstermaker" }, { "monstertype", "monster_scientist" }, { "spawnflags", "1" }, { "origin", "310 0 10" }, { "child_name", "inwall" } });
+		Spawn({ { "classname", "monstermaker" }, { "monstertype", "monster_scientist" }, { "spawnflags", "17" }, { "origin", "310 0 10" }, { "child_name", "forced" } });
+		RunFor(2.0f);
+		Check(CountNamed("inwall") == 0, "a spot inside a wall makes nothing");
+		Check(CountNamed("forced") == 1, "unless the maker is told not to check (flag 16)");
+		host.traceBox = nullptr;
+		Entity_SetHost(host);
+
+		// scripted_sentence: plays the sample at the speaker, fires after the duration, locks for the refire time
+		BeginMap();
+		g_sounds.clear();
+		g_soundVolumes.clear();
+		Spawn({ { "classname", "monster_scientist" }, { "targetname", "talker" }, { "origin", "10 0 0" } });
+		Entity* sentence = Spawn({ { "classname", "scripted_sentence" }, { "targetname", "say" }, { "sentence", "scientist/hello" }, { "entity", "talker" },
+			{ "duration", "2" }, { "refire", "4" }, { "volume", "5" }, { "target", "rec" } });
+		Spawn({ { "classname", "test_recorder" }, { "targetname", "rec" } });
+		Entity_FireTargets("say", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(g_sounds.size() == 1 && g_sounds[0] == "scientist/hello.wav" && Near(g_soundVolumes[0], 0.5f), "a use plays the sample, half volume for 5");
+		Entity_FireTargets("say", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(g_sounds.size() == 1, "a use while it is being said is ignored");
+		RunFor(1.9f);
+		Check(g_used.empty(), "the target waits for the end of the sentence");
+		RunFor(0.2f);
+		Check(UsedList() == "rec", "and fires when it is over");
+		Entity_FireTargets("say", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(g_sounds.size() == 1, "it cannot be said again during the refire time");
+		RunFor(4.1f);
+		Entity_FireTargets("say", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(g_sounds.size() == 2 && sentence && !sentence->IsRemoved(), "but can afterwards");
+
+		// A second sentence waits for the speaker; interrupt speaks over; fire once removes; a missing speaker gives up
+		BeginMap();
+		g_sounds.clear();
+		Spawn({ { "classname", "monster_scientist" }, { "targetname", "talker" } });
+		Entity* first = Spawn({ { "classname", "scripted_sentence" }, { "targetname", "one" }, { "sentence", "a.wav" }, { "entity", "talker" }, { "duration", "2" }, { "spawnflags", "1" } });
+		Spawn({ { "classname", "scripted_sentence" }, { "targetname", "two" }, { "sentence", "b.wav" }, { "entity", "talker" }, { "duration", "1" } });
+		Spawn({ { "classname", "scripted_sentence" }, { "targetname", "rude" }, { "sentence", "c.wav" }, { "entity", "talker" }, { "duration", "1" }, { "spawnflags", "4" } });
+		Entity_FireTargets("one", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Entity_FireTargets("two", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(g_sounds.size() == 1, "the speaker is busy: the second sentence waits");
+		Entity_FireTargets("rude", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		Check(g_sounds.size() == 2 && g_sounds[1] == "c.wav", "interrupt speech talks over it");
+		RunFor(2.6f);
+		Check(g_sounds.size() == 3 && g_sounds[2] == "b.wav", "the waiting one is said when the speaker is free");
+		Check(first && (first->IsRemoved() || !first->used), "fire once removes the sentence");
+		Spawn({ { "classname", "scripted_sentence" }, { "targetname", "nobody" }, { "sentence", "d.wav" }, { "entity", "ghost" } });
+		Entity_FireTargets("nobody", nullptr, nullptr, USE_TOGGLE, 0.0f);
+		RunFor(11.0f);
+		Check(g_sounds.size() == 3, "a sentence whose speaker never shows up is dropped");
+
+		host.studioSequences = nullptr;
+		host.playSound = nullptr;
+		Entity_SetHost(host);
+	}
 }
 
 int main(int argc, char** argv)
@@ -1425,6 +2209,9 @@ int main(int argc, char** argv)
 	TestIdleChoice();
 	TestDropToFloor();
 	TestScriptedSequence();
+	TestScriptMachine();
+	TestScriptEntities();
+	TestScriptHelpers();
 	Entity_Clear();
 
 	if (g_failures == 0)

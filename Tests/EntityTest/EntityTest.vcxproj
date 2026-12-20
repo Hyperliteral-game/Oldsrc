@@ -97,12 +97,17 @@
     <ClCompile Include="..\..\oldsrc\Entity.cpp" />
     <ClCompile Include="..\..\oldsrc\EntityClasses.cpp" />
     <ClCompile Include="..\..\oldsrc\EntityDefaults.cpp" />
+    <ClCompile Include="..\..\oldsrc\EntityHelpers.cpp" />
     <ClCompile Include="..\..\oldsrc\EntityMonsters.cpp" />
+    <ClCompile Include="..\..\oldsrc\EntityScripts.cpp" />
+    <ClCompile Include="..\..\oldsrc\ScriptMachine.cpp" />
     <ClCompile Include="..\..\oldsrc\Fgd.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\oldsrc\Entity.h" />
     <ClInclude Include="..\..\oldsrc\EntityDefaults.h" />
+    <ClInclude Include="..\..\oldsrc\EntityScripts.h" />
+    <ClInclude Include="..\..\oldsrc\ScriptMachine.h" />
     <ClInclude Include="..\..\oldsrc\Fgd.h" />
     <ClInclude Include="..\..\shared\api.h" />
   </ItemGroup>
