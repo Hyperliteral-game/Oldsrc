@@ -94,7 +94,7 @@ Draw calls (`DrawTexture_a`, `DrawSprite_a`) are only valid inside `Game_Render`
 ## Version and size handshake
 
 ```cpp
-constexpr u32 ENGINE_API_VERSION = 14;
+constexpr u32 ENGINE_API_VERSION = 15;
 
 struct GameInfo
 {
@@ -123,7 +123,8 @@ Rules for changing the API:
   another, 8 has both, 9 added `TraceInfo::hitEntity`, 10 added `ChangeLevel_a` and the
   optional `Game_LevelChanged` export, 11 added `SetEntityClassDefaults_a` and
   `GetEntityClassDefaults_a`, 12 added the combat functions, 13 added `DrawDebugLine_a`, 14 added
-  `SetScriptActorOps_a`.)
+  `SetScriptActorOps_a`, 15 added `ReadTextFile_a`, `GetFileTime_a`, `GetMapName_a`, `RegisterCommand_a`,
+  `RegisterTunable_a`, `ClearTunables_a` and `SetDebugPanelOps_a`.)
 - `GameInfo` must never change. The engine calls `GetGameInfo` before it knows the game's
   version, so a larger `GameInfo` in a newer DLL would write past an older engine's copy. New
   data goes into `EngineAPI` or into a new export behind the version check.

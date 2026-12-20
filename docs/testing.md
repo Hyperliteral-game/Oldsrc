@@ -32,6 +32,7 @@ oldsrc\x64\Debug\BspParseTest.exe tools\out\test_box.bsp tools\out\test_box.mani
 oldsrc\x64\Debug\MdlParseTest.exe tools\out
 oldsrc\x64\Debug\Tests\CombatTest.exe tools\out
 oldsrc\x64\Debug\Tests\WeaponTest.exe
+oldsrc\x64\Debug\Tests\ConfigTest.exe config
 oldsrc\x64\Debug\Tests\AiTest.exe tools\out\test_ai.bsp tools\out\test_box.bsp
 ```
 
@@ -40,7 +41,7 @@ the checks that did not.
 
 ## Test projects
 
-All nine projects are in `oldsrc/oldsrc.sln` and build with the rest of the solution. They are
+All ten projects are in `oldsrc/oldsrc.sln` and build with the rest of the solution. They are
 C++ console applications (toolset v143, `x64`).
 
 | Project | Output | Engine sources compiled in | AddressSanitizer in Debug |
@@ -53,9 +54,10 @@ C++ console applications (toolset v143, `x64`).
 | `MdlParseTest` | `oldsrc/x64/<Config>/MdlParseTest.exe` | `MdlGS.cpp` | no |
 | `CombatTest` | `oldsrc/x64/<Config>/Tests/CombatTest.exe` | `Damage.cpp`, `Entity.cpp`, `EntityClasses.cpp`, `EntityDefaults.cpp`, `EntityMonsters.cpp`, `Fgd.cpp`, `MdlGS.cpp`, `StudioHitbox.cpp`, `SurfaceMaterial.cpp` | yes |
 | `WeaponTest` | `oldsrc/x64/<Config>/Tests/WeaponTest.exe` | `Game/WeaponLogic.cpp` | yes |
+| `ConfigTest` | `oldsrc/x64/<Config>/Tests/ConfigTest.exe` | `Game/Config.cpp`, `GameConfig.cpp`, `MonsterClasses.cpp`, `AiRelations.cpp`, `WeaponLogic.cpp` | yes |
 | `AiTest` | `oldsrc/x64/<Config>/Tests/AiTest.exe` | `Game/Ai*.cpp` (all but `Ai.cpp`), `BspGS.cpp`, `Collision.cpp` | yes |
 
-`<Config>` is `Debug` or `Release`. The seven projects that set
+`<Config>` is `Debug` or `Release`. The eight projects that set
 `<OutDir>$(SolutionDir)$(Platform)\$(Configuration)\Tests\</OutDir>` stay out of the folder the
 engine runs from. `BspParseTest` and `MdlParseTest` do not set `OutDir`, so they land next to
 `Launcher.exe`.
@@ -283,6 +285,20 @@ the moment the draw ends, primary and secondary intervals, the primary beating t
 reload that follows it, manual reload (full clip, partial, small reserve, reload beating attack), holster cancelling
 a reload, ammo pickup limits, the crowbar never running dry, the settings table, and a 20000 step random session
 that checks the clip and reserve limits and that rounds are neither created nor lost.
+
+### ConfigTest
+
+```
+ConfigTest [config folder]
+ConfigTest --write-defaults <folder>
+```
+
+The config parser and key tables ([config.md](config.md)), from the game's own sources: the line parser (comments,
+quotes, CRLF, byte order mark, too long lines, control characters, the flood limit), typed fields and their ranges,
+overriding values in each of the four files, bad keys and blocks with their messages, the reload rule (defaults first,
+so a removed line restores the default), and a fuzz run of 6000 random or damaged texts from a fixed seed that checks no
+field leaves its range. With a folder, it also checks that the shipped files load with no rejected line, equal the
+compiled-in defaults and are exactly what `--write-defaults` writes, and uses them as fuzz seeds.
 
 ### AiTest
 

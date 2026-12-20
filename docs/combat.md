@@ -120,6 +120,16 @@ at most 128 entries of 256 characters per frame.
 | `+attack`/`-attack`, `+attack2`/`-attack2`, `+reload`/`-reload` | | Weapon buttons. |
 | `slot1` ... `slot5`, `lastinv` | | Weapon select requests. |
 
+## Player death
+
+When the player's `deadflag` is set (by damage or `sethealth 0`) the engine counts the seconds dead (`Player.cpp`).
+The eye eases down over 0.8 s to 10 units above the floor while the camera rolls 38 degrees; the roll is reset when the
+player is alive again. The game's HUD shows health in red at 25% or less, `YOU DIED` and `RESTARTING IN n`. After
+`restart_delay_seconds` (default 3, `restart_on_death 0` turns it off, see [config.md](config.md)) the game asks for
+`ChangeLevel_a(current map, "")`: the map is reloaded, the player is at the start, and health and weapons are as in a
+new game. `item_healthkit` gives `[healthkit] amount` health (default 15), up to `max_health`, and is not taken when the
+player is dead or full. `god` makes `Damage_Apply` return 0 for the player ([debug-panel.md](debug-panel.md)).
+
 ## Cost
 
 All of it is event driven. Per frame with no decals, flashes or view model: nothing is drawn and

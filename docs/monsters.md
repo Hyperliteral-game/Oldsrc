@@ -55,7 +55,7 @@ pair rule says otherwise (a `*` rule never turns a class against itself). The pl
 class as an enemy (`GrudgeList`, 8 entries, the oldest is forgotten) after being hurt by it, and
 only that attacker. `Relations_SetDefaults` fills the table of this game and `Relations_Parse` reads
 the same rules from text lines (`from to ally|neutral|enemy [hostile]`, `#` and `//` comments);
-the next step reads them from a config file.
+`config/relationships.cfg` has the same rules in `[from class]` blocks ([config.md](config.md)).
 
 ## Brain
 
@@ -103,7 +103,7 @@ progress for a second reports `stuck`, and the monster asks for a new path.
 
 ## Monster services
 
-A monster class (`MonsterDef`, described in code in `Ai.cpp` until the next step reads files)
+A monster class (`MonsterDef`, defaults in `MonsterClasses.cpp`, overridden by `config/monsters.cfg`)
 registers an entity class through `RegisterEntityClass_a`. A spawned monster:
 
 - takes damage through the engine's damage handlers. A hit of at least `flinchDamage` (or a

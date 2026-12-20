@@ -403,6 +403,8 @@ See [entities.md](entities.md#level-changes).
 | `slot1` ... `slot5`, `lastinv` | | Ask the game for a weapon slot, or the previous one (default binds `1` to `5`, `q`). |
 | `hurtme` | `[amount]` | Hurt the player (default 10). |
 | `sethealth` | `<amount>` | Set the player's health. |
+| `debugpanel` | `[0\|1] [entities\|values\|toggles]` | Show or hide the [debug panel](debug-panel.md). |
+| `reload_config` | | Game command: reload the four [config files](config.md). |
 | `ent_damage` | `<entity index> <amount> [hit group]` | Hurt an entity. |
 
 See [combat.md](combat.md#console-commands). The demo game adds the cheat cvar `give`
@@ -536,6 +538,9 @@ Registered by `Game.dll`, with the monster AI.
 | `ai_debug_log` | `0` | no | Log mood and intent changes, paths, stuck monsters and deaths. |
 | `ai_nav_cell` | `16` | no | Distance between walking graph columns, used the next time the graph is built. |
 | `ai_nav_rebuild` | `0` | no | Set to 1 to scan the map for the graph again. |
+| `god` | `0` | no | Cheat. The player takes no damage. |
+| `notarget` | `0` | no | Cheat. Monsters ignore the player. |
+| `r_drawhitboxes` | `0` | no | Engine cvar of the debug panel: draw hit boxes. |
 
 See [monsters.md](monsters.md).
 

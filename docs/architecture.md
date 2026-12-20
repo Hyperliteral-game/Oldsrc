@@ -28,7 +28,7 @@ Built through the solution, everything lands in one output folder, `oldsrc/x64/<
 
 | File | Content |
 | --- | --- |
-| `api.h` | `EngineAPI` (the function table the game calls), handle types, `GameInfo`, the game export typedefs and `ENGINE_API_VERSION` (currently 14). |
+| `api.h` | `EngineAPI` (the function table the game calls), handle types, `GameInfo`, the game export typedefs and `ENGINE_API_VERSION` (currently 15). |
 | `defines.h` | Fixed-size integer typedefs (`u8` ... `f64`), `DLL_EXPORT`, `STATIC_ASSERT`. A 32-bit Windows build stops with `#error`. |
 | `AppContext.h` | `AppContext` (window, D3D11 device, context, swap chain, render target view, viewport, `Input`, `Console`, the windowed position and size to return to from fullscreen) and `GetAppContext` (defined in `oldsrc/api.cpp`), `InitApp`, `ShutdownApp`, `ResizeSwapChain`, `SetFullscreen`. Engine side only; the game never sees it. |
 | `utilities.h` | Declares `Engine_GetWindow_Impl`. |
@@ -428,6 +428,9 @@ Engine (`oldsrc/`):
 | Entity system | `Entity.cpp`/`.h`, `EntityClasses.cpp`, `EntityDefaults.cpp`/`.h`, `EntityMonsters.cpp`, `EntityWorld.cpp`/`.h`, `Fgd.cpp`/`.h` | [entities.md](entities.md) |
 | Combat (damage, bullet traces, hit boxes, effects, weapon input, HUD text) | `Combat.cpp`/`.h`, `Damage.cpp`/`.h`, `StudioHitbox.cpp`/`.h`, `SurfaceMaterial.cpp`/`.h`, `Effects.cpp`/`.h`, `GameInput.cpp`/`.h`, `HudText.cpp`/`.h` | [combat.md](combat.md) |
 | Monster AI (game layer) | `Game/Ai*.cpp`, `Game/Monster.cpp` | [monsters.md](monsters.md) |
+| Config files (game layer) | `Game/Config*.cpp`, `Game/GameConfig.cpp`, `Game/ConfigFiles.cpp`, `config/*.cfg` | [config.md](config.md) |
+| Debug panel | `DebugPanel.cpp`/`.h` | [debug-panel.md](debug-panel.md) |
+| Player death and restart (game layer) | `Game/Gameplay.cpp` | [combat.md](combat.md#player-death) |
 | Sound | `Sound.cpp`/`.h`, `SoundSpatial.h`, `WavGS.cpp`/`.h`, `Miniaudio.cpp`, `MiniaudioConfig.h` | [sound.md](sound.md) |
 | Third-party code | `vendor/glfw`, `vendor/imgui`, `vendor/miniaudio` | [building.md](building.md) |
 
@@ -442,5 +445,7 @@ Game (`Game/`):
 | `main.cpp` | The five required exports and the optional `Game_LevelChanged`; defines the global `EngineAPI* api`. |
 | `triangle.cpp` | The current demo content (sprite, WAD texture, model, sound). |
 | `entities.cpp` | The game's entity class `game_spinner`, registered through `RegisterEntityClass_a`. |
+| `Config.cpp`, `GameConfig.cpp`, `ConfigFiles.cpp` | Config parser, key tables and loader, see [config.md](config.md). |
+| `Gameplay.cpp` | `god` and `notarget`, death detection, restart, health kit helper. |
 
 Launcher (`Launcher/main.cpp`): `WinMain`, as described above.

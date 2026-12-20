@@ -22,9 +22,11 @@ These pages describe the code as it is. The [README](../README.md) is the short 
 | [entities.md](entities.md) | The entity struct, keys, handles, spawning, class registry, think/touch/use, target firing, built-in classes, level changes, FGD files. |
 | [movement.md](movement.md) | Player state, clip hulls, collision traces, movement steps, movement cvars, triggers, doors and movers. |
 | [combat.md](combat.md) | Damage and death, hit box traces, surface materials, model events, the view model, decals and muzzle flashes, weapon input. |
-| [weapons.md](weapons.md) | The game layer's weapon state machine, the crowbar and 9mm pistol, pickups, the temporary settings table. |
+| [weapons.md](weapons.md) | The game layer's weapon state machine, the crowbar and 9mm pistol, pickups, the settings table and its defaults. |
 | [monsters.md](monsters.md) | The game layer's monster AI: senses, relationships, brain, walking graph, walking, monster services, cvars and cost. |
 | [scripted-sequences.md](scripted-sequences.md) | `scripted_sequence`, `aiscripted_sequence`, `scripted_sentence`, `trigger_auto`, `monstermaker`: keys, flags, the state machine, how monsters are taken over. |
+| [config.md](config.md) | The four `config/*.cfg` files: format, bad lines, `reload_config`, automatic reload, the code. |
+| [debug-panel.md](debug-panel.md) | The ImGui debug panel: entity list, senses, value sliders, god, notarget, hit boxes. |
 | [game-api.md](game-api.md) | `shared/api.h`: game exports, version handshake, every EngineAPI function, hot reload, a minimal Game.dll. |
 | [testing.md](testing.md) | Console test programs, AddressSanitizer, asset generators in `tools/`, scripted engine runs. |
 

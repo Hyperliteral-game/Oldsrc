@@ -31,10 +31,11 @@ An attack takes `primaryCost` or `secondaryCost` rounds from the clip. With too 
 `reserveMax` and returns how many were taken (0 for a full reserve or a weapon without ammo). An attack button held
 down repeats at the weapon's interval; there is no semi-automatic mode yet.
 
-## Temporary settings table
+## Settings table
 
-Every number of a weapon is in one struct, set by its constructor in `WeaponLogic.cpp`. A later step moves
-these into config files.
+Every number of a weapon is in one struct, set by its constructor in `WeaponLogic.cpp`. These are the built-in
+defaults: `config/weapons.cfg` overrides them and can be reloaded while the game runs (see [config.md](config.md)).
+The debug panel has a slider for each ([debug-panel.md](debug-panel.md)).
 
 | `CrowbarSettings` | Value |
 | --- | --- |
